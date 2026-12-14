@@ -291,6 +291,10 @@ struct IOSSettingsView: View {
     @State private var standardDraft: StandardPreset
     @State private var gamifyDraft: GamifyPreset
     @State private var showFolderPicker = false
+    @State private var showJSONImportPicker = false
+    @State private var pendingFolderURL: URL?
+    @State private var pendingImportFileURL: URL?
+    @State private var isSyncBusy = false
     @State private var confirmDisconnect = false
     @State private var syncFeedback: String?
     @State private var syncIsError = false
@@ -338,13 +342,45 @@ struct IOSSettingsView: View {
                     .fontWeight(.semibold)
                 }
             }
-            .sheet(isPresented: $showFolderPicker) {
-                IOSFolderPicker(isPresented: $showFolderPicker) { folderURL in
-                    let err = store.connectSyncedFolder(folderURL)
+            .sheet(isPresented: $showFolderPicker, onDismiss: {
+                guard let url = pendingFolderURL else { return }
+                pendingFolderURL = nil
+                isSyncBusy = true
+                Task {
+                    let err = await store.connectSyncedFolderAsync(url)
+                    isSyncBusy = false
                     syncIsError = err != nil
                     syncFeedback = err ?? store.syncStatusMessage
                     standardDraft = store.data.standardPreset
                     gamifyDraft = store.data.gamifyPreset
+                }
+            }) {
+                IOSDocumentPicker(
+                    contentTypes: [.folder],
+                    isPresented: $showFolderPicker
+                ) { folderURL in
+                    pendingFolderURL = folderURL
+                }
+                .ignoresSafeArea()
+            }
+            .sheet(isPresented: $showJSONImportPicker, onDismiss: {
+                guard let url = pendingImportFileURL else { return }
+                pendingImportFileURL = nil
+                isSyncBusy = true
+                Task {
+                    let err = await store.importStoreFileAsync(from: url)
+                    isSyncBusy = false
+                    syncIsError = err != nil
+                    syncFeedback = err ?? store.syncStatusMessage
+                    standardDraft = store.data.standardPreset
+                    gamifyDraft = store.data.gamifyPreset
+                }
+            }) {
+                IOSDocumentPicker(
+                    contentTypes: [.json],
+                    isPresented: $showJSONImportPicker
+                ) { fileURL in
+                    pendingImportFileURL = fileURL
                 }
                 .ignoresSafeArea()
             }
@@ -398,7 +434,7 @@ struct IOSSettingsView: View {
             } header: {
                 Text("Trạng thái lưu trữ")
             } footer: {
-                Text("Chọn thư mục mặc định iCloud Drive/Grade Calculator (cùng thư mục với máy Mac). Quyền truy cập được lưu lâu dài và hoạt động với mọi chứng chỉ ký ứng dụng.")
+                Text("Chọn thư mục mặc định iCloud Drive/Grade Calculator (cùng thư mục với máy Mac). Quyền truy cập được lưu lâu dài mà không cần iCloud Container riêng.")
             }
 
             if let conflict = store.pendingSyncConflict {
@@ -429,16 +465,29 @@ struct IOSSettingsView: View {
                         systemImage: "folder.badge.gearshape"
                     )
                 }
+                .disabled(isSyncBusy)
 
                 Button {
-                    let reloaded = store.reloadFromDiskIfChanged()
-                    syncIsError = false
-                    syncFeedback = reloaded ? "Đã nạp bản dữ liệu mới nhất." : "Dữ liệu trên iPhone đã là bản mới nhất."
-                    standardDraft = store.data.standardPreset
-                    gamifyDraft = store.data.gamifyPreset
+                    isSyncBusy = true
+                    Task {
+                        let reloaded = await store.reloadFromDiskIfChangedAsync()
+                        isSyncBusy = false
+                        syncIsError = false
+                        syncFeedback = reloaded ? "Đã nạp bản dữ liệu mới nhất." : "Dữ liệu trên iPhone đã là bản mới nhất."
+                        standardDraft = store.data.standardPreset
+                        gamifyDraft = store.data.gamifyPreset
+                    }
                 } label: {
                     Label("Nạp lại dữ liệu ngay", systemImage: "arrow.clockwise")
                 }
+                .disabled(isSyncBusy)
+
+                Button {
+                    showJSONImportPicker = true
+                } label: {
+                    Label("Nhập trực tiếp từ tệp store.json", systemImage: "doc.badge.plus")
+                }
+                .disabled(isSyncBusy)
 
                 if store.storageMode.isSynced {
                     Button(role: .destructive) {
@@ -446,10 +495,20 @@ struct IOSSettingsView: View {
                     } label: {
                         Label("Ngắt thư mục đồng bộ", systemImage: "icloud.slash")
                     }
+                    .disabled(isSyncBusy)
                 }
             }
 
-            if let message = syncFeedback ?? store.syncStatusMessage {
+            if isSyncBusy {
+                Section {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                        Text("Đang kết nối và tải dữ liệu từ iCloud Drive…")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } else if let message = syncFeedback ?? store.syncStatusMessage {
                 Section {
                     Label(message, systemImage: syncIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                         .font(.subheadline)
@@ -746,7 +805,8 @@ struct IOSSettingsView: View {
     }
 }
 
-private struct IOSFolderPicker: UIViewControllerRepresentable {
+private struct IOSDocumentPicker: UIViewControllerRepresentable {
+    let contentTypes: [UTType]
     @Binding var isPresented: Bool
     let onPick: (URL) -> Void
 
@@ -755,7 +815,7 @@ private struct IOSFolderPicker: UIViewControllerRepresentable {
     }
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder])
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: contentTypes)
         picker.allowsMultipleSelection = false
         picker.shouldShowFileExtensions = true
         picker.delegate = context.coordinator
@@ -766,6 +826,7 @@ private struct IOSFolderPicker: UIViewControllerRepresentable {
         context.coordinator.onPick = onPick
     }
 
+    @MainActor
     final class Coordinator: NSObject, UIDocumentPickerDelegate {
         @Binding var isPresented: Bool
         var onPick: (URL) -> Void
@@ -776,11 +837,10 @@ private struct IOSFolderPicker: UIViewControllerRepresentable {
         }
 
         func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-            let pickedURL = urls.first
-            isPresented = false
-            if let pickedURL {
+            if let pickedURL = urls.first {
                 onPick(pickedURL)
             }
+            isPresented = false
         }
 
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {

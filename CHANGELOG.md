@@ -16,7 +16,8 @@ Tài liệu này ghi nhận các thay đổi đáng chú ý của dự án theo 
 
 ### Đã sửa
 
-- Thay trình chọn thư mục SwiftUI `.fileImporter` trên iOS bằng `UIDocumentPickerViewController` mở trực tiếp thư mục (`[.folder]`) và bật `UIFileSharingEnabled` để chọn được thư mục trên iCloud Drive ổn định.
+- Thay trình chọn thư mục SwiftUI `.fileImporter` trên iOS bằng `UIDocumentPickerViewController` mở trực tiếp thư mục (`[.folder]`) và bật `UIFileSharingEnabled`.
+- Giữ nguyên URL gốc từ trình chọn hệ thống khi mở quyền truy cập và tạo bookmark (tránh mất security-scoped token trên iOS), tách quá trình đọc tệp iCloud sang luồng nền sau khi hộp thoại chọn thư mục đóng hẳn để tránh treo nút Open, đồng thời bổ sung tùy chọn dự phòng nhập trực tiếp tệp `store.json`.
 
 ## [0.1.0] - 2026-12-14
 

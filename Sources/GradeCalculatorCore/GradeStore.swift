@@ -296,7 +296,7 @@ public final class GradeStore {
 
     // MARK: - Synced Folder (iCloud Drive / Files)
 
-    /// Kết nối thư mục dùng chung (ví dụ iCloud Drive/GradeCalculator) theo mô hình Obsidian.
+    /// Kết nối thư mục dùng chung (ví dụ iCloud Drive/Grade Calculator) theo mô hình Obsidian.
     /// Không bao giờ âm thầm ghi đè khi cả hai bên cùng có dữ liệu khác nhau.
     @discardableResult
     public func connectSyncedFolder(
@@ -304,20 +304,20 @@ public final class GradeStore {
         persistBookmark: Bool = true
     ) -> String? {
         bookmarkStorage.isDefaultAutoSyncDisabled = false
-        let normalizedFolder = folderURL.standardizedFileURL
         if case .syncedFolder(_, let currentFolder) = storageMode,
-           currentFolder.standardizedFileURL == normalizedFolder {
+           currentFolder.standardizedFileURL == folderURL.standardizedFileURL {
             _ = reloadFromDiskIfChanged()
-            syncStatusMessage = "Đã đồng bộ với thư mục \(normalizedFolder.lastPathComponent)."
+            syncStatusMessage = "Đã đồng bộ với thư mục \(folderURL.lastPathComponent)."
             return nil
         }
 
-        let didStart = normalizedFolder.startAccessingSecurityScopedResource()
+        // Giữ nguyên URL gốc do trình chọn hệ thống cấp để không làm mất security-scoped token trên iOS.
+        let didStart = folderURL.startAccessingSecurityScopedResource()
         let candidateLease = SyncResourceLease(
-            folderURL: normalizedFolder,
+            folderURL: folderURL,
             didStartSecurityScope: didStart
         )
-        let targetFileURL = CoordinatedFileIO.storeURL(in: normalizedFolder)
+        let targetFileURL = CoordinatedFileIO.storeURL(in: folderURL)
 
         let remoteRaw: Data?
         do {
@@ -329,6 +329,66 @@ public final class GradeStore {
             return message
         }
 
+        return finishConnectingSyncedFolder(
+            folderURL: folderURL,
+            candidateLease: candidateLease,
+            remoteRaw: remoteRaw,
+            persistBookmark: persistBookmark
+        )
+    }
+
+    /// Phiên bản bất đồng bộ cho giao diện iOS/macOS: chạy đọc tệp iCloud ngoài MainActor để không treo hộp thoại chọn thư mục.
+    @discardableResult
+    public func connectSyncedFolderAsync(
+        _ folderURL: URL,
+        persistBookmark: Bool = true
+    ) async -> String? {
+        bookmarkStorage.isDefaultAutoSyncDisabled = false
+        if case .syncedFolder(_, let currentFolder) = storageMode,
+           currentFolder.standardizedFileURL == folderURL.standardizedFileURL {
+            _ = await reloadFromDiskIfChangedAsync()
+            syncStatusMessage = "Đã đồng bộ với thư mục \(folderURL.lastPathComponent)."
+            return nil
+        }
+
+        let didStart = folderURL.startAccessingSecurityScopedResource()
+        let candidateLease = SyncResourceLease(
+            folderURL: folderURL,
+            didStartSecurityScope: didStart
+        )
+        let targetFileURL = CoordinatedFileIO.storeURL(in: folderURL)
+
+        let readResult: Result<Data?, Error> = await Task.detached(priority: .userInitiated) {
+            do {
+                let data = try CoordinatedFileIO.coordinatedRead(at: targetFileURL, presenter: nil)
+                return .success(data)
+            } catch {
+                return .failure(error)
+            }
+        }.value
+
+        switch readResult {
+        case .failure(let error):
+            candidateLease.release()
+            let message = "Không thể truy cập thư mục đồng bộ: \(error.localizedDescription)"
+            storageWarning = message
+            return message
+        case .success(let remoteRaw):
+            return finishConnectingSyncedFolder(
+                folderURL: folderURL,
+                candidateLease: candidateLease,
+                remoteRaw: remoteRaw,
+                persistBookmark: persistBookmark
+            )
+        }
+    }
+
+    private func finishConnectingSyncedFolder(
+        folderURL: URL,
+        candidateLease: SyncResourceLease,
+        remoteRaw: Data?,
+        persistBookmark: Bool
+    ) -> String? {
         var remoteData: AppData?
         if let remoteRaw {
             do {
@@ -350,8 +410,8 @@ public final class GradeStore {
             stagedConflictLease?.release()
             stagedConflictLease = candidateLease
             pendingSyncConflict = PendingSyncConflict(
-                folderURL: normalizedFolder,
-                folderName: normalizedFolder.lastPathComponent,
+                folderURL: folderURL,
+                folderName: folderURL.lastPathComponent,
                 localData: data,
                 remoteData: remoteData
             )
@@ -360,7 +420,7 @@ public final class GradeStore {
 
         if persistBookmark {
             do {
-                try bookmarkStorage.saveBookmark(for: normalizedFolder)
+                try bookmarkStorage.saveBookmark(for: folderURL)
             } catch {
                 candidateLease.release()
                 let message = "Không thể lưu quyền truy cập lâu dài cho thư mục đồng bộ: \(error.localizedDescription)"
@@ -370,7 +430,7 @@ public final class GradeStore {
         }
 
         activateSyncedFolder(
-            folderURL: normalizedFolder,
+            folderURL: folderURL,
             lease: candidateLease
         )
 
@@ -381,7 +441,7 @@ public final class GradeStore {
             self.isPersistenceLocked = false
             reconcileSelectionAfterReload()
             self.lastSyncedAt = Date()
-            self.syncStatusMessage = "Đã nạp dữ liệu từ thư mục \(normalizedFolder.lastPathComponent)."
+            self.syncStatusMessage = "Đã nạp dữ liệu từ thư mục \(folderURL.lastPathComponent)."
             return nil
         } else {
             // Thư mục đồng bộ chưa có dữ liệu -> sao chép dữ liệu hiện tại sang (giữ nguyên tệp cục bộ gốc).
@@ -389,9 +449,69 @@ public final class GradeStore {
             self.isPersistenceLocked = false
             let saveError = save()
             if saveError == nil {
-                self.syncStatusMessage = "Đã sao chép dữ liệu hiện tại sang thư mục \(normalizedFolder.lastPathComponent)."
+                self.syncStatusMessage = "Đã sao chép dữ liệu hiện tại sang thư mục \(folderURL.lastPathComponent)."
             }
             return saveError
+        }
+    }
+
+    /// Nạp dữ liệu một lần từ một tệp store.json bất kỳ (tự tạo bản sao lưu dữ liệu hiện có trước khi thay).
+    @discardableResult
+    public func importStoreFileAsync(from fileURL: URL) async -> String? {
+        let didStart = fileURL.startAccessingSecurityScopedResource()
+        defer {
+            if didStart {
+                fileURL.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        let readResult: Result<Data?, Error> = await Task.detached(priority: .userInitiated) {
+            do {
+                let raw = try CoordinatedFileIO.coordinatedRead(at: fileURL, presenter: nil)
+                return .success(raw)
+            } catch {
+                return .failure(error)
+            }
+        }.value
+
+        let raw: Data
+        switch readResult {
+        case .failure(let error):
+            let message = "Không thể đọc tệp đã chọn: \(error.localizedDescription)"
+            storageWarning = message
+            return message
+        case .success(let maybeRaw):
+            guard let existing = maybeRaw else {
+                let message = "Không tìm thấy nội dung trong tệp đã chọn."
+                storageWarning = message
+                return message
+            }
+            raw = existing
+        }
+
+        do {
+            let decoded = try decoder.decode(AppData.self, from: raw)
+            let sanitized = Self.sanitizeLoadedData(decoded).data
+            if !data.isEffectivelyEmpty, let currentBytes = try? encoder.encode(data) {
+                _ = CoordinatedFileIO.writeBackup(
+                    data: currentBytes,
+                    prefix: "backup",
+                    in: storageURL.deletingLastPathComponent()
+                )
+            }
+            recordUndoSnapshot(data)
+            self.data = sanitized
+            self.isPersistenceLocked = false
+            reconcileSelectionAfterReload()
+            let saveErr = save()
+            if saveErr == nil {
+                syncStatusMessage = "Đã nhập \(sanitized.briefSummary) từ tệp \(fileURL.lastPathComponent)."
+            }
+            return saveErr
+        } catch {
+            let message = "Tệp \(fileURL.lastPathComponent) không đúng định dạng store.json."
+            storageWarning = message
+            return message
         }
     }
 
@@ -564,6 +684,46 @@ public final class GradeStore {
         } catch {
             return false
         }
+    }
+
+    /// Phiên bản bất đồng bộ cho UI: đọc tệp iCloud ngoài MainActor rồi mới áp dụng nếu có thay đổi.
+    @discardableResult
+    public func reloadFromDiskIfChangedAsync() async -> Bool {
+        guard !isPersistenceLocked else { return false }
+        let fileURL = storageURL
+        let presenter = activeLease?.presenter
+
+        let raw: Data? = await Task.detached(priority: .userInitiated) {
+            try? CoordinatedFileIO.coordinatedRead(at: fileURL, presenter: presenter)
+        }.value
+
+        guard let raw else { return false }
+        if raw == lastKnownDiskData {
+            if storageMode.isSynced {
+                lastSyncedAt = Date()
+            }
+            return false
+        }
+
+        guard let decoded = try? decoder.decode(AppData.self, from: raw) else {
+            return false
+        }
+        let sanitized = Self.sanitizeLoadedData(decoded)
+        lastKnownDiskData = raw
+        if storageMode.isSynced {
+            lastSyncedAt = Date()
+        }
+
+        if sanitized.data != self.data {
+            self.data = sanitized.data
+            self.undoStack.removeAll()
+            reconcileSelectionAfterReload()
+            if storageMode.isSynced {
+                syncStatusMessage = "Đã cập nhật dữ liệu mới từ thư mục đồng bộ."
+            }
+            return true
+        }
+        return false
     }
 
     private func activateSyncedFolder(folderURL: URL, lease: SyncResourceLease) {

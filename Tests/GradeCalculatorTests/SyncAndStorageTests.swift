@@ -227,4 +227,34 @@ struct SyncAndStorageTests {
         #expect(secondLaunch.data.semesters.count == 1)
         #expect(secondLaunch.data.semesters.first?.courses.first?.name == "Lập trình di động")
     }
+
+    @Test("Kết nối đồng bộ bất đồng bộ và nhập trực tiếp tệp store.json không chặn MainActor")
+    @MainActor
+    func asyncConnectAndDirectImport() async throws {
+        let root = try makeIsolatedDir("async_import")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let sharedFolder = root.appendingPathComponent("Grade Calculator", isDirectory: true)
+        try FileManager.default.createDirectory(at: sharedFolder, withIntermediateDirectories: true)
+
+        let macStore = GradeStore(storageURL: root.appendingPathComponent("mac/store.json"), enableBookmarkRestore: false)
+        let sem = macStore.addSemester(name: "Fall 2026", academicYear: "2026-2027")
+        _ = macStore.addCourse(toSemesterID: sem.id, name: "Mạng máy tính", code: "INT3301", group: "", subGroup: "", mode: .standard)
+        #expect(await macStore.connectSyncedFolderAsync(sharedFolder, persistBookmark: false) == nil)
+
+        let iosStore = GradeStore(storageURL: root.appendingPathComponent("ios/store.json"), enableBookmarkRestore: false)
+        #expect(await iosStore.connectSyncedFolderAsync(sharedFolder, persistBookmark: false) == nil)
+        #expect(iosStore.data.semesters.count == 1)
+        #expect(iosStore.data.semesters.first?.courses.first?.name == "Mạng máy tính")
+
+        // Nhập trực tiếp tệp store.json vào một store cục bộ đang có dữ liệu cũ -> tạo sao lưu và nạp dữ liệu mới
+        let standaloneURL = root.appendingPathComponent("standalone/store.json")
+        let standaloneStore = GradeStore(storageURL: standaloneURL, enableBookmarkRestore: false)
+        _ = standaloneStore.addSemester(name: "Kỳ cũ", academicYear: "2025-2026")
+        let importErr = await standaloneStore.importStoreFileAsync(from: CoordinatedFileIO.storeURL(in: sharedFolder))
+        #expect(importErr == nil)
+        #expect(standaloneStore.data.semesters.map(\.name) == ["Fall 2026"])
+        let backups = try FileManager.default.contentsOfDirectory(atPath: standaloneURL.deletingLastPathComponent().path).filter { $0.contains("store.backup-") }
+        #expect(backups.count == 1)
+    }
 }
