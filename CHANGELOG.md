@@ -8,18 +8,16 @@ Tài liệu này ghi nhận các thay đổi đáng chú ý của dự án theo 
 
 ### Đã thêm
 
-- Ứng dụng iPhone gốc viết bằng SwiftUI trong `Sources/GradeCalculatorIOS` và dự án `GradeCalculatorIOS.xcodeproj` (tương thích iOS 17 trở lên, biên dịch với SDK iOS 27), tái sử dụng toàn bộ phần lõi `GradeCalculatorCore` cùng biểu tượng `AppIcon.icon`.
-- Giao diện iOS đầy đủ các màn hình: danh sách kỳ học thu gọn/mở rộng kèm tìm kiếm và GPA tích lũy, màn hình tổng quan kỳ học với thẻ môn và bộ lọc/sắp xếp, màn hình chi tiết môn cho cả 3 chế độ (kiểm tra lỗi điểm ngoài 0 đến 10, Gamify với nút cộng/trừ nhanh và bảng Rank, thử kịch bản điểm, sửa đầy đủ thông tin lớp kể cả lí thuyết và thực hành) và màn hình cài đặt Preset Mặc định, Gamify.
-- Cơ chế đồng bộ tự động hai chiều giữa Mac và iPhone qua GitHub Secret Gist (lưu token trong Keychain, tự tìm hoặc tạo Secret Gist khi nhập token, tự gộp an toàn khi hai máy cùng sửa, chạy được với mọi chứng chỉ ký `.ipa`) cùng nút xuất/nhập thủ công tệp `store.json` trên iOS.
-- Cơ chế đồng bộ hai chiều qua thư mục dùng chung trên iCloud Drive theo mô hình Obsidian (mặc định tự dùng thư mục `iCloud Drive/Grade Calculator` trên macOS nếu không tắt, lưu Security-Scoped Bookmark trên cả Mac và iPhone, đọc/ghi an toàn bằng File Coordination, tự nạp lại khi thiết bị kia cập nhật `store.json` và tự sao lưu khi phát sinh xung đột mà không ghi đè mất dữ liệu cục bộ).
-- Mục Đồng bộ iCloud Drive trong cửa sổ Cài đặt của ứng dụng macOS kèm tùy chọn quay về dữ liệu cục bộ sẵn có tại `~/Library/Application Support/GradeCalculator/store.json`.
-- Kịch bản `scripts/build_ipa.sh` xuất tệp `build/GradeCalculator-unsigned.ipa` chưa ký và bộ kiểm thử đồng bộ `SyncAndStorageTests.swift`.
+- Ứng dụng iPhone gốc viết bằng SwiftUI (tương thích iOS 17 trở lên), tái sử dụng toàn bộ phần lõi tính toán và dữ liệu của bản macOS.
+- Đầy đủ màn hình iOS cho danh sách kỳ học, tổng quan kỳ học (GPA hệ 4, trung bình hệ 10, lọc và sắp xếp), chi tiết môn học cho cả 3 chế độ (Mặc định, Gamify hỗ trợ 1 chữ số thập phân và bảng Rank, Custom), thử kịch bản điểm, chỉnh sửa lớp lí thuyết/thực hành và cài đặt Preset.
+- Đồng bộ tự động hai chiều giữa Mac và iPhone qua GitHub Secret Gist (lưu token trong Keychain, tự tìm hoặc tạo Secret Gist khi nhập token, tự gộp an toàn kèm sao lưu khi hai máy cùng sửa, hoạt động trên mọi chứng chỉ ký `.ipa`).
+- Đồng bộ qua thư mục dùng chung trên iCloud Drive (mặc định `iCloud Drive/Grade Calculator` trên macOS, giữ nguyên dữ liệu cục bộ gốc tại `~/Library/Application Support/GradeCalculator/store.json`) cùng tùy chọn nhập/xuất tệp `store.json` thủ công trên iPhone.
+- Kịch bản đóng gói ứng dụng macOS (`.app` và `.zip`), xuất `.ipa` chưa ký gắn sẵn số phiên bản và bộ kiểm thử tự động cho phần đồng bộ.
 
 ### Đã sửa
 
-- Chuyển trình chọn thư mục và tệp trên iOS sang mở trực tiếp toàn màn hình bằng UIKit (bỏ lớp sheet SwiftUI lồng nhau) để tránh xung đột hiển thị khiến nút Mở không phản hồi.
-- Đổi tùy chọn nhập trực tiếp `store.json` sang chế độ sao chép bản tạm (`asCopy: true`), bổ sung dòng chẩn đoán trong Cài đặt > Đồng bộ và bật `UIFileSharingEnabled`.
-- Giữ nguyên URL gốc từ trình chọn hệ thống khi mở quyền truy cập và tạo bookmark, chuyển toàn bộ bước đọc/nạp lại iCloud Drive sang chạy nền, đồng thời chặn ghi đè khi tệp `store.json` trên iCloud mới chỉ có placeholder chưa tải xong.
+- Chuyển trình chọn tệp trên iOS sang mở toàn màn hình trực tiếp bằng UIKit và dùng chế độ sao chép tệp khi nhập/xuất `store.json`.
+- Chuyển các tác vụ đọc và nạp dữ liệu iCloud Drive sang luồng nền để tránh đứng giao diện, đồng thời chặn ghi đè khi tệp trên iCloud mới chỉ có bản giữ chỗ chưa tải xong về máy.
 
 ## [0.1.0] - 2026-12-14
 

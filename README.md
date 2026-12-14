@@ -55,13 +55,13 @@ Chạy toàn bộ kiểm thử phần lõi và logic đồng bộ:
 swift test
 ```
 
-Đóng gói ứng dụng macOS `build/Grade Calculator.app`:
+Đóng gói ứng dụng macOS `build/Grade Calculator.app` và tệp nén `build/GradeCalculator-0.1.1-macOS.zip`:
 
 ```bash
 ./scripts/build_app.sh
 ```
 
-Đóng gói tệp iOS chưa ký `build/GradeCalculator-unsigned.ipa`:
+Đóng gói tệp iOS chưa ký `build/GradeCalculator-0.1.1-unsigned.ipa`:
 
 ```bash
 ./scripts/build_ipa.sh
@@ -69,9 +69,9 @@ swift test
 
 ## Ký và cài đặt tệp `.ipa` lên iPhone
 
-Tệp xuất ra tại `build/GradeCalculator-unsigned.ipa` chưa ký mã để bạn tự ký bằng chứng chỉ sẵn có:
+Tệp xuất ra tại `build/GradeCalculator-0.1.1-unsigned.ipa` chưa ký mã để bạn tự ký bằng chứng chỉ sẵn có:
 
-1. Ký trực tiếp bằng công cụ trên iPhone hoặc máy tính như Feather, ESign, Sideloadly, SideStore hoặc AltStore bằng cách nạp tệp `build/GradeCalculator-unsigned.ipa`, chọn chứng chỉ `.p12` cùng `.mobileprovision` (hoặc tài khoản Apple ID) rồi cài đặt.
+1. Ký trực tiếp bằng công cụ trên iPhone hoặc máy tính như Feather, ESign, Sideloadly, SideStore hoặc AltStore bằng cách nạp tệp `build/GradeCalculator-0.1.1-unsigned.ipa`, chọn chứng chỉ `.p12` cùng `.mobileprovision` (hoặc tài khoản Apple ID) rồi cài đặt.
 2. Ký bằng Xcode: mở `GradeCalculatorIOS.xcodeproj`, chọn target `GradeCalculatorIOS`, vào mục Signing & Capabilities để chọn Team của bạn, cắm iPhone rồi nhấn Run.
 3. Ký bằng dòng lệnh trên Mac (khi đã nhập chứng chỉ vào Keychain và có tệp `embedded.mobileprovision`): giải nén `.ipa`, chép hồ sơ vào `Payload/Grade Calculator.app/embedded.mobileprovision`, chạy `codesign -f -s "<Tên chứng chỉ>" --entitlements entitlements.plist "Payload/Grade Calculator.app"` rồi nén lại thư mục `Payload` thành tệp `.ipa` đã ký.
 

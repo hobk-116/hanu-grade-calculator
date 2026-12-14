@@ -4,7 +4,10 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_NAME="Grade Calculator"
 EXECUTABLE_NAME="GradeCalculator"
+VERSION="0.1.1"
+BUILD_NUMBER="6"
 BUNDLE_DIR="$ROOT_DIR/build/${APP_NAME}.app"
+OUTPUT_ZIP="$ROOT_DIR/build/GradeCalculator-${VERSION}-macOS.zip"
 ICON_SOURCE="$ROOT_DIR/Resources/AppIcon.icon"
 
 cd "$ROOT_DIR"
@@ -55,9 +58,9 @@ cat > "$BUNDLE_DIR/Contents/Info.plist" <<EOF
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.1.1</string>
+    <string>${VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>5</string>
+    <string>${BUILD_NUMBER}</string>
     <key>LSMinimumSystemVersion</key>
     <string>27.0</string>
     <key>NSHighResolutionCapable</key>
@@ -67,4 +70,8 @@ ${ICON_KEYS}
 </plist>
 EOF
 
+rm -f "$OUTPUT_ZIP"
+ditto -c -k --sequesterRsrc --keepParent "$BUNDLE_DIR" "$OUTPUT_ZIP"
+
 echo "Đã đóng gói ứng dụng tại: $BUNDLE_DIR"
+echo "Đã nén gói macOS tại: $OUTPUT_ZIP"
