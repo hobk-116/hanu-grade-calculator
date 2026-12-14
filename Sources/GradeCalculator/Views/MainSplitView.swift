@@ -3,6 +3,9 @@ import GradeCalculatorCore
 
 struct MainSplitView: View {
     @Bindable var store: GradeStore
+    @Bindable var updateChecker: AppUpdateChecker
+    @Bindable var updateCoordinator: MacUpdateCoordinator
+    @Binding var showUpdateSheet: Bool
     @Binding var showNewSemesterSheet: Bool
     @Binding var showNewCourseSheet: Bool
     @Binding var showPresetSettingsSheet: Bool
@@ -41,6 +44,13 @@ struct MainSplitView: View {
         .toolbarBackground(.hidden, for: .windowToolbar)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
+                if updateChecker.hasUnignoredUpdate {
+                    Button { showUpdateSheet = true } label: {
+                        Label("Có bản cập nhật", systemImage: "arrow.down.circle.fill")
+                            .foregroundStyle(Color.accentColor)
+                    }
+                    .help("Có bản cập nhật")
+                }
                 Button {
                     presentNewCourseSheet()
                 } label: {
@@ -57,13 +67,13 @@ struct MainSplitView: View {
             }
         }
         .sheet(isPresented: $showNewSemesterSheet) {
-            SemesterFormSheet(semester: nil) { name, academicYear in
-                store.addSemester(name: name, academicYear: academicYear)
+            SemesterFormSheet(semester: nil) { name, academicYear, startDate, endDate in
+                store.addSemester(name: name, academicYear: academicYear, startDate: startDate, endDate: endDate)
             }
         }
         .sheet(item: $editingSemester) { semester in
-            SemesterFormSheet(semester: semester) { name, academicYear in
-                store.updateSemester(id: semester.id, name: name, academicYear: academicYear)
+            SemesterFormSheet(semester: semester) { name, academicYear, startDate, endDate in
+                store.updateSemester(id: semester.id, name: name, academicYear: academicYear, startDate: startDate, endDate: endDate)
             }
         }
         .sheet(isPresented: $showNewCourseSheet, onDismiss: {
@@ -99,7 +109,10 @@ struct MainSplitView: View {
             }
         }
         .sheet(isPresented: $showPresetSettingsSheet) {
-            PresetSettingsSheet(store: store)
+            PresetSettingsSheet(store: store, updateChecker: updateChecker, updateCoordinator: updateCoordinator)
+        }
+        .sheet(isPresented: $showUpdateSheet) {
+            UpdateAvailableSheet(store: store, updateChecker: updateChecker, updateCoordinator: updateCoordinator)
         }
         .onReceive(NotificationCenter.default.publisher(for: .requestNewCourse)) { _ in
             presentNewCourseSheet()

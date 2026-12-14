@@ -197,17 +197,62 @@ public struct Semester: Identifiable, Codable, Equatable, Sendable {
     public var name: String
     public var academicYear: String
     public var courses: [Course]
+    public var startDate: Date?
+    public var endDate: Date?
 
     public init(
         id: UUID = UUID(),
         name: String,
         academicYear: String,
-        courses: [Course] = []
+        courses: [Course] = [],
+        startDate: Date? = nil,
+        endDate: Date? = nil
     ) {
         self.id = id
         self.name = name
         self.academicYear = academicYear
         self.courses = courses
+        (self.startDate, self.endDate) = Self.normalizedDateRange(start: startDate, end: endDate)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, academicYear, courses, startDate, endDate
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        academicYear = try container.decode(String.self, forKey: .academicYear)
+        courses = try container.decode([Course].self, forKey: .courses)
+        startDate = try container.decodeIfPresent(Date.self, forKey: .startDate)
+        endDate = try container.decodeIfPresent(Date.self, forKey: .endDate)
+        (startDate, endDate) = Self.normalizedDateRange(start: startDate, end: endDate)
+    }
+
+    public static func normalizedDateRange(start: Date?, end: Date?) -> (start: Date?, end: Date?) {
+        if let start, let end, end < start { return (end, start) }
+        return (start, end)
+    }
+
+    public func contains(date: Date, calendar: Calendar = .current) -> Bool {
+        guard startDate != nil || endDate != nil else { return false }
+        let day = calendar.startOfDay(for: date)
+        if let startDate, day < calendar.startOfDay(for: startDate) { return false }
+        if let endDate, day > calendar.startOfDay(for: endDate) { return false }
+        return true
+    }
+
+    public var formattedDateRange: String? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "vi_VN")
+        formatter.dateFormat = "dd/MM/yyyy"
+        switch (startDate, endDate) {
+        case let (start?, end?): return "\(formatter.string(from: start)) - \(formatter.string(from: end))"
+        case let (start?, nil): return "Từ \(formatter.string(from: start))"
+        case let (nil, end?): return "Đến \(formatter.string(from: end))"
+        case (nil, nil): return nil
+        }
     }
 }
 
@@ -509,6 +554,16 @@ public struct AppData: Codable, Equatable, Sendable {
 }
 
 public enum GradeFormatter {
+    /// Làm tròn đến chữ số thập phân thứ nhất theo quy tắc nửa lên (< 0.05 xuống, >= 0.05 lên).
+    public static func roundToTenth(_ value: Double) -> Double {
+        guard value.isFinite else { return 0 }
+        if value >= 0 {
+            return floor(value * 10.0 + 0.5 + 1e-9) / 10.0
+        } else {
+            return -floor(-value * 10.0 + 0.5 + 1e-9) / 10.0
+        }
+    }
+
     public static func formatScore(_ value: Double, minFractionDigits: Int = 0, maxFractionDigits: Int = 2) -> String {
         let rounded = (value * 100).rounded() / 100.0
         let formatter = NumberFormatter()
@@ -586,7 +641,7 @@ public struct LetterGradeResult: Equatable, Sendable {
     }
 
     public static func from(score rawScore: Double) -> LetterGradeResult {
-        let score = (rawScore * 100).rounded() / 100.0
+        let score = GradeFormatter.roundToTenth(rawScore)
         switch score {
         case 9.0...:
             return LetterGradeResult(letter: "A+", gpa4: 4.0, isPassing: true)

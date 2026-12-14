@@ -10,10 +10,14 @@ struct IOSSemesterFormSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let semester: Semester?
-    let onSave: (String, String) -> Void
+    let onSave: (String, String, Date?, Date?) -> Void
 
     @State private var name = ""
     @State private var academicYear = ""
+    @State private var hasStartDate = false
+    @State private var hasEndDate = false
+    @State private var startDate = Date()
+    @State private var endDate = Date()
 
     var body: some View {
         NavigationStack {
@@ -21,6 +25,17 @@ struct IOSSemesterFormSheet: View {
                 Section("Thông tin kỳ học") {
                     TextField("Tên kỳ học (vd: Spring 2027)", text: $name)
                     TextField("Năm học (vd: 2026-2027)", text: $academicYear)
+                    Toggle("Có ngày bắt đầu", isOn: $hasStartDate)
+                    if hasStartDate {
+                        DatePicker("Ngày bắt đầu", selection: $startDate, displayedComponents: .date)
+                            .onChange(of: startDate) { _, value in
+                                if endDate < value { endDate = value }
+                            }
+                    }
+                    Toggle("Có ngày kết thúc", isOn: $hasEndDate)
+                    if hasEndDate {
+                        DatePicker("Ngày kết thúc", selection: $endDate, in: (hasStartDate ? startDate : .distantPast)..., displayedComponents: .date)
+                    }
                 }
             }
             .navigationTitle(semester == nil ? "Kỳ học mới" : "Sửa kỳ học")
@@ -31,7 +46,7 @@ struct IOSSemesterFormSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(semester == nil ? "Tạo" : "Lưu") {
-                        onSave(name, academicYear)
+                        onSave(name, academicYear, hasStartDate ? startDate : nil, hasEndDate ? endDate : nil)
                         dismiss()
                     }
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -41,6 +56,10 @@ struct IOSSemesterFormSheet: View {
                 if let semester {
                     name = semester.name
                     academicYear = semester.academicYear
+                    hasStartDate = semester.startDate != nil
+                    hasEndDate = semester.endDate != nil
+                    startDate = semester.startDate ?? semester.endDate ?? Date()
+                    endDate = max(startDate, semester.endDate ?? startDate)
                 }
             }
         }
@@ -173,7 +192,39 @@ struct IOSCourseFormSheet: View {
                 if mode == .custom {
                     Section {
                         ForEach($customComponents) { $item in
-                            HStack(spacing: 10) {
+                            let idx = customComponents.firstIndex(where: { $0.id == item.id })
+                            let count = customComponents.count
+                            HStack(spacing: 8) {
+                                VStack(spacing: 2) {
+                                    Button {
+                                        if let idx, idx > 0 {
+                                            customComponents.swapAt(idx, idx - 1)
+                                        }
+                                    } label: {
+                                        Image(systemName: "chevron.up")
+                                            .font(.caption2.weight(.semibold))
+                                            .frame(width: 24, height: 18)
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .foregroundStyle((idx ?? 0) > 0 ? Color.secondary : Color.gray.opacity(0.35))
+                                    .disabled((idx ?? 0) <= 0)
+                                    .accessibilityLabel("Đưa \(item.name) lên trên")
+
+                                    Button {
+                                        if let idx, idx < count - 1 {
+                                            customComponents.swapAt(idx, idx + 1)
+                                        }
+                                    } label: {
+                                        Image(systemName: "chevron.down")
+                                            .font(.caption2.weight(.semibold))
+                                            .frame(width: 24, height: 18)
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .foregroundStyle((idx ?? count) < count - 1 ? Color.secondary : Color.gray.opacity(0.35))
+                                    .disabled((idx ?? count) >= count - 1)
+                                    .accessibilityLabel("Đưa \(item.name) xuống dưới")
+                                }
+
                                 TextField("Tên đầu điểm", text: $item.name)
                                 NumericDraftField(
                                     placeholder: item.weightPlaceholder ?? "0",
@@ -188,8 +239,20 @@ struct IOSCourseFormSheet: View {
                                 ) { newWeight in
                                     item.weightPercent = newWeight
                                 }
-                                .frame(width: 74)
+                                .frame(width: 68)
                                 Text("%").foregroundStyle(.secondary)
+
+                                Button(role: .destructive) {
+                                    guard customComponents.count > 1 else { return }
+                                    fieldErrors.removeValue(forKey: item.id)
+                                    customComponents.removeAll { $0.id == item.id }
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .foregroundStyle(customComponents.count > 1 ? Color.red : Color.gray.opacity(0.35))
+                                }
+                                .buttonStyle(.borderless)
+                                .disabled(customComponents.count <= 1)
+                                .accessibilityLabel("Xóa \(item.name)")
                             }
                         }
                         .onDelete { offsets in
@@ -287,6 +350,8 @@ struct IOSCourseFormSheet: View {
 struct IOSSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Bindable var store: GradeStore
+    let updateChecker: AppUpdateChecker
+    let isEmbeddedInTab: Bool
 
     @State private var selectedSection = 0
     @State private var standardDraft: StandardPreset
@@ -305,31 +370,42 @@ struct IOSSettingsView: View {
     @State private var presetError: String?
     @State private var presetSavedText: String?
 
-    init(store: GradeStore) {
+    init(store: GradeStore, updateChecker: AppUpdateChecker, isEmbeddedInTab: Bool = false) {
         self.store = store
+        self.updateChecker = updateChecker
+        self.isEmbeddedInTab = isEmbeddedInTab
         _standardDraft = State(initialValue: store.data.standardPreset)
         _gamifyDraft = State(initialValue: store.data.gamifyPreset)
         _gistIDInput = State(initialValue: store.gistID)
     }
 
     var body: some View {
-        NavigationStack {
+        Group {
+            if isEmbeddedInTab {
+                settingsContent
+            } else {
+                NavigationStack { settingsContent }
+            }
+        }
+    }
+
+    private var settingsContent: some View {
             VStack(spacing: 0) {
                 Picker("Mục cài đặt", selection: $selectedSection) {
                     Text("Đồng bộ").tag(0)
                     Text("Mặc định").tag(1)
                     Text("Gamify").tag(2)
+                    Text("Cập nhật").tag(3)
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal, DesignTokens.spaceM)
                 .padding(.vertical, DesignTokens.spaceS)
 
-                if selectedSection == 0 {
-                    syncSettingsForm
-                } else if selectedSection == 1 {
-                    standardPresetForm
-                } else {
-                    gamifyPresetForm
+                switch selectedSection {
+                case 0: syncSettingsForm
+                case 1: standardPresetForm
+                case 2: gamifyPresetForm
+                default: IOSUpdateSettingsForm(updateChecker: updateChecker)
                 }
             }
             .background(Color(uiColor: .systemGroupedBackground))
@@ -337,7 +413,9 @@ struct IOSSettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Xong") { dismiss() }
+                    if !isEmbeddedInTab {
+                        Button("Xong") { dismiss() }
+                    }
                 }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
@@ -384,7 +462,6 @@ struct IOSSettingsView: View {
             } message: {
                 Text("Dữ liệu trên iPhone và Secret Gist trên GitHub đều được giữ nguyên.")
             }
-        }
     }
 
     private var syncSettingsForm: some View {
@@ -740,7 +817,41 @@ struct IOSSettingsView: View {
 
             Section {
                 ForEach($standardDraft.components) { $item in
-                    HStack(spacing: 10) {
+                    let idx = standardDraft.components.firstIndex(where: { $0.id == item.id })
+                    let count = standardDraft.components.count
+                    HStack(spacing: 8) {
+                        VStack(spacing: 2) {
+                            Button {
+                                if let idx, idx > 0 {
+                                    standardDraft.components.swapAt(idx, idx - 1)
+                                    presetSavedText = nil
+                                }
+                            } label: {
+                                Image(systemName: "chevron.up")
+                                    .font(.caption2.weight(.semibold))
+                                    .frame(width: 24, height: 18)
+                            }
+                            .buttonStyle(.borderless)
+                            .foregroundStyle((idx ?? 0) > 0 ? Color.secondary : Color.gray.opacity(0.35))
+                            .disabled((idx ?? 0) <= 0)
+                            .accessibilityLabel("Đưa \(item.name) lên trên")
+
+                            Button {
+                                if let idx, idx < count - 1 {
+                                    standardDraft.components.swapAt(idx, idx + 1)
+                                    presetSavedText = nil
+                                }
+                            } label: {
+                                Image(systemName: "chevron.down")
+                                    .font(.caption2.weight(.semibold))
+                                    .frame(width: 24, height: 18)
+                            }
+                            .buttonStyle(.borderless)
+                            .foregroundStyle((idx ?? count) < count - 1 ? Color.secondary : Color.gray.opacity(0.35))
+                            .disabled((idx ?? count) >= count - 1)
+                            .accessibilityLabel("Đưa \(item.name) xuống dưới")
+                        }
+
                         TextField("Tên đầu điểm", text: $item.name)
                             .onChange(of: item.name) { _, _ in presetSavedText = nil }
                         NumericDraftField(
@@ -753,13 +864,29 @@ struct IOSSettingsView: View {
                             item.weightPercent = newWeight ?? 0
                             presetSavedText = nil
                         }
-                        .frame(width: 72)
+                        .frame(width: 68)
                         Text("%").foregroundStyle(.secondary)
+
+                        Button(role: .destructive) {
+                            guard standardDraft.components.count > 1 else { return }
+                            standardDraft.components.removeAll { $0.id == item.id }
+                            presetSavedText = nil
+                        } label: {
+                            Image(systemName: "trash")
+                                .foregroundStyle(standardDraft.components.count > 1 ? Color.red : Color.gray.opacity(0.35))
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(standardDraft.components.count <= 1)
+                        .accessibilityLabel("Xóa \(item.name)")
                     }
                 }
                 .onDelete { offsets in
                     guard standardDraft.components.count > offsets.count else { return }
                     standardDraft.components.remove(atOffsets: offsets)
+                    presetSavedText = nil
+                }
+                .onMove { source, destination in
+                    standardDraft.components.move(fromOffsets: source, toOffset: destination)
                     presetSavedText = nil
                 }
 
@@ -790,16 +917,29 @@ struct IOSSettingsView: View {
             }
 
             Section {
-                Button("Lưu Preset Mặc định") {
-                    if let error = store.updateStandardPreset(standardDraft) {
-                        presetError = error
-                        presetSavedText = nil
-                    } else {
+                HStack(spacing: 12) {
+                    Button("Hủy") {
+                        standardDraft = store.data.standardPreset
                         presetError = nil
-                        presetSavedText = "Đã lưu Preset Mặc định."
+                        presetSavedText = nil
                     }
+                    .buttonStyle(.bordered)
+                    .disabled(standardDraft == store.data.standardPreset)
+
+                    Spacer()
+
+                    Button("Lưu Preset") {
+                        if let error = store.updateStandardPreset(standardDraft) {
+                            presetError = error
+                            presetSavedText = nil
+                        } else {
+                            presetError = nil
+                            presetSavedText = "Đã lưu Preset Mặc định."
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(standardDraft == store.data.standardPreset)
                 }
-                .disabled(standardDraft == store.data.standardPreset)
 
                 Button("Khôi phục gốc (10 / 30 / 60)") {
                     standardDraft = .defaultPreset
@@ -899,17 +1039,30 @@ struct IOSSettingsView: View {
             }
 
             Section {
-                Button("Lưu Preset Gamify") {
-                    if let error = store.updateGamifyPreset(gamifyDraft) {
-                        presetError = error
-                        presetSavedText = nil
-                    } else {
-                        presetError = nil
-                        presetSavedText = "Đã lưu Preset Gamify."
+                HStack(spacing: 12) {
+                    Button("Hủy") {
                         gamifyDraft = store.data.gamifyPreset
+                        presetError = nil
+                        presetSavedText = nil
                     }
+                    .buttonStyle(.bordered)
+                    .disabled(gamifyDraft == store.data.gamifyPreset)
+
+                    Spacer()
+
+                    Button("Lưu Preset") {
+                        if let error = store.updateGamifyPreset(gamifyDraft) {
+                            presetError = error
+                            presetSavedText = nil
+                        } else {
+                            presetError = nil
+                            presetSavedText = "Đã lưu Preset Gamify."
+                            gamifyDraft = store.data.gamifyPreset
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(gamifyDraft == store.data.gamifyPreset)
                 }
-                .disabled(gamifyDraft == store.data.gamifyPreset)
 
                 Button("Khôi phục bảng gốc") {
                     gamifyDraft = .defaultPreset

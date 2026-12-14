@@ -18,6 +18,9 @@
 		AA0000090000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BB0000090000000000000001 /* Assets.xcassets */; };
 		AA00000A0000000000000001 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = BB00000A0000000000000001 /* AppIcon.icon */; };
 		AA00000B0000000000000001 /* GradeCalculatorCore in Frameworks */ = {isa = PBXBuildFile; productRef = EE0000010000000000000001 /* GradeCalculatorCore */; };
+		AA00000C0000000000000001 /* IOSRootTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00000C0000000000000001 /* IOSRootTabView.swift */; };
+		AA00000D0000000000000001 /* IOSCurrentSemesterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00000D0000000000000001 /* IOSCurrentSemesterView.swift */; };
+		AA00000E0000000000000001 /* IOSUpdateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00000E0000000000000001 /* IOSUpdateView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -33,6 +36,9 @@
 		BB0000090000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Sources/GradeCalculatorIOS/Resources/Assets.xcassets; sourceTree = "<group>"; };
 		BB00000A0000000000000001 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = Resources/AppIcon.icon; sourceTree = "<group>"; };
 		BB00000B0000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Sources/GradeCalculatorIOS/Resources/Info.plist; sourceTree = "<group>"; };
+		BB00000C0000000000000001 /* IOSRootTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/GradeCalculatorIOS/Views/IOSRootTabView.swift; sourceTree = "<group>"; };
+		BB00000D0000000000000001 /* IOSCurrentSemesterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/GradeCalculatorIOS/Views/IOSCurrentSemesterView.swift; sourceTree = "<group>"; };
+		BB00000E0000000000000001 /* IOSUpdateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/GradeCalculatorIOS/Views/IOSUpdateView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -74,6 +80,9 @@
 				BB0000060000000000000001 /* IOSSemesterOverviewView.swift */,
 				BB0000070000000000000001 /* IOSCourseDetailView.swift */,
 				BB0000080000000000000001 /* IOSSheetsAndSettingsView.swift */,
+				BB00000C0000000000000001 /* IOSRootTabView.swift */,
+				BB00000D0000000000000001 /* IOSCurrentSemesterView.swift */,
+				BB00000E0000000000000001 /* IOSUpdateView.swift */,
 				BB0000090000000000000001 /* Assets.xcassets */,
 				BB00000A0000000000000001 /* AppIcon.icon */,
 				BB00000B0000000000000001 /* Info.plist */,
@@ -169,6 +178,9 @@
 				AA0000060000000000000001 /* IOSSemesterOverviewView.swift in Sources */,
 				AA0000070000000000000001 /* IOSCourseDetailView.swift in Sources */,
 				AA0000080000000000000001 /* IOSSheetsAndSettingsView.swift in Sources */,
+				AA00000C0000000000000001 /* IOSRootTabView.swift in Sources */,
+				AA00000D0000000000000001 /* IOSCurrentSemesterView.swift in Sources */,
+				AA00000E0000000000000001 /* IOSUpdateView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -213,7 +225,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 6;
+				CURRENT_PROJECT_VERSION = 7;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Sources/GradeCalculatorIOS/Resources/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -221,7 +233,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1.1;
+				MARKETING_VERSION = 0.1.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.local.gradecalculator.ios;
 				PRODUCT_MODULE_NAME = GradeCalculatorIOS;
 				PRODUCT_NAME = "Grade Calculator";
@@ -237,7 +249,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 6;
+				CURRENT_PROJECT_VERSION = 7;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Sources/GradeCalculatorIOS/Resources/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -245,7 +257,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1.1;
+				MARKETING_VERSION = 0.1.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.local.gradecalculator.ios;
 				PRODUCT_MODULE_NAME = GradeCalculatorIOS;
 				PRODUCT_NAME = "Grade Calculator";

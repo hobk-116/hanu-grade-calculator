@@ -139,7 +139,7 @@ struct IOSCourseDetailView: View {
                 } else {
                     let summary = store.weightedSummary(for: course)
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        Text(GradeFormatter.formatScore(summary.accumulatedScore, minFractionDigits: 2, maxFractionDigits: 2))
+                        Text(GradeFormatter.formatScore(summary.accumulatedScore, minFractionDigits: 1, maxFractionDigits: 1))
                             .font(.system(size: 40, weight: .bold))
                             .monospacedDigit()
                             .contentTransition(.numericText())
@@ -715,7 +715,7 @@ struct IOSCourseDetailView: View {
 
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Dự kiến: \(GradeFormatter.formatScore(simSummary.accumulatedScore, minFractionDigits: 2, maxFractionDigits: 2)) / 10")
+                    Text("Dự kiến: \(GradeFormatter.formatScore(simSummary.accumulatedScore, minFractionDigits: 1, maxFractionDigits: 1)) / 10")
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
                     Text(simLetter.displayText)

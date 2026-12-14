@@ -107,8 +107,9 @@ public final class GradeStore {
             .nilIfEmpty
         self.isPersistenceLocked = loadResult.lockPersistence
         self.lastSyncedAt = resolvedMode.isSynced ? Date() : nil
-        self.selectedSemesterID = loadResult.data.semesters.first?.id
-        self.selectedCourseID = loadResult.data.semesters.first?.courses.first?.id
+        let initialSemester = Self.resolveCurrentSemester(in: loadResult.data.semesters, referenceDate: Date(), preferredID: nil, calendar: .current)
+        self.selectedSemesterID = initialSemester?.id
+        self.selectedCourseID = nil
 
         let savedGistID = gistMetadata.gistID.trimmingCharacters(in: .whitespacesAndNewlines)
         if !savedGistID.isEmpty, gistTokenStorage.loadToken() != nil {
@@ -1102,11 +1103,13 @@ public final class GradeStore {
     // MARK: - Semesters
 
     @discardableResult
-    public func addSemester(name: String, academicYear: String) -> Semester {
+    public func addSemester(name: String, academicYear: String, startDate: Date? = nil, endDate: Date? = nil) -> Semester {
         recordUndoSnapshot(data)
         let semester = Semester(
             name: name.trimmingCharacters(in: .whitespacesAndNewlines),
-            academicYear: academicYear.trimmingCharacters(in: .whitespacesAndNewlines)
+            academicYear: academicYear.trimmingCharacters(in: .whitespacesAndNewlines),
+            startDate: startDate,
+            endDate: endDate
         )
         data.semesters.append(semester)
         selectedSemesterID = semester.id
@@ -1116,11 +1119,41 @@ public final class GradeStore {
     }
 
     public func updateSemester(id: UUID, name: String, academicYear: String) {
+        guard let semester = data.semesters.first(where: { $0.id == id }) else { return }
+        updateSemester(id: id, name: name, academicYear: academicYear, startDate: semester.startDate, endDate: semester.endDate)
+    }
+
+    public func updateSemester(id: UUID, name: String, academicYear: String, startDate: Date?, endDate: Date?) {
         guard let idx = data.semesters.firstIndex(where: { $0.id == id }) else { return }
         recordUndoSnapshot(data)
         data.semesters[idx].name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         data.semesters[idx].academicYear = academicYear.trimmingCharacters(in: .whitespacesAndNewlines)
+        let range = Semester.normalizedDateRange(start: startDate, end: endDate)
+        data.semesters[idx].startDate = range.start
+        data.semesters[idx].endDate = range.end
         _ = save()
+    }
+
+    public func currentSemester(referenceDate: Date = Date(), preferredID: UUID? = nil, calendar: Calendar = .current) -> Semester? {
+        Self.resolveCurrentSemester(in: data.semesters, referenceDate: referenceDate, preferredID: preferredID, calendar: calendar)
+    }
+
+    private static func resolveCurrentSemester(
+        in semesters: [Semester],
+        referenceDate: Date,
+        preferredID: UUID?,
+        calendar: Calendar
+    ) -> Semester? {
+        if let preferredID, let preferred = semesters.first(where: { $0.id == preferredID }) {
+            return preferred
+        }
+        let matching = semesters.filter { $0.contains(date: referenceDate, calendar: calendar) }
+        if !matching.isEmpty {
+            return matching.max { ($0.startDate ?? .distantPast) < ($1.startDate ?? .distantPast) }
+        }
+        return semesters.filter { $0.startDate != nil }.min {
+            abs($0.startDate!.timeIntervalSince(referenceDate)) < abs($1.startDate!.timeIntervalSince(referenceDate))
+        } ?? semesters.first
     }
 
     public func deleteSemester(id: UUID) {
@@ -1677,7 +1710,7 @@ public final class GradeStore {
     public func updateComponentScore(courseID: UUID, componentID: UUID, score: Double?) {
         mutateCourse(courseID) { course, _ in
             guard let idx = course.components.firstIndex(where: { $0.id == componentID }) else { return }
-            let clamped = score.map { min(10, max(0, $0)) }
+            let clamped = score.map { GradeFormatter.roundToTenth(min(10, max(0, $0))) }
             guard course.components[idx].score != clamped else { return }
             course.components[idx].score = clamped
         }

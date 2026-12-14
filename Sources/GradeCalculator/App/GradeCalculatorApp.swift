@@ -32,6 +32,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct GradeCalculatorApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var store = GradeStore()
+    @State private var updateChecker = AppUpdateChecker()
+    @State private var updateCoordinator = MacUpdateCoordinator()
+    @State private var showUpdateSheet = false
     @State private var showNewSemesterSheet = false
     @State private var showNewCourseSheet = false
     @State private var showPresetSettingsSheet = false
@@ -40,6 +43,9 @@ struct GradeCalculatorApp: App {
         WindowGroup {
             MainSplitView(
                 store: store,
+                updateChecker: updateChecker,
+                updateCoordinator: updateCoordinator,
+                showUpdateSheet: $showUpdateSheet,
                 showNewSemesterSheet: $showNewSemesterSheet,
                 showNewCourseSheet: $showNewCourseSheet,
                 showPresetSettingsSheet: $showPresetSettingsSheet
@@ -47,6 +53,7 @@ struct GradeCalculatorApp: App {
             .frame(minWidth: 780, minHeight: 520)
             .onAppear {
                 appDelegate.store = store
+                Task { await updateChecker.checkForUpdates(manual: false) }
                 if store.isGistSyncConfigured {
                     Task {
                         _ = await store.syncWithGistNow()
@@ -56,6 +63,12 @@ struct GradeCalculatorApp: App {
         }
         .defaultSize(width: 980, height: 660)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Kiểm tra cập nhật…") {
+                    showUpdateSheet = true
+                    Task { await updateChecker.checkForUpdates(manual: true) }
+                }
+            }
             CommandGroup(replacing: .newItem) {
                 Button("Lớp học mới") {
                     NotificationCenter.default.post(name: .requestNewCourse, object: nil)

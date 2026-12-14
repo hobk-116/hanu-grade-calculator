@@ -11,6 +11,7 @@
 
 - `Sources/GradeCalculatorCore` là nguồn quy tắc tính toán duy nhất cho cả macOS và iOS. Mọi thay đổi công thức tính điểm, quy đổi GPA hệ 4 hoặc cơ chế lưu trữ phải nằm trong module này kèm kiểm thử đơn vị trong `Tests/GradeCalculatorTests`.
 - Giữ nguyên ba chế độ tính điểm (Mặc định, Gamify hỗ trợ 1 chữ số thập phân cho cả điểm và XP, Custom) cùng thang quy đổi điểm chữ và GPA hệ 4 hiện hành trừ khi người dùng yêu cầu đổi.
+- Mọi đầu điểm thành phần, điểm tổng kết môn và điểm quy đổi Gamify luôn được làm tròn đến 1 chữ số thập phân theo quy tắc nửa lên (`< 0.05` làm tròn xuống, `>= 0.05` làm tròn lên, ví dụ `4.95 -> 5.0 -> Đạt`) trước khi quy đổi điểm chữ và tính GPA.
 - Bảo toàn tương thích ngược với tệp `store.json` hiện có (`~/Library/Application Support/GradeCalculator/store.json` trên Mac). Khi thêm trường mới vào mô hình, luôn dùng `decodeIfPresent` với giá trị mặc định an toàn; không tự ý ghi đè khi tệp bị lỗi đọc.
 - Không đưa dữ liệu điểm cá nhân (`store.json`), bí mật, token, file `.env` hay chứng chỉ ký (`.p12`, `.mobileprovision`) vào kho Git. Dùng dữ liệu giả khi viết kiểm thử.
 

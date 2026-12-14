@@ -5,23 +5,29 @@ import GradeCalculatorCore
 struct PresetSettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Bindable var store: GradeStore
+    @Bindable var updateChecker: AppUpdateChecker
+    @Bindable var updateCoordinator: MacUpdateCoordinator
 
     var body: some View {
-        PresetSettingsView(store: store, allowsClose: true)
+        PresetSettingsView(store: store, updateChecker: updateChecker, updateCoordinator: updateCoordinator, allowsClose: true)
     }
 }
 
 struct PresetSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Bindable var store: GradeStore
+    @Bindable var updateChecker: AppUpdateChecker
+    @Bindable var updateCoordinator: MacUpdateCoordinator
     var allowsClose = false
     @State private var standardDraft: StandardPreset
     @State private var gamifyDraft: GamifyPreset
     @State private var selectedTab = 0
     @State private var confirmDiscard = false
 
-    init(store: GradeStore, allowsClose: Bool = false) {
+    init(store: GradeStore, updateChecker: AppUpdateChecker, updateCoordinator: MacUpdateCoordinator, allowsClose: Bool = false) {
         self.store = store
+        self.updateChecker = updateChecker
+        self.updateCoordinator = updateCoordinator
         self.allowsClose = allowsClose
         _standardDraft = State(initialValue: store.data.standardPreset)
         _gamifyDraft = State(initialValue: store.data.gamifyPreset)
@@ -30,13 +36,8 @@ struct PresetSettingsView: View {
     var body: some View {
         VStack(spacing: 16) {
             HStack {
-                Picker("Cài đặt", selection: $selectedTab) {
-                    Text("Mặc định (và Custom)").tag(0)
-                    Text("Gamify (XP & Hạng)").tag(1)
-                    Text("Đồng bộ").tag(2)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                Text("Cài đặt").font(.headline)
+                Spacer()
                 if allowsClose {
                     Button("Đóng") {
                         if standardDraft != store.data.standardPreset || gamifyDraft != store.data.gamifyPreset {
@@ -47,16 +48,27 @@ struct PresetSettingsView: View {
                     }.keyboardShortcut(.cancelAction)
                 }
             }
-            if selectedTab == 0 {
+            Picker("Cài đặt", selection: $selectedTab) {
+                Text("Mặc định (và Custom)").tag(0)
+                Text("Gamify (XP & Hạng)").tag(1)
+                Text("Đồng bộ").tag(2)
+                Text("Cập nhật").tag(3)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            switch selectedTab {
+            case 0:
                 StandardPresetTab(store: store, draftPreset: $standardDraft)
-            } else if selectedTab == 1 {
+            case 1:
                 GamifyPresetTab(store: store, draftPreset: $gamifyDraft)
-            } else {
+            case 2:
                 SyncSettingsTab(store: store)
+            default:
+                UpdateSettingsTab(store: store, updateChecker: updateChecker, updateCoordinator: updateCoordinator)
             }
         }
         .padding(20)
-        .frame(width: 760, height: 540)
+        .frame(width: 780, height: 580)
         .interactiveDismissDisabled(standardDraft != store.data.standardPreset || gamifyDraft != store.data.gamifyPreset)
         .confirmationDialog("Bỏ các thay đổi chưa lưu?", isPresented: $confirmDiscard) {
             Button("Bỏ thay đổi", role: .destructive) { dismiss() }
@@ -123,7 +135,41 @@ private struct StandardPresetTab: View {
             ScrollView {
                 VStack(spacing: 8) {
                     ForEach($draftPreset.components) { $item in
-                        HStack(spacing: 10) {
+                        let idx = draftPreset.components.firstIndex(where: { $0.id == item.id })
+                        let count = draftPreset.components.count
+                        HStack(spacing: 8) {
+                            HStack(spacing: 2) {
+                                Button {
+                                    if let idx, idx > 0 {
+                                        draftPreset.components.swapAt(idx, idx - 1)
+                                        savedFeedback = false
+                                    }
+                                } label: {
+                                    Image(systemName: "chevron.up")
+                                        .font(.caption.weight(.semibold))
+                                        .frame(width: 20, height: 22)
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundStyle((idx ?? 0) > 0 ? Color.secondary : Color.gray.opacity(0.35))
+                                .disabled((idx ?? 0) <= 0)
+                                .help("Đưa lên trên")
+
+                                Button {
+                                    if let idx, idx < count - 1 {
+                                        draftPreset.components.swapAt(idx, idx + 1)
+                                        savedFeedback = false
+                                    }
+                                } label: {
+                                    Image(systemName: "chevron.down")
+                                        .font(.caption.weight(.semibold))
+                                        .frame(width: 20, height: 22)
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundStyle((idx ?? count) < count - 1 ? Color.secondary : Color.gray.opacity(0.35))
+                                .disabled((idx ?? count) >= count - 1)
+                                .help("Đưa xuống dưới")
+                            }
+
                             TextField("Tên đầu điểm", text: $item.name)
                                 .textFieldStyle(.roundedBorder)
                                 .onChange(of: item.name) { _, _ in savedFeedback = false }
@@ -181,6 +227,13 @@ private struct StandardPresetTab: View {
                 }
 
                 Spacer()
+
+                Button("Hủy") {
+                    draftPreset = store.data.standardPreset
+                    errorMessage = nil
+                    savedFeedback = false
+                }
+                .disabled(draftPreset == store.data.standardPreset)
 
                 Button("Lưu Preset") {
                     if let error = store.updateStandardPreset(draftPreset) {
@@ -346,6 +399,13 @@ private struct GamifyPresetTab: View {
                 }
 
                 Spacer()
+
+                Button("Hủy") {
+                    draftPreset = store.data.gamifyPreset
+                    errorMessage = nil
+                    savedFeedback = false
+                }
+                .disabled(draftPreset == store.data.gamifyPreset)
 
                 Button("Lưu Preset") {
                     if let error = store.updateGamifyPreset(draftPreset) {

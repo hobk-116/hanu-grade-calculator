@@ -226,7 +226,14 @@ struct SidebarView: View {
                 if !semester.academicYear.isEmpty {
                     Text(semester.academicYear)
                         .font(.caption2)
+                        .monospacedDigit()
                         .foregroundStyle(isDashboardActive ? AnyShapeStyle(Color.primary.opacity(0.8)) : AnyShapeStyle(Color.secondary))
+                }
+                if let range = semester.formattedDateRange {
+                    Text(range)
+                        .font(.caption2)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
                 }
             }
             Spacer()

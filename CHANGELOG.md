@@ -4,6 +4,30 @@ Tài liệu này ghi nhận các thay đổi đáng chú ý của dự án theo 
 
 ## [Chưa phát hành]
 
+## [0.1.2] - 2026-12-15
+
+### Đã thêm
+
+- Kiểm tra cập nhật tự động hoặc thủ công từ GitHub Releases: hỗ trợ cập nhật Delta tiết kiệm dung lượng trên macOS (có tự động chuyển sang gói đầy đủ khi cần, xác minh SHA-256 và hoán đổi nguyên tử) và mở trực tiếp trang phát hành trên iPhone.
+- Đặt ngày bắt đầu và ngày kết thúc cho từng kỳ học trên cả macOS và iOS để tự nhận diện học kỳ hiện tại.
+- Giao diện iPhone 3 tab mới (`Tổng quan`, `Học kỳ này`, `Cài đặt`), mặc định mở thẳng tab `Học kỳ này` khi khởi chạy ứng dụng mới (giữ nguyên tab đang xem khi chuyển đa nhiệm).
+- Bổ sung logo ứng dụng cho màn hình khởi động (Launch Screen) trên iPhone hỗ trợ cả chế độ Sáng và Tối.
+- Thêm nút đổi vị trí đầu điểm (lên/xuống), nút xóa đầu điểm trên iPhone và cặp nút Lưu/Hủy cho phần cài đặt Preset trên cả macOS lẫn iOS.
+- Thêm kịch bản đóng gói bản vá Delta (`scripts/build_delta.sh`) và tạo tệp mô tả bản phát hành (`scripts/build_release_manifest.sh`).
+
+### Đã thay đổi
+
+- Đổi tên hiển thị ứng dụng trên macOS và iOS thành **Tính điểm** (tạm giữ nguyên tên tệp đóng gói hiện tại).
+- Chuẩn hóa quy tắc làm tròn: mọi đầu điểm thành phần, điểm tổng kết môn và điểm quy đổi Gamify luôn làm tròn đến 1 chữ số thập phân (quy tắc nửa lên, ví dụ `4.95` thành `5.0` và tính Đạt) trước khi quy đổi điểm chữ và tính GPA.
+- Trên tab `Tổng quan` của iPhone, giữ thẻ kỳ học có thể bấm trực tiếp để đóng/mở danh sách lớp bên dưới, giữ nút `Tổng quan` ở từng kỳ và ấn giữ kỳ học để thêm, sửa, xóa hoặc đặt làm học kỳ này.
+- Trên màn hình Tổng quan kỳ / `Học kỳ này`, gộp năm học và khoảng thời gian thành một dòng gọn dưới tiêu đề, đồng thời đặt bộ lọc và sắp xếp trên cùng một hàng ngang gọn gàng.
+- Chuyển nút Đóng lên hàng tiêu đề riêng trong Cài đặt macOS để tránh bấm nhầm khi chuyển tab.
+
+### Đã sửa
+
+- Kiểm tra đường dẫn và symlink trước khi giải nén tệp cập nhật, bắt buộc kiểm tra SHA-256, xác thực tên miền chuyển hướng, so khớp số build khi cài đặt và chuẩn hóa khoảng ngày khi đọc dữ liệu hoặc đồng bộ.
+- Căn chỉnh thẳng hàng và khoảng cách đều giữa tiêu đề phụ, thẻ kỳ học, thanh lọc và nút sắp xếp trên iPhone.
+
 ## [0.1.1] - 2026-12-14
 
 ### Đã thêm

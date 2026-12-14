@@ -47,14 +47,15 @@ public enum GradeCalculatorEngine {
         for item in components {
             let weight = max(0, item.weightPercent ?? 0)
             totalWeight += weight
-            if let score = item.score {
+            if let rawScore = item.score {
+                let score = GradeFormatter.roundToTenth(min(10, max(0, rawScore)))
                 enteredCount += 1
                 enteredWeight += weight
                 accumulated += score * (weight / 100.0)
             }
         }
 
-        let roundedAccumulated = (accumulated * 100).rounded() / 100.0
+        let roundedAccumulated = GradeFormatter.roundToTenth(accumulated)
         let isWeightComplete = !components.isEmpty && abs(totalWeight - 100.0) < 0.001
         let allEntered = !components.isEmpty && enteredCount == components.count
 
@@ -140,7 +141,7 @@ public enum GradeCalculatorEngine {
         gradeATargetScore: Double = 8.5
     ) -> GamifyGradeSummary {
         let clamped = rawXP.isFinite ? min(Course.maxXPValue, max(0, rawXP)) : 0
-        let xp = (clamped * 10).rounded() / 10.0
+        let xp = GradeFormatter.roundToTenth(clamped)
         let sortedTiers = preset.tiers.sorted { $0.minXP < $1.minXP }
 
         let matchedTier: GamifyTierConfig?
@@ -157,7 +158,7 @@ public enum GradeCalculatorEngine {
                 // XP nhỏ hơn minXP của bậc đầu (vd 0.5 XP): nội suy từ (0, 0) lên (minXP, minGrade).
                 matchedTier = sortedTiers[0]
                 let ratio = xp / max(0.1, sortedTiers[0].minXP)
-                grade = (ratio * sortedTiers[0].minGrade * 10).rounded() / 10.0
+                grade = GradeFormatter.roundToTenth(ratio * sortedTiers[0].minGrade)
             }
         } else if let matched = sortedTiers.last(where: { xp >= $0.minXP }) {
             matchedTier = matched
@@ -167,7 +168,7 @@ public enum GradeCalculatorEngine {
             grade = 0.0
         }
 
-        let roundedGrade = (grade * 10).rounded() / 10.0
+        let roundedGrade = GradeFormatter.roundToTenth(grade)
         let hasPassed = xp + 0.0001 >= preset.passingXP
 
         // Khi >= 50 XP (đã qua môn): thay dòng gợi ý qua môn bằng xếp loại chữ theo bảng quy đổi.
@@ -237,11 +238,11 @@ public enum GradeCalculatorEngine {
 
     private static func interpolateGrade(xp: Double, in tier: GamifyTierConfig) -> Double {
         guard let maxXP = tier.maxXP, maxXP > tier.minXP else {
-            return (tier.maxGrade * 10).rounded() / 10.0
+            return GradeFormatter.roundToTenth(tier.maxGrade)
         }
         let ratio = (xp - tier.minXP) / (maxXP - tier.minXP)
         let raw = tier.minGrade + ratio * (tier.maxGrade - tier.minGrade)
-        return min(tier.maxGrade, max(tier.minGrade, (raw * 10).rounded() / 10.0))
+        return min(tier.maxGrade, max(tier.minGrade, GradeFormatter.roundToTenth(raw)))
     }
 
     public static func matchesStandardPreset(

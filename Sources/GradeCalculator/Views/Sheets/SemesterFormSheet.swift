@@ -5,10 +5,14 @@ struct SemesterFormSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let semester: Semester?
-    let onSave: (String, String) -> Void
+    let onSave: (String, String, Date?, Date?) -> Void
 
     @State private var name: String = ""
     @State private var academicYear: String = ""
+    @State private var hasStartDate = false
+    @State private var hasEndDate = false
+    @State private var startDate = Date()
+    @State private var endDate = Date()
     @FocusState private var nameFocused: Bool
 
     var body: some View {
@@ -30,6 +34,15 @@ struct SemesterFormSheet: View {
             }
             .textFieldStyle(.roundedBorder)
 
+            Toggle("Có ngày bắt đầu", isOn: $hasStartDate)
+            if hasStartDate {
+                DatePicker("Ngày bắt đầu", selection: $startDate, displayedComponents: .date)
+            }
+            Toggle("Có ngày kết thúc", isOn: $hasEndDate)
+            if hasEndDate {
+                DatePicker("Ngày kết thúc", selection: $endDate, in: (hasStartDate ? startDate : .distantPast)..., displayedComponents: .date)
+            }
+
             Divider()
             HStack {
                 Spacer()
@@ -39,7 +52,7 @@ struct SemesterFormSheet: View {
                 .keyboardShortcut(.cancelAction)
 
                 Button(semester == nil ? "Tạo kỳ học" : "Lưu") {
-                    onSave(name, academicYear)
+                    onSave(name, academicYear, hasStartDate ? startDate : nil, hasEndDate ? endDate : nil)
                     dismiss()
                 }
                 .buttonStyle(.borderedProminent)
@@ -53,8 +66,15 @@ struct SemesterFormSheet: View {
             if let semester {
                 name = semester.name
                 academicYear = semester.academicYear
+                hasStartDate = semester.startDate != nil
+                hasEndDate = semester.endDate != nil
+                startDate = semester.startDate ?? semester.endDate ?? Date()
+                endDate = max(semester.endDate ?? startDate, startDate)
             }
             nameFocused = true
+        }
+        .onChange(of: startDate) { _, newValue in
+            endDate = max(endDate, newValue)
         }
     }
 }

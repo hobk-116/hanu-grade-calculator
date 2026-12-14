@@ -10,10 +10,11 @@ enum IOSRoute: Hashable {
 struct GradeCalculatorIOSApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @State private var store = GradeStore()
+    @State private var updateChecker = AppUpdateChecker()
 
     var body: some Scene {
         WindowGroup {
-            IOSSemesterListView(store: store)
+            IOSRootTabView(store: store, updateChecker: updateChecker)
                 .onChange(of: scenePhase) { _, newPhase in
                     if newPhase == .active {
                         Task {
@@ -30,9 +31,10 @@ struct GradeCalculatorIOSApp: App {
                        !testPath.isEmpty {
                         let folderURL = URL(fileURLWithPath: testPath, isDirectory: true)
                         _ = store.connectSyncedFolder(folderURL, persistBookmark: false)
-                    } else if store.isGistSyncConfigured {
-                        Task {
-                            _ = await store.syncWithGistNow()
+                    } else {
+                        Task { await updateChecker.checkForUpdates(manual: false) }
+                        if store.isGistSyncConfigured {
+                            Task { _ = await store.syncWithGistNow() }
                         }
                     }
                 }

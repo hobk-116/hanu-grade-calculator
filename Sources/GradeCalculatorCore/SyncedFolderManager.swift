@@ -424,6 +424,10 @@ public enum AppDataMerger {
 
         for remoteSemester in remote.semesters {
             if let existingIndex = mergedSemesters.firstIndex(where: { $0.id == remoteSemester.id }) {
+                if mergedSemesters[existingIndex].startDate == nil && mergedSemesters[existingIndex].endDate == nil {
+                    mergedSemesters[existingIndex].startDate = remoteSemester.startDate
+                    mergedSemesters[existingIndex].endDate = remoteSemester.endDate
+                }
                 var mergedCourses = mergedSemesters[existingIndex].courses
                 for remoteCourse in remoteSemester.courses {
                     if let courseIdx = mergedCourses.firstIndex(where: { $0.id == remoteCourse.id }) {

@@ -3,9 +3,10 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_NAME="Grade Calculator"
+DISPLAY_NAME="Tính điểm"
 EXECUTABLE_NAME="GradeCalculator"
-VERSION="0.1.1"
-BUILD_NUMBER="6"
+VERSION="${VERSION:-0.1.2}"
+BUILD_NUMBER="${BUILD_NUMBER:-7}"
 BUNDLE_DIR="$ROOT_DIR/build/${APP_NAME}.app"
 OUTPUT_ZIP="$ROOT_DIR/build/GradeCalculator-${VERSION}-macOS.zip"
 ICON_SOURCE="$ROOT_DIR/Resources/AppIcon.icon"
@@ -52,9 +53,9 @@ cat > "$BUNDLE_DIR/Contents/Info.plist" <<EOF
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>${APP_NAME}</string>
+    <string>${DISPLAY_NAME}</string>
     <key>CFBundleDisplayName</key>
-    <string>${APP_NAME}</string>
+    <string>${DISPLAY_NAME}</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

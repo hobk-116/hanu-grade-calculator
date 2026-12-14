@@ -12,6 +12,8 @@
 
 Màn hình tổng quan học kỳ hiển thị GPA hệ 4 theo trọng số tín chỉ, trung bình hệ 10, tiến độ hoàn thành môn học, bộ lọc và sắp xếp. Chi tiết từng môn hỗ trợ thông tin lớp lí thuyết và thực hành riêng biệt, kiểm tra đầu vào trong khoảng 0 đến 10 và phần thử kịch bản điểm để mô phỏng kết quả dự kiến mà không đổi điểm thật.
 
+Ứng dụng kiểm tra phiên bản mới tự động hoặc theo yêu cầu trong Cài đặt. Trên macOS, bản cập nhật Delta giúp giảm dung lượng tải và có thể dùng gói đầy đủ nếu cần. Trên iPhone, ứng dụng mở trang phát hành để tải và cài bản mới.
+
 ## Đồng bộ hai chiều giữa Mac và iPhone
 
 ### 1. Đồng bộ tự động qua GitHub Secret Gist (khuyên dùng cho bản tự ký `.ipa`)
@@ -30,16 +32,18 @@ Cơ chế này dùng kết nối HTTPS trực tiếp nên hoạt động ổn đ
 
 ## Thang quy đổi điểm chữ và GPA hệ 4
 
+Mọi đầu điểm thành phần, điểm tổng kết môn (cả Mặc định, Custom lẫn Gamify) luôn được làm tròn đến 1 chữ số thập phân theo quy tắc nửa lên (phần trăm `< 5` làm tròn xuống, `>= 5` làm tròn lên; ví dụ `4.95` làm tròn thành `5.0` và tính Đạt) trước khi quy đổi điểm chữ và GPA hệ 4.
+
 | Điểm hệ 10 | Điểm chữ | GPA hệ 4 | Kết quả |
 | --- | --- | --- | --- |
 | 9.0 đến 10.0 | A+ | 4.0 | Đạt |
-| 8.5 đến 8.99 | A | 3.7 | Đạt |
-| 8.0 đến 8.49 | B+ | 3.5 | Đạt |
-| 7.0 đến 7.99 | B | 3.0 | Đạt |
-| 6.0 đến 6.99 | C+ | 2.5 | Đạt |
-| 5.5 đến 5.99 | C | 2.0 | Đạt |
-| 5.0 đến 5.49 | D+ | 1.5 | Đạt |
-| 4.0 đến 4.99 | D | 1.0 | Không đạt |
+| 8.5 đến 8.9 | A | 3.7 | Đạt |
+| 8.0 đến 8.4 | B+ | 3.5 | Đạt |
+| 7.0 đến 7.9 | B | 3.0 | Đạt |
+| 6.0 đến 6.9 | C+ | 2.5 | Đạt |
+| 5.5 đến 5.9 | C | 2.0 | Đạt |
+| 5.0 đến 5.4 | D+ | 1.5 | Đạt |
+| 4.0 đến 4.9 | D | 1.0 | Không đạt |
 | Dưới 4.0 | F | 0.0 | Không đạt |
 
 ## Yêu cầu môi trường
@@ -55,23 +59,30 @@ Chạy toàn bộ kiểm thử phần lõi và logic đồng bộ:
 swift test
 ```
 
-Đóng gói ứng dụng macOS `build/Grade Calculator.app` và tệp nén `build/GradeCalculator-0.1.1-macOS.zip`:
+Đóng gói ứng dụng macOS `build/Grade Calculator.app` và tệp nén `build/GradeCalculator-0.1.2-macOS.zip`:
 
 ```bash
 ./scripts/build_app.sh
 ```
 
-Đóng gói tệp iOS chưa ký `build/GradeCalculator-0.1.1-unsigned.ipa`:
+Đóng gói tệp iOS chưa ký `build/GradeCalculator-0.1.2-unsigned.ipa`:
 
 ```bash
 ./scripts/build_ipa.sh
 ```
 
+Sau khi đóng gói, tạo gói Delta từ bản macOS cũ và mới, rồi tạo tệp mô tả bản phát hành:
+
+```bash
+./scripts/build_delta.sh --old "ban-cu.zip" --new "ban-moi.zip"
+./scripts/build_release_manifest.sh
+```
+
 ## Ký và cài đặt tệp `.ipa` lên iPhone
 
-Tệp xuất ra tại `build/GradeCalculator-0.1.1-unsigned.ipa` chưa ký mã để bạn tự ký bằng chứng chỉ sẵn có:
+Tệp xuất ra tại `build/GradeCalculator-0.1.2-unsigned.ipa` chưa ký mã để bạn tự ký bằng chứng chỉ sẵn có:
 
-1. Ký trực tiếp bằng công cụ trên iPhone hoặc máy tính như Feather, ESign, Sideloadly, SideStore hoặc AltStore bằng cách nạp tệp `build/GradeCalculator-0.1.1-unsigned.ipa`, chọn chứng chỉ `.p12` cùng `.mobileprovision` (hoặc tài khoản Apple ID) rồi cài đặt.
+1. Ký trực tiếp bằng công cụ trên iPhone hoặc máy tính như Feather, ESign, Sideloadly, SideStore hoặc AltStore bằng cách nạp tệp `build/GradeCalculator-0.1.2-unsigned.ipa`, chọn chứng chỉ `.p12` cùng `.mobileprovision` (hoặc tài khoản Apple ID) rồi cài đặt.
 2. Ký bằng Xcode: mở `GradeCalculatorIOS.xcodeproj`, chọn target `GradeCalculatorIOS`, vào mục Signing & Capabilities để chọn Team của bạn, cắm iPhone rồi nhấn Run.
 3. Ký bằng dòng lệnh trên Mac (khi đã nhập chứng chỉ vào Keychain và có tệp `embedded.mobileprovision`): giải nén `.ipa`, chép hồ sơ vào `Payload/Grade Calculator.app/embedded.mobileprovision`, chạy `codesign -f -s "<Tên chứng chỉ>" --entitlements entitlements.plist "Payload/Grade Calculator.app"` rồi nén lại thư mục `Payload` thành tệp `.ipa` đã ký.
 

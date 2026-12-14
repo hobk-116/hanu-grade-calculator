@@ -119,10 +119,15 @@ struct IOSSemesterOverviewView: View {
         let courses = displayedCourses(in: semester)
 
         return ScrollView {
-            VStack(alignment: .leading, spacing: DesignTokens.spaceM) {
-                if !semester.academicYear.isEmpty {
-                    Text("Năm học \(semester.academicYear)")
+            VStack(alignment: .leading, spacing: 12) {
+                let subtitleParts = [
+                    semester.academicYear.isEmpty ? nil : "Năm học \(semester.academicYear)",
+                    semester.formattedDateRange
+                ].compactMap { $0 }
+                if !subtitleParts.isEmpty {
+                    Text(subtitleParts.joined(separator: " • "))
                         .font(.subheadline)
+                        .monospacedDigit()
                         .foregroundStyle(.secondary)
                 }
 
@@ -171,7 +176,9 @@ struct IOSSemesterOverviewView: View {
                     }
                 }
             }
-            .padding(DesignTokens.spaceM)
+            .padding(.horizontal, DesignTokens.spaceM)
+            .padding(.top, 2)
+            .padding(.bottom, DesignTokens.spaceM)
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .refreshable {
@@ -242,35 +249,37 @@ struct IOSSemesterOverviewView: View {
     }
 
     private var filterAndSortSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Picker("Bộ lọc", selection: $filter) {
-                ForEach(CourseFilter.allCases) { item in
-                    Text(item.rawValue).tag(item)
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Menu {
+                Picker("Bộ lọc", selection: $filter) {
+                    ForEach(CourseFilter.allCases) { item in
+                        Text(item.rawValue).tag(item)
+                    }
                 }
+            } label: {
+                Label("Lọc: \(filter.rawValue)", systemImage: "line.3.horizontal.decrease.circle")
+                    .font(.subheadline.weight(.medium))
             }
-            .pickerStyle(.segmented)
 
-            HStack {
-                Text("Sắp xếp")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Menu {
-                    Picker("Sắp xếp", selection: $sortOrder) {
-                        ForEach(CourseSortOrder.allCases) { item in
-                            Text(item.rawValue).tag(item)
-                        }
+            Spacer()
+
+            Menu {
+                Picker("Sắp xếp", selection: $sortOrder) {
+                    ForEach(CourseSortOrder.allCases) { item in
+                        Text(item.rawValue).tag(item)
                     }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(sortOrder.rawValue)
-                            .font(.subheadline.weight(.medium))
-                        Image(systemName: "arrow.up.arrow.down")
-                            .font(.caption)
-                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(sortOrder.rawValue)
+                        .font(.subheadline.weight(.medium))
+                    Image(systemName: "arrow.up.arrow.down")
+                        .font(.caption)
                 }
             }
         }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 2)
     }
 
     private func displayedCourses(in semester: Semester) -> [Course] {
@@ -422,7 +431,7 @@ private struct IOSCourseOverviewCard: View {
         } else {
             let summary = store.weightedSummary(for: course)
             HStack(alignment: .center, spacing: 8) {
-                Text(GradeFormatter.formatScore(summary.accumulatedScore, minFractionDigits: 2, maxFractionDigits: 2))
+                Text(GradeFormatter.formatScore(summary.accumulatedScore, minFractionDigits: 1, maxFractionDigits: 1))
                     .font(.title.weight(.bold))
                     .monospacedDigit()
                     .foregroundStyle(.primary)

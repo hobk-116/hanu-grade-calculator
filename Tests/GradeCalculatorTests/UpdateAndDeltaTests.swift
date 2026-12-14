@@ -1,0 +1,312 @@
+import Foundation
+import Testing
+@testable import GradeCalculatorCore
+
+@Test func updateVersionAndSecurity() throws {
+    #expect(try #require(AppVersion(parsing: "0.1.9")) < #require(AppVersion(parsing: "0.1.10")))
+    #expect(AppVersion(parsing: "v0.1.2", build: 7)?.displayString == "0.1.2 (Build 7)")
+    #expect(try #require(AppVersion(parsing: "0.1.2-beta")) < #require(AppVersion(parsing: "0.1.2")))
+    #expect(AppVersion(parsing: "0.1.2+abc")?.shortString == "0.1.2")
+    #expect(try #require(AppVersion(parsing: "0.1.2-rc.2+abc")) < #require(AppVersion(parsing: "0.1.2-rc.10")))
+    #expect(try #require(AppVersion(parsing: "0.1.2-rc.10")) < #require(AppVersion(parsing: "0.1.2")))
+    #expect(try #require(AppVersion(parsing: "0.1.2", build: 6)) < #require(AppVersion(parsing: "0.1.2", build: 7)))
+    #expect(UpdateSecurityPolicy.isAllowedDownloadURL(URL(string: "https://github.com/file")!))
+    #expect(!UpdateSecurityPolicy.isAllowedDownloadURL(URL(string: "https://github.com.example.org/file")!))
+    #expect(!UpdateSecurityPolicy.isSafeRelativePath("../evil"))
+    #expect(UpdateCrypto.sha256Hex(of: Data("abc".utf8)) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+}
+
+@Test @MainActor func currentSemesterSelection() {
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    let old = Semester(name: "Cũ", academicYear: "2026", startDate: start.addingTimeInterval(-500_000), endDate: start.addingTimeInterval(500_000))
+    let recent = Semester(name: "Mới", academicYear: "2026", startDate: start.addingTimeInterval(-100_000), endDate: start.addingTimeInterval(500_000))
+    let store = GradeStore(storageURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+    store.data.semesters = [old, recent]
+    #expect(store.currentSemester(referenceDate: start)?.id == recent.id)
+    #expect(store.currentSemester(referenceDate: start, preferredID: old.id)?.id == old.id)
+    #expect(recent.contains(date: start))
+    #expect(recent.formattedDateRange != nil)
+}
+
+private actor StubUpdateClient: UpdateRemoteClient {
+    var results: [RemoteReleaseFetchResult]
+    var calls: [String?] = []
+    init(_ results: [RemoteReleaseFetchResult]) { self.results = results }
+    func fetchLatestRelease(etag: String?) async throws -> RemoteReleaseFetchResult {
+        calls.append(etag)
+        return results.removeFirst()
+    }
+}
+
+private struct FailingUpdateClient: UpdateRemoteClient {
+    let error: UpdateCheckError
+    func fetchLatestRelease(etag: String?) async throws -> RemoteReleaseFetchResult {
+        throw error
+    }
+}
+
+@Test @MainActor func manualUpdateFailuresAreNotUpToDate() async throws {
+    for error in [UpdateCheckError.rateLimited, .offline] {
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let checker = AppUpdateChecker(userDefaults: defaults, client: FailingUpdateClient(error: error))
+        await checker.checkForUpdates(manual: true)
+        guard case .failed(let message) = checker.state else {
+            Issue.record("Kiểm tra thủ công phải báo lỗi.")
+            continue
+        }
+        #expect(message == error.localizedDescription)
+    }
+}
+
+@Test @MainActor func updateCheckerRetriesAndThrottles() async throws {
+    let version = try #require(AppVersion(parsing: "0.1.3"))
+    let release = ReleaseUpdateInfo(version: version, tagName: "v0.1.3", title: "Bản mới", notes: "", releasePageURL: AppReleaseConfig.releasesPageURL)
+    let client = StubUpdateClient([.notModified, .fetched(release, etag: "abc"), .fetched(release, etag: "abc")])
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let checker = AppUpdateChecker(userDefaults: defaults, client: client, currentVersion: try #require(AppVersion(parsing: "0.1.2")), now: { Date(timeIntervalSince1970: 100_000) })
+    await checker.checkForUpdates(manual: true)
+    #expect(checker.hasUnignoredUpdate)
+    checker.skipVersion("0.1.3")
+    #expect(!checker.hasUnignoredUpdate)
+    await checker.checkForUpdates(manual: false)
+    #expect(await client.calls.count == 2)
+    await checker.checkForUpdates(manual: true)
+    #expect(await client.calls.count == 3)
+}
+
+private final class ReleaseURLProtocol: URLProtocol, @unchecked Sendable {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var releaseData = Data()
+    nonisolated(unsafe) private static var manifestData = Data()
+    nonisolated(unsafe) private static var manifestAccept: String?
+    nonisolated(unsafe) private static var manifestFails = false
+
+    static func configure(release: Data, manifest: Data, failManifest: Bool = false) {
+        lock.lock()
+        defer { lock.unlock() }
+        releaseData = release
+        manifestData = manifest
+        manifestAccept = nil
+        manifestFails = failManifest
+    }
+
+    static func acceptHeader() -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return manifestAccept
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let url = request.url!
+        Self.lock.lock()
+        let isManifest = url.lastPathComponent == "update-manifest.json"
+        let data = isManifest ? Self.manifestData : Self.releaseData
+        let fails = isManifest && Self.manifestFails
+        if isManifest { Self.manifestAccept = request.value(forHTTPHeaderField: "Accept") }
+        Self.lock.unlock()
+        if fails {
+            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+            return
+        }
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["ETag": "abc"])!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+@Test func githubReleaseManifestAndInference() async throws {
+    let base = "https://github.com/hobk-116/hanu-grade-calculator/releases/download/v0.1.3/"
+    let full = "GradeCalculator-0.1.3-macOS.zip"
+    let delta = "GradeCalculator-0.1.2-to-0.1.3-macOS.delta.zip"
+    let ipa = "GradeCalculator-0.1.3.ipa"
+    let digest = String(repeating: "a", count: 64)
+    func asset(_ name: String) -> [String: Any] {
+        ["name": name, "browser_download_url": base + name, "size": 123, "digest": "sha256:" + digest]
+    }
+    let release: [String: Any] = [
+        "tag_name": "v0.1.3", "name": "Bản mới", "body": "Ghi chú",
+        "html_url": AppReleaseConfig.releasesPageURL.absoluteString,
+        "draft": false, "prerelease": false,
+        "assets": [asset(delta), asset(full), asset(ipa), asset("update-manifest.json")]
+    ]
+    let artifact: (String) -> [String: Any] = { ["filename": $0, "url": base + $0, "size": 123] }
+    var deltaArtifact = artifact(delta)
+    deltaArtifact["fromVersion"] = "0.1.2"
+    deltaArtifact["fromBuild"] = 6
+    var manifest: [String: Any] = [
+        "schemaVersion": 1, "version": "0.1.3", "build": 8,
+        "releasePageURL": AppReleaseConfig.releasesPageURL.absoluteString,
+        "macOS": ["fullArchive": artifact(full), "deltas": [deltaArtifact]],
+        "iOS": ["ipa": artifact(ipa)]
+    ]
+    let releaseData = try JSONSerialization.data(withJSONObject: release)
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [ReleaseURLProtocol.self]
+    let session = URLSession(configuration: configuration)
+    defer { session.invalidateAndCancel() }
+    let client = GitHubReleaseHTTPClient(session: session)
+    ReleaseURLProtocol.configure(release: releaseData, manifest: try JSONSerialization.data(withJSONObject: manifest))
+    guard case let .fetched(info, _) = try await client.fetchLatestRelease(etag: nil) else {
+        Issue.record("Thiếu bản phát hành"); return
+    }
+    #expect(info.version.shortString == "0.1.3")
+    #expect(info.version.build == 8)
+    #expect(info.macFullArchive?.filename == full)
+    #expect(info.macFullArchive?.sha256 == digest)
+    #expect(info.iosIPA?.sha256 == digest)
+    #expect(info.macDeltas.first?.sha256 == digest)
+    #expect(info.macDeltas.first?.fromBuild == 6)
+    #expect(ReleaseURLProtocol.acceptHeader() == "application/json, */*")
+
+    manifest["macOS"] = ["fullArchive": NSNull(), "deltas": []]
+    ReleaseURLProtocol.configure(release: releaseData, manifest: try JSONSerialization.data(withJSONObject: manifest))
+    guard case let .fetched(preserved, etag) = try await client.fetchLatestRelease(etag: nil) else {
+        Issue.record("Thiếu bản phát hành"); return
+    }
+    #expect(preserved.macFullArchive?.filename == full)
+    #expect(etag == "abc")
+    ReleaseURLProtocol.configure(release: releaseData, manifest: Data(), failManifest: true)
+    guard case let .fetched(_, failedETag) = try await client.fetchLatestRelease(etag: nil) else {
+        Issue.record("Thiếu bản phát hành"); return
+    }
+    #expect(failedETag == nil)
+
+    manifest["version"] = "0.1.4"
+    ReleaseURLProtocol.configure(release: releaseData, manifest: try JSONSerialization.data(withJSONObject: manifest))
+    guard case let .fetched(inferred, _) = try await client.fetchLatestRelease(etag: nil) else {
+        Issue.record("Thiếu bản phát hành dự phòng"); return
+    }
+    #expect(inferred.version.shortString == "0.1.3")
+    #expect(inferred.version.build == nil)
+    #expect(inferred.macFullArchive?.filename == full)
+    #expect(inferred.macDeltas.count == 1)
+    #expect(inferred.macDeltas.first?.fromVersion == "0.1.2")
+    #expect(inferred.macDeltas.first?.filename == delta)
+}
+
+#if os(macOS)
+@Test func deltaPatchBundleAndErrors() throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? fm.removeItem(at: root) }
+    let old = root.appendingPathComponent("old.app")
+    let new = root.appendingPathComponent("new.app")
+    let delta = root.appendingPathComponent("delta")
+    try fm.createDirectory(at: delta, withIntermediateDirectories: true)
+
+    func write(_ data: Data, _ path: String, in directory: URL) throws {
+        let url = directory.appendingPathComponent(path)
+        try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: url)
+    }
+    let plist = try PropertyListSerialization.data(fromPropertyList: [
+        "CFBundleIdentifier": AppReleaseConfig.macBundleIdentifier,
+        "CFBundleShortVersionString": "0.1.3",
+        "CFBundleVersion": "8",
+        "CFBundleExecutable": "GradeCalculator"
+    ], format: .xml, options: 0)
+    let oldBinary = Data("old executable".utf8)
+    let newBinary = Data("new executable".utf8)
+    let resource = Data("unchanged".utf8)
+    let added = Data("added".utf8)
+    try write(plist, "Contents/Info.plist", in: old)
+    try write(plist, "Contents/Info.plist", in: new)
+    try write(resource, "Contents/Resources/shared", in: old)
+    try write(resource, "Contents/Resources/shared", in: new)
+    try write(oldBinary, "Contents/MacOS/GradeCalculator", in: old)
+    try write(newBinary, "Contents/MacOS/GradeCalculator", in: new)
+    try write(added, "Contents/Resources/added", in: new)
+    try write(Data("removed".utf8), "Contents/Resources/removed", in: old)
+    try write(newBinary, "binary", in: delta)
+    try write(added, "added", in: delta)
+    let hash: (Data) -> String = { UpdateCrypto.sha256Hex(of: $0) }
+    let bsdiff = "/opt/homebrew/bin/bsdiff"
+    let useBsdiff = fm.isExecutableFile(atPath: bsdiff) && fm.isExecutableFile(atPath: "/usr/bin/bspatch")
+    if useBsdiff {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: bsdiff)
+        process.arguments = [old.appendingPathComponent("Contents/MacOS/GradeCalculator").path,
+                             new.appendingPathComponent("Contents/MacOS/GradeCalculator").path,
+                             delta.appendingPathComponent("binary.patch").path]
+        try process.run()
+        process.waitUntilExit()
+        #expect(process.terminationStatus == 0)
+    }
+    let entries: [DeltaEntry] = [
+        .init(relativePath: "Contents/Info.plist", op: .copy, sourceSHA256: hash(plist), targetSHA256: hash(plist)),
+        .init(relativePath: "Contents/Resources/shared", op: .copy, sourceSHA256: hash(resource), targetSHA256: hash(resource)),
+        .init(relativePath: "Contents/MacOS/GradeCalculator", op: useBsdiff ? .bspatch : .replace,
+              patchPath: useBsdiff ? "binary.patch" : nil, payloadPath: useBsdiff ? nil : "binary",
+              sourceSHA256: hash(oldBinary), targetSHA256: hash(newBinary), permissions: 0o755),
+        .init(relativePath: "Contents/Resources/added", op: .replace, payloadPath: "added", targetSHA256: hash(added))
+    ]
+    func apply(_ entries: [DeltaEntry], stage: String, bspatchPath: String = "/usr/bin/bspatch") throws -> URL {
+        let manifest = DeltaManifest(formatVersion: 1, fromVersion: "0.1.2", toVersion: "0.1.3", appBundleName: "Grade Calculator.app", entries: entries)
+        try JSONEncoder().encode(manifest).write(to: delta.appendingPathComponent("delta-manifest.json"))
+        let staged = root.appendingPathComponent(stage)
+        _ = try MacDeltaPatcher.applyDelta(deltaDirectory: delta, sourceAppURL: old, stagingAppURL: staged, expectedVersion: "0.1.3", bspatchPath: bspatchPath)
+        return staged
+    }
+    let staged = try apply(entries, stage: "staged.app")
+    try MacDeltaPatcher.validateAppBundle(at: staged, expectedBundleID: AppReleaseConfig.macBundleIdentifier, expectedBuild: 8)
+    #expect(throws: DeltaPatchError.self) {
+        try MacDeltaPatcher.validateAppBundle(at: staged, expectedBundleID: AppReleaseConfig.macBundleIdentifier, expectedBuild: 9)
+    }
+    for entry in entries {
+        #expect(try Data(contentsOf: staged.appendingPathComponent(entry.relativePath)) == Data(contentsOf: new.appendingPathComponent(entry.relativePath)))
+    }
+    let attributes = try fm.attributesOfItem(atPath: staged.appendingPathComponent("Contents/MacOS/GradeCalculator").path)
+    #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o755)
+    #expect(!fm.fileExists(atPath: staged.appendingPathComponent("Contents/Resources/removed").path))
+    var invalid = entries
+    invalid[0].sourceSHA256 = String(repeating: "0", count: 64)
+    do { _ = try apply(invalid, stage: "source.app"); Issue.record("Thiếu lỗi sourceHashMismatch") }
+    catch DeltaPatchError.sourceHashMismatch(_) {} catch { Issue.record("Sai lỗi: \(error)") }
+    invalid = entries
+    invalid[0].targetSHA256 = String(repeating: "0", count: 64)
+    do { _ = try apply(invalid, stage: "target.app"); Issue.record("Thiếu lỗi targetHashMismatch") }
+    catch DeltaPatchError.targetHashMismatch(_) {} catch { Issue.record("Sai lỗi: \(error)") }
+    invalid = entries
+    invalid[0].relativePath = "../evil"
+    do { _ = try apply(invalid, stage: "unsafe.app"); Issue.record("Thiếu lỗi unsafePath") }
+    catch DeltaPatchError.unsafePath("../evil") {} catch { Issue.record("Sai lỗi: \(error)") }
+    if !useBsdiff {
+        try write(Data("patch".utf8), "binary.patch", in: delta)
+        invalid = [DeltaEntry(relativePath: "Contents/MacOS/GradeCalculator", op: .bspatch, patchPath: "binary.patch", sourceSHA256: hash(oldBinary), targetSHA256: hash(newBinary))]
+        do { _ = try apply(invalid, stage: "missing-bspatch.app", bspatchPath: "/no/such/bspatch"); Issue.record("Thiếu lỗi bspatchUnavailable") }
+        catch DeltaPatchError.bspatchUnavailable {} catch { Issue.record("Sai lỗi: \(error)") }
+    }
+}
+
+@Test func zipRejectsSymlinkBeforeExtraction() throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try fm.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: root) }
+    try fm.createSymbolicLink(atPath: root.appendingPathComponent("link").path, withDestinationPath: "/tmp")
+    let zip = root.appendingPathComponent("unsafe.zip")
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+    process.currentDirectoryURL = root
+    process.arguments = ["-y", zip.path, "link"]
+    try process.run()
+    process.waitUntilExit()
+    #expect(process.terminationStatus == 0)
+    let destination = root.appendingPathComponent("extracted")
+    do {
+        try MacDeltaPatcher.extractZip(at: zip, to: destination)
+        Issue.record("Không từ chối symlink")
+    } catch DeltaPatchError.unsafePath(_) {
+    } catch {
+        Issue.record("Sai lỗi: \(error)")
+    }
+    #expect(!fm.fileExists(atPath: destination.path))
+}
+#endif

@@ -120,6 +120,24 @@ struct GradeCalculatorEngineTests {
         #expect(LetterGradeResult.from(score: 5.0) == LetterGradeResult(letter: "D+", gpa4: 1.5, isPassing: true))
         #expect(LetterGradeResult.from(score: 4.5) == LetterGradeResult(letter: "D", gpa4: 1.0, isPassing: false))
         #expect(LetterGradeResult.from(score: 3.9) == LetterGradeResult(letter: "F", gpa4: 0.0, isPassing: false))
+
+        // Làm tròn nửa lên đến 1 chữ số thập phân (< 0.05 xuống, >= 0.05 lên)
+        #expect(GradeFormatter.roundToTenth(4.94) == 4.9)
+        #expect(GradeFormatter.roundToTenth(4.95) == 5.0)
+        #expect(LetterGradeResult.from(score: 4.94) == LetterGradeResult(letter: "D", gpa4: 1.0, isPassing: false))
+        #expect(LetterGradeResult.from(score: 4.95) == LetterGradeResult(letter: "D+", gpa4: 1.5, isPassing: true))
+        #expect(LetterGradeResult.from(score: 8.45) == LetterGradeResult(letter: "A", gpa4: 3.7, isPassing: true))
+        #expect(LetterGradeResult.from(score: 8.95) == LetterGradeResult(letter: "A+", gpa4: 4.0, isPassing: true))
+
+        // Tổng kết trọng số: 10%*5.0 + 30%*5.0 + 60%*4.916... -> dùng đầu điểm làm tròn: 10%*5 + 30%*4.5 + 60%*5.2 = 0.5 + 1.35 + 3.12 = 4.97 -> 5.0 (D+ Đạt)
+        let roundingComponents = [
+            GradeComponent(name: "CC", weightPercent: 10, score: 5.0),
+            GradeComponent(name: "GK", weightPercent: 30, score: 4.5),
+            GradeComponent(name: "CK", weightPercent: 60, score: 5.2)
+        ]
+        let roundedSummary = GradeCalculatorEngine.calculateWeighted(components: roundingComponents)
+        #expect(roundedSummary.accumulatedScore == 5.0)
+        #expect(roundedSummary.letterGrade == LetterGradeResult(letter: "D+", gpa4: 1.5, isPassing: true))
     }
 
     @Test("Gợi ý tự ngắt nếu đã đủ >= 5.0 trước cuối kỳ hoặc cảnh báo khi vượt thang 10")

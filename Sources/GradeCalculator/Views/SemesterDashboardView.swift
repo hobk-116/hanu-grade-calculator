@@ -148,9 +148,14 @@ struct SemesterDashboardView: View {
                 Text(semester.name)
                     .font(.system(size: 26, weight: .bold))
 
-                if !semester.academicYear.isEmpty {
-                    Text("Năm học \(semester.academicYear)")
+                let subtitleParts = [
+                    semester.academicYear.isEmpty ? nil : "Năm học \(semester.academicYear)",
+                    semester.formattedDateRange
+                ].compactMap { $0 }
+                if !subtitleParts.isEmpty {
+                    Text(subtitleParts.joined(separator: " • "))
                         .font(.subheadline)
+                        .monospacedDigit()
                         .foregroundStyle(.secondary)
                 }
             }
@@ -448,7 +453,7 @@ private struct CourseOverviewCard: View {
         } else {
             let summary = store.weightedSummary(for: course)
             HStack(alignment: .center, spacing: 8) {
-                Text(GradeFormatter.formatScore(summary.accumulatedScore, minFractionDigits: 2, maxFractionDigits: 2))
+                Text(GradeFormatter.formatScore(summary.accumulatedScore, minFractionDigits: 1, maxFractionDigits: 1))
                     .font(.title.weight(.bold))
                     .monospacedDigit()
 
