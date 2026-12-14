@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+APP_NAME="Grade Calculator"
+EXECUTABLE_NAME="GradeCalculator"
+BUNDLE_DIR="$ROOT_DIR/build/${APP_NAME}.app"
+ICON_SOURCE="$ROOT_DIR/Resources/AppIcon.icon"
+
+cd "$ROOT_DIR"
+swift build -c release
+
+BIN_PATH="$(swift build -c release --show-bin-path)/${EXECUTABLE_NAME}"
+if [[ ! -f "$BIN_PATH" ]]; then
+    echo "Không tìm thấy binary tại $BIN_PATH" >&2
+    exit 1
+fi
+
+rm -rf "$BUNDLE_DIR"
+mkdir -p "$BUNDLE_DIR/Contents/MacOS" "$BUNDLE_DIR/Contents/Resources"
+
+cp "$BIN_PATH" "$BUNDLE_DIR/Contents/MacOS/$EXECUTABLE_NAME"
+chmod +x "$BUNDLE_DIR/Contents/MacOS/$EXECUTABLE_NAME"
+
+ICON_KEYS=""
+if [[ -d "$ICON_SOURCE" ]]; then
+    PARTIAL_PLIST="$(mktemp -t gradecalc-icon).plist"
+    xcrun actool "$ICON_SOURCE" \
+        --compile "$BUNDLE_DIR/Contents/Resources" \
+        --platform macosx \
+        --minimum-deployment-target 27.0 \
+        --app-icon AppIcon \
+        --output-partial-info-plist "$PARTIAL_PLIST" > /dev/null
+    rm -f "$PARTIAL_PLIST"
+    ICON_KEYS=$'    <key>CFBundleIconFile</key>\n    <string>AppIcon</string>\n    <key>CFBundleIconName</key>\n    <string>AppIcon</string>'
+fi
+
+cat > "$BUNDLE_DIR/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>vi</string>
+    <key>CFBundleExecutable</key>
+    <string>${EXECUTABLE_NAME}</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.local.gradecalculator</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>${APP_NAME}</string>
+    <key>CFBundleDisplayName</key>
+    <string>${APP_NAME}</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>27.0</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+${ICON_KEYS}
+</dict>
+</plist>
+EOF
+
+echo "Đã đóng gói ứng dụng tại: $BUNDLE_DIR"

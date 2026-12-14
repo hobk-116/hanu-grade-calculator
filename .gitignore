@@ -1,0 +1,31 @@
+# SwiftPM & Xcode
+.build/
+.swiftpm/
+build/
+DerivedData/
+*.xcodeproj/xcuserdata/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+*.xcworkspace/xcuserdata/
+*.xcuserstate
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Dữ liệu cá nhân, bí mật và chứng chỉ ký
+store.json
+store.corrupt-*.json
+store.backup-*.json
+store.conflict-*.json
+.env
+.env.*
+*.p12
+*.cer
+*.mobileprovision

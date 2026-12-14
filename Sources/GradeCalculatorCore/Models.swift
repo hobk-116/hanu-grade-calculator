@@ -1,0 +1,621 @@
+import Foundation
+
+public enum GradingMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    case standard
+    case gamify
+    case custom
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .standard: return "Mặc định"
+        case .gamify: return "Gamify"
+        case .custom: return "Custom"
+        }
+    }
+}
+
+public struct GradeComponent: Identifiable, Codable, Equatable, Sendable {
+    public var id: UUID
+    public var name: String
+    public var weightPercent: Double?
+    public var weightPlaceholder: String?
+    public var score: Double?
+
+    public init(
+        id: UUID = UUID(),
+        name: String,
+        weightPercent: Double? = nil,
+        weightPlaceholder: String? = nil,
+        score: Double? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.weightPercent = weightPercent
+        self.weightPlaceholder = weightPlaceholder
+        self.score = score
+    }
+}
+
+public struct GamifyXPItem: Identifiable, Codable, Equatable, Sendable {
+    public var id: UUID
+    public var title: String
+    public var xp: Double
+
+    public init(id: UUID = UUID(), title: String, xp: Double) {
+        self.id = id
+        self.title = title
+        self.xp = xp
+    }
+}
+
+public struct Course: Identifiable, Codable, Equatable, Sendable {
+    public var id: UUID
+    public var name: String
+    public var code: String
+    public var group: String
+    public var subGroup: String
+    public var lecturer: String
+    public var room: String
+    public var hasLecture: Bool
+    public var hasPractice: Bool
+    public var lectureLecturer: String
+    public var lectureRoom: String
+    public var practiceLecturer: String
+    public var practiceRoom: String
+    public var mode: GradingMode
+    public var components: [GradeComponent]
+    public var gamifyBaseXP: Double
+    public var gamifyItems: [GamifyXPItem]
+    public var credits: Int?
+    public var lastGamifyXPDelta: Double?
+    public var lastGamifyXPUpdatedAt: Date?
+
+    public init(
+        id: UUID = UUID(),
+        name: String,
+        code: String = "",
+        group: String = "",
+        subGroup: String = "",
+        lecturer: String = "",
+        room: String = "",
+        hasLecture: Bool? = nil,
+        hasPractice: Bool? = nil,
+        lectureLecturer: String? = nil,
+        lectureRoom: String? = nil,
+        practiceLecturer: String? = nil,
+        practiceRoom: String? = nil,
+        mode: GradingMode = .standard,
+        components: [GradeComponent] = StandardPreset.defaultPreset.makeStandardComponents(),
+        gamifyBaseXP: Double = 0,
+        gamifyItems: [GamifyXPItem] = [],
+        credits: Int? = nil,
+        lastGamifyXPDelta: Double? = nil,
+        lastGamifyXPUpdatedAt: Date? = nil
+    ) {
+        let resolvedHasLecture = hasLecture ?? true
+        let resolvedHasPractice = hasPractice ?? false
+        let resolvedLectureLecturer = lectureLecturer ?? (resolvedHasLecture ? lecturer : "")
+        let resolvedLectureRoom = lectureRoom ?? (resolvedHasLecture ? room : "")
+        let resolvedPracticeLecturer = practiceLecturer ?? (!resolvedHasLecture && resolvedHasPractice ? lecturer : "")
+        let resolvedPracticeRoom = practiceRoom ?? (!resolvedHasLecture && resolvedHasPractice ? room : "")
+
+        let summaryLecturer = !lecturer.isEmpty
+            ? lecturer
+            : (resolvedHasLecture && !resolvedLectureLecturer.isEmpty
+                ? resolvedLectureLecturer
+                : (resolvedHasPractice ? resolvedPracticeLecturer : ""))
+        let summaryRoom = !room.isEmpty
+            ? room
+            : (resolvedHasLecture && !resolvedLectureRoom.isEmpty
+                ? resolvedLectureRoom
+                : (resolvedHasPractice ? resolvedPracticeRoom : ""))
+
+        self.id = id
+        self.name = name
+        self.code = code
+        self.group = group
+        self.subGroup = subGroup
+        self.lecturer = summaryLecturer
+        self.room = summaryRoom
+        self.hasLecture = resolvedHasLecture
+        self.hasPractice = resolvedHasPractice
+        self.lectureLecturer = resolvedLectureLecturer
+        self.lectureRoom = resolvedLectureRoom
+        self.practiceLecturer = resolvedPracticeLecturer
+        self.practiceRoom = resolvedPracticeRoom
+        self.mode = mode
+        self.components = components
+        self.gamifyBaseXP = gamifyBaseXP
+        self.gamifyItems = gamifyItems
+        self.credits = credits
+        self.lastGamifyXPDelta = lastGamifyXPDelta
+        self.lastGamifyXPUpdatedAt = lastGamifyXPUpdatedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, code, group, subGroup, lecturer, room, mode, components, gamifyBaseXP, gamifyItems
+        case hasLecture, hasPractice, lectureLecturer, lectureRoom, practiceLecturer, practiceRoom
+        case credits, lastGamifyXPDelta, lastGamifyXPUpdatedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        code = try container.decodeIfPresent(String.self, forKey: .code) ?? ""
+        group = try container.decodeIfPresent(String.self, forKey: .group) ?? ""
+        subGroup = try container.decodeIfPresent(String.self, forKey: .subGroup) ?? ""
+        let decodedLecturer = try container.decodeIfPresent(String.self, forKey: .lecturer) ?? ""
+        let decodedRoom = try container.decodeIfPresent(String.self, forKey: .room) ?? ""
+        lecturer = decodedLecturer
+        room = decodedRoom
+
+        let decodedHasLecture = try container.decodeIfPresent(Bool.self, forKey: .hasLecture)
+        let decodedHasPractice = try container.decodeIfPresent(Bool.self, forKey: .hasPractice)
+        if decodedHasLecture == nil && decodedHasPractice == nil {
+            hasLecture = true
+            hasPractice = false
+            lectureLecturer = decodedLecturer
+            lectureRoom = decodedRoom
+            practiceLecturer = ""
+            practiceRoom = ""
+        } else {
+            hasLecture = decodedHasLecture ?? true
+            hasPractice = decodedHasPractice ?? false
+            lectureLecturer = try container.decodeIfPresent(String.self, forKey: .lectureLecturer) ?? (hasLecture ? decodedLecturer : "")
+            lectureRoom = try container.decodeIfPresent(String.self, forKey: .lectureRoom) ?? (hasLecture ? decodedRoom : "")
+            practiceLecturer = try container.decodeIfPresent(String.self, forKey: .practiceLecturer) ?? ""
+            practiceRoom = try container.decodeIfPresent(String.self, forKey: .practiceRoom) ?? ""
+        }
+
+        mode = try container.decodeIfPresent(GradingMode.self, forKey: .mode) ?? .standard
+        components = try container.decodeIfPresent([GradeComponent].self, forKey: .components) ?? []
+        gamifyBaseXP = try container.decodeIfPresent(Double.self, forKey: .gamifyBaseXP) ?? 0
+        gamifyItems = try container.decodeIfPresent([GamifyXPItem].self, forKey: .gamifyItems) ?? []
+        credits = try container.decodeIfPresent(Int.self, forKey: .credits)
+        lastGamifyXPDelta = try container.decodeIfPresent(Double.self, forKey: .lastGamifyXPDelta)
+        lastGamifyXPUpdatedAt = try container.decodeIfPresent(Date.self, forKey: .lastGamifyXPUpdatedAt)
+    }
+
+    public static let maxXPValue: Double = 1_000_000
+
+    public var totalXP: Double {
+        let safeBase = gamifyBaseXP.isFinite ? min(Self.maxXPValue, max(0, gamifyBaseXP)) : 0
+        let itemsSum = gamifyItems.reduce(0.0) { partial, item in
+            let safeItem = item.xp.isFinite ? min(Self.maxXPValue, max(0, item.xp)) : 0
+            return min(Self.maxXPValue, partial + safeItem)
+        }
+        let sum = min(Self.maxXPValue, safeBase + itemsSum)
+        return (sum * 10).rounded() / 10.0
+    }
+}
+
+public struct Semester: Identifiable, Codable, Equatable, Sendable {
+    public var id: UUID
+    public var name: String
+    public var academicYear: String
+    public var courses: [Course]
+
+    public init(
+        id: UUID = UUID(),
+        name: String,
+        academicYear: String,
+        courses: [Course] = []
+    ) {
+        self.id = id
+        self.name = name
+        self.academicYear = academicYear
+        self.courses = courses
+    }
+}
+
+public struct PresetComponentTemplate: Identifiable, Codable, Equatable, Sendable {
+    public var id: UUID
+    public var name: String
+    public var weightPercent: Double
+
+    public init(id: UUID = UUID(), name: String, weightPercent: Double) {
+        self.id = id
+        self.name = name
+        self.weightPercent = weightPercent
+    }
+}
+
+public struct StandardPreset: Codable, Equatable, Sendable {
+    public var components: [PresetComponentTemplate]
+    public var passingScore: Double
+    public var gradeATargetScore: Double
+
+    enum CodingKeys: String, CodingKey {
+        case components
+        case passingScore
+        case gradeATargetScore
+    }
+
+    public init(
+        components: [PresetComponentTemplate],
+        passingScore: Double = 5.0,
+        gradeATargetScore: Double = 8.5
+    ) {
+        self.components = components
+        self.passingScore = passingScore
+        self.gradeATargetScore = gradeATargetScore
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.components = try container.decode([PresetComponentTemplate].self, forKey: .components)
+        self.passingScore = try container.decodeIfPresent(Double.self, forKey: .passingScore) ?? 5.0
+        self.gradeATargetScore = try container.decodeIfPresent(Double.self, forKey: .gradeATargetScore) ?? 8.5
+    }
+
+    public static let defaultPreset = StandardPreset(
+        components: [
+            PresetComponentTemplate(name: "Chuyên cần", weightPercent: 10),
+            PresetComponentTemplate(name: "Giữa kỳ", weightPercent: 30),
+            PresetComponentTemplate(name: "Cuối kỳ", weightPercent: 60)
+        ],
+        passingScore: 5.0,
+        gradeATargetScore: 8.5
+    )
+
+    public var totalWeight: Double {
+        components.reduce(0) { $0 + $1.weightPercent }
+    }
+
+    public var isValid: Bool {
+        validate() == nil
+    }
+
+    /// Kiểm tra hợp lệ: tên không rỗng, trọng số dương, tổng đúng 100% và ngưỡng qua môn trong 0..10.
+    public func validate() -> String? {
+        guard !components.isEmpty else {
+            return "Cần ít nhất 1 đầu điểm mặc định."
+        }
+        for item in components {
+            if item.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return "Tên đầu điểm không được để trống."
+            }
+            if !item.weightPercent.isFinite || item.weightPercent <= 0 {
+                return "Trọng số của \"\(item.name)\" phải lớn hơn 0%."
+            }
+        }
+        guard abs(totalWeight - 100.0) < 0.001 else {
+            return "Tổng trọng số phải bằng 100% (hiện tại là \(GradeFormatter.formatScore(totalWeight))%)."
+        }
+        guard passingScore.isFinite && passingScore > 0 && passingScore <= 10 else {
+            return "Điểm qua môn phải nằm trong khoảng 0 đến 10."
+        }
+        guard gradeATargetScore.isFinite && gradeATargetScore > 0 && gradeATargetScore <= 10 else {
+            return "Điểm đạt A phải nằm trong khoảng 0 đến 10."
+        }
+        return nil
+    }
+
+    public func makeStandardComponents() -> [GradeComponent] {
+        components.map { template in
+            GradeComponent(
+                name: template.name,
+                weightPercent: template.weightPercent,
+                weightPlaceholder: Self.formatWeight(template.weightPercent),
+                score: nil
+            )
+        }
+    }
+
+    /// Preset Custom ánh xạ tên và placeholder % từ Preset Mặc định, nhưng để trống giá trị %.
+    public func makeCustomComponents() -> [GradeComponent] {
+        components.map { template in
+            GradeComponent(
+                name: template.name,
+                weightPercent: nil,
+                weightPlaceholder: Self.formatWeight(template.weightPercent),
+                score: nil
+            )
+        }
+    }
+
+    public static func formatWeight(_ value: Double) -> String {
+        if value.truncatingRemainder(dividingBy: 1) == 0 {
+            return String(Int(value))
+        }
+        return String(format: "%.1f", value)
+    }
+}
+
+public struct GamifyTierConfig: Identifiable, Codable, Equatable, Sendable {
+    public var id: UUID
+    public var title: String
+    public var minXP: Double
+    public var maxXP: Double? // nil = không giới hạn trên (130+)
+    public var minGrade: Double
+    public var maxGrade: Double
+    public var colorHex: String
+
+    public init(
+        id: UUID = UUID(),
+        title: String,
+        minXP: Double,
+        maxXP: Double?,
+        minGrade: Double,
+        maxGrade: Double,
+        colorHex: String
+    ) {
+        self.id = id
+        self.title = title
+        self.minXP = minXP
+        self.maxXP = maxXP
+        self.minGrade = minGrade
+        self.maxGrade = maxGrade
+        self.colorHex = colorHex
+    }
+
+    public var xpRangeText: String {
+        let minText = GradeFormatter.formatScore(minXP, minFractionDigits: 0, maxFractionDigits: 1)
+        if let maxXP {
+            let maxText = GradeFormatter.formatScore(maxXP, minFractionDigits: 0, maxFractionDigits: 1)
+            return "\(minText) - \(maxText)"
+        }
+        return "\(minText)+"
+    }
+
+    public var gradeRangeText: String {
+        if abs(minGrade - maxGrade) < 0.001 {
+            return GradeFormatter.formatScore(maxGrade)
+        }
+        return "\(GradeFormatter.formatScore(minGrade, minFractionDigits: 1)) - \(GradeFormatter.formatScore(maxGrade, minFractionDigits: 1))"
+    }
+}
+
+public struct GamifyPreset: Codable, Equatable, Sendable {
+    public var tiers: [GamifyTierConfig]
+    public var passingXP: Double
+
+    public init(tiers: [GamifyTierConfig], passingXP: Double = 50) {
+        self.tiers = tiers
+        self.passingXP = passingXP
+    }
+
+    public static let defaultPreset = GamifyPreset(
+        tiers: [
+            GamifyTierConfig(
+                title: "Plastic - Nhựa",
+                minXP: 1,
+                maxXP: 19,
+                minGrade: 0.1,
+                maxGrade: 1.9,
+                colorHex: "#3B82F6"
+            ),
+            GamifyTierConfig(
+                title: "Bronze - Đồng",
+                minXP: 20,
+                maxXP: 39,
+                minGrade: 2.0,
+                maxGrade: 3.9,
+                colorHex: "#EAB308"
+            ),
+            GamifyTierConfig(
+                title: "Gold - Vàng",
+                minXP: 40,
+                maxXP: 59,
+                minGrade: 4.0,
+                maxGrade: 5.9,
+                colorHex: "#4ADE80"
+            ),
+            GamifyTierConfig(
+                title: "Diamond - Kim cương",
+                minXP: 60,
+                maxXP: 89,
+                minGrade: 6.0,
+                maxGrade: 7.9,
+                colorHex: "#A855F7"
+            ),
+            GamifyTierConfig(
+                title: "Elite - Tinh anh",
+                minXP: 90,
+                maxXP: 129,
+                minGrade: 8.0,
+                maxGrade: 9.9,
+                colorHex: "#F97316"
+            ),
+            GamifyTierConfig(
+                title: "Challenger - Thách đấu",
+                minXP: 130,
+                maxXP: nil,
+                minGrade: 10.0,
+                maxGrade: 10.0,
+                colorHex: "#EC4899"
+            )
+        ],
+        passingXP: 50
+    )
+
+    public var isValid: Bool {
+        validate() == nil
+    }
+
+    /// Kiểm tra danh sách bậc Rank tăng dần nghiêm ngặt, không chồng chéo và ngưỡng điểm hợp lệ.
+    public func validate() -> String? {
+        guard !tiers.isEmpty else {
+            return "Cần ít nhất 1 bậc Rank Gamify."
+        }
+        guard passingXP.isFinite && passingXP > 0 else {
+            return "Ngưỡng XP qua môn phải lớn hơn 0."
+        }
+
+        let ordered = tiers.sorted { $0.minXP < $1.minXP }
+        var previousMaxXP: Double?
+        var previousMaxGrade: Double?
+
+        for (index, tier) in ordered.enumerated() {
+            if tier.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return "Tên bậc Rank không được để trống."
+            }
+            if !tier.minXP.isFinite || tier.minXP < 0 || tier.minXP > Course.maxXPValue {
+                return "Min XP của \"\(tier.title)\" phải nằm trong 0 đến \(Int(Course.maxXPValue))."
+            }
+            if let maxXP = tier.maxXP {
+                if !maxXP.isFinite || maxXP < tier.minXP {
+                    return "Max XP của \"\(tier.title)\" phải lớn hơn hoặc bằng Min XP."
+                }
+                if maxXP > Course.maxXPValue {
+                    return "Max XP của \"\(tier.title)\" không được vượt quá \(Int(Course.maxXPValue))."
+                }
+            }
+            if tier.maxXP == nil && index < ordered.count - 1 {
+                return "Chỉ bậc cao nhất mới được để trống Max XP."
+            }
+            if let prevMax = previousMaxXP {
+                if tier.minXP <= prevMax {
+                    return "Khoảng XP của \"\(tier.title)\" bị trùng hoặc chồng chéo với bậc trước."
+                }
+                if tier.minXP > prevMax + 1.0001 {
+                    return "Khoảng XP giữa bậc trước (\(GradeFormatter.formatScore(prevMax, maxFractionDigits: 1))) và \"\(tier.title)\" (\(GradeFormatter.formatScore(tier.minXP, maxFractionDigits: 1))) không được có khoảng trống."
+                }
+            }
+            if index > 0, ordered[index - 1].minXP == tier.minXP {
+                return "Các bậc không được trùng Min XP."
+            }
+            if !tier.minGrade.isFinite || !tier.maxGrade.isFinite ||
+                tier.minGrade < 0 || tier.maxGrade > 10 || tier.minGrade > tier.maxGrade {
+                return "Khoảng điểm của \"\(tier.title)\" phải nằm trong 0 đến 10 và Min <= Max."
+            }
+            if let prevGrade = previousMaxGrade, tier.minGrade < prevGrade {
+                return "Điểm tối thiểu của \"\(tier.title)\" phải lớn hơn hoặc bằng điểm tối đa bậc trước."
+            }
+            previousMaxXP = tier.maxXP
+            previousMaxGrade = tier.maxGrade
+        }
+        return nil
+    }
+}
+
+public struct AppData: Codable, Equatable, Sendable {
+    public var semesters: [Semester]
+    public var standardPreset: StandardPreset
+    public var gamifyPreset: GamifyPreset
+
+    public init(
+        semesters: [Semester] = [],
+        standardPreset: StandardPreset = .defaultPreset,
+        gamifyPreset: GamifyPreset = .defaultPreset
+    ) {
+        self.semesters = semesters
+        self.standardPreset = standardPreset
+        self.gamifyPreset = gamifyPreset
+    }
+}
+
+public enum GradeFormatter {
+    public static func formatScore(_ value: Double, minFractionDigits: Int = 0, maxFractionDigits: Int = 2) -> String {
+        let rounded = (value * 100).rounded() / 100.0
+        let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.numberStyle = .decimal
+        formatter.minimumFractionDigits = minFractionDigits
+        formatter.maximumFractionDigits = maxFractionDigits
+        return formatter.string(from: NSNumber(value: rounded)) ?? String(format: "%.2f", rounded)
+    }
+
+    /// Hỗ trợ phân tích số thập phân dùng cả dấu '.' và dấu ',' khi người dùng gõ.
+    public static func parseNumber(_ text: String) -> Double? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let normalized = trimmed.replacingOccurrences(of: ",", with: ".")
+        guard let value = Double(normalized), value.isFinite else { return nil }
+        return value
+    }
+
+    /// Rút gọn tên đầu điểm hiển thị gọn trên Sidebar (vd: "Chuyên cần" -> "CC", "Thực hành 1" -> "TH1").
+    public static func shortComponentLabel(_ name: String) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "ĐĐ" }
+        if trimmed.count <= 4 {
+            return trimmed
+        }
+        let words = trimmed.split(whereSeparator: { $0.isWhitespace })
+        if words.count == 1 {
+            return String(trimmed.prefix(4))
+        }
+        var result = ""
+        for word in words {
+            if let first = word.first {
+                if first.isNumber {
+                    result.append(contentsOf: word)
+                } else {
+                    let upper = String(first).uppercased(with: Locale(identifier: "vi_VN"))
+                    result.append(upper)
+                }
+            }
+            if result.count >= 5 { break }
+        }
+        return result.isEmpty ? String(trimmed.prefix(4)) : String(result.prefix(5))
+    }
+}
+
+public struct LetterGradeResult: Equatable, Sendable {
+    public let letter: String
+    public let gpa4: Double
+    public let isPassing: Bool
+
+    public init(letter: String, gpa4: Double? = nil, isPassing: Bool) {
+        self.letter = letter
+        self.gpa4 = gpa4 ?? Self.defaultGPA4(forLetter: letter)
+        self.isPassing = isPassing
+    }
+
+    public var displayText: String {
+        let gpaText = GradeFormatter.formatScore(gpa4, minFractionDigits: 1, maxFractionDigits: 1)
+        return "Xếp loại: \(letter) (\(gpaText)/4, \(isPassing ? "Đạt" : "Không đạt"))"
+    }
+
+    public static func defaultGPA4(forLetter letter: String) -> Double {
+        switch letter {
+        case "A+": return 4.0
+        case "A": return 3.7
+        case "B+": return 3.5
+        case "B": return 3.0
+        case "C+": return 2.5
+        case "C": return 2.0
+        case "D+": return 1.5
+        case "D": return 1.0
+        default: return 0.0
+        }
+    }
+
+    public static func from(score rawScore: Double) -> LetterGradeResult {
+        let score = (rawScore * 100).rounded() / 100.0
+        switch score {
+        case 9.0...:
+            return LetterGradeResult(letter: "A+", gpa4: 4.0, isPassing: true)
+        case 8.5...:
+            return LetterGradeResult(letter: "A", gpa4: 3.7, isPassing: true)
+        case 8.0...:
+            return LetterGradeResult(letter: "B+", gpa4: 3.5, isPassing: true)
+        case 7.0...:
+            return LetterGradeResult(letter: "B", gpa4: 3.0, isPassing: true)
+        case 6.0...:
+            return LetterGradeResult(letter: "C+", gpa4: 2.5, isPassing: true)
+        case 5.5...:
+            return LetterGradeResult(letter: "C", gpa4: 2.0, isPassing: true)
+        case 5.0...:
+            return LetterGradeResult(letter: "D+", gpa4: 1.5, isPassing: true)
+        case 4.0...:
+            return LetterGradeResult(letter: "D", gpa4: 1.0, isPassing: false)
+        default:
+            return LetterGradeResult(letter: "F", gpa4: 0.0, isPassing: false)
+        }
+    }
+}
+
+public extension Int {
+    func saturatingAdd(_ other: Int) -> Int {
+        let (result, overflow) = self.addingReportingOverflow(other)
+        if overflow {
+            return other >= 0 ? Int.max : Int.min
+        }
+        return result
+    }
+}
