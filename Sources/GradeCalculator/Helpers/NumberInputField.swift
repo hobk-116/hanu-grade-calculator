@@ -52,6 +52,9 @@ struct NumericDraftField: View {
             .accessibilityLabel(accessibilityLabel)
             .multilineTextAlignment(alignment)
             .monospacedDigit()
+            #if os(iOS)
+            .keyboardType(.decimalPad)
+            #endif
             .focused($isFocused)
             .onAppear {
                 draft = formatValue(value)
@@ -192,6 +195,9 @@ struct IntegerDraftField: View {
             .accessibilityLabel(accessibilityLabel)
             .multilineTextAlignment(alignment)
             .monospacedDigit()
+            #if os(iOS)
+            .keyboardType(.numberPad)
+            #endif
             .focused($isFocused)
             .onAppear {
                 syncDraft("\(value)")
@@ -278,6 +284,9 @@ struct OptionalIntDraftField: View {
         .multilineTextAlignment(alignment)
         .monospacedDigit()
         .accessibilityLabel(accessibilityLabel)
+        #if os(iOS)
+        .keyboardType(.numberPad)
+        #endif
         .focused($isFocused)
         .onAppear { draft = value.map(String.init) ?? "" }
         .onChange(of: value) { _, newValue in

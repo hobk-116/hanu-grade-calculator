@@ -1,16 +1,25 @@
 # HANU Grade Calculator
 
-Ứng dụng theo dõi môn học, tính điểm thành phần và quy đổi GPA theo hệ 4 và hệ 10 viết bằng SwiftUI cho macOS.
+Ứng dụng theo dõi môn học, tính điểm thành phần và quy đổi GPA theo hệ 4 và hệ 10 viết bằng SwiftUI cho macOS và iPhone, hỗ trợ đồng bộ hai chiều qua thư mục dùng chung trên iCloud Drive.
 
 ## Tính năng chính
 
-Ứng dụng quản lý các kỳ học và lớp học cục bộ với ba chế độ tính điểm:
+Ứng dụng quản lý các kỳ học và lớp học trên cả Mac lẫn iPhone với chung một tầng tính toán cốt lõi và ba chế độ tính điểm:
 
 - Mặc định: tính điểm theo bộ đầu điểm chuẩn (Chuyên cần 10%, Giữa kỳ 30%, Cuối kỳ 60%, chỉnh sửa được trong Cài đặt), tự tính điểm cuối kỳ cần đạt để qua môn và đạt điểm A.
 - Gamify: tính điểm từ tổng XP (hỗ trợ 1 chữ số thập phân cho cả XP và điểm), gồm ô nhập trực tiếp, nút cộng/trừ nhanh, danh sách mục cộng dồn và bảng quy đổi theo bậc hạng.
 - Custom: cho phép thêm, xóa, đổi thứ tự và tùy chỉnh tỷ lệ phần trăm từng đầu điểm cho các lớp có cấu trúc riêng.
 
-Màn hình tổng quan học kỳ hiển thị GPA hệ 4 theo trọng số tín chỉ, trung bình hệ 10, tiến độ hoàn thành môn học, bộ lọc và sắp xếp. Trong chi tiết từng môn có phần thử kịch bản điểm để mô phỏng kết quả dự kiến mà không làm đổi điểm thật.
+Màn hình tổng quan học kỳ hiển thị GPA hệ 4 theo trọng số tín chỉ, trung bình hệ 10, tiến độ hoàn thành môn học, bộ lọc và sắp xếp. Chi tiết từng môn hỗ trợ thông tin lớp lí thuyết và thực hành riêng biệt, kiểm tra đầu vào trong khoảng 0 đến 10 và phần thử kịch bản điểm để mô phỏng kết quả dự kiến mà không đổi điểm thật.
+
+## Đồng bộ hai chiều giữa Mac và iPhone qua iCloud Drive
+
+Ứng dụng dùng mô hình thư mục dùng chung giống Obsidian, tương thích mọi loại chứng chỉ ký `.ipa` mà không cần quyền iCloud Container độc quyền:
+
+1. Trên máy Mac, mở Cài đặt (phím tắt `Command + ,`), chọn mục Đồng bộ iCloud Drive và chọn một thư mục chung trên iCloud Drive (ví dụ `iCloud Drive/GradeCalculator`). Dữ liệu hiện tại trên Mac sẽ được sao chép sang thư mục đó, còn bản gốc tại `~/Library/Application Support/GradeCalculator/store.json` vẫn giữ nguyên.
+2. Trên iPhone, mở Cài đặt, chọn mục Đồng bộ rồi chạm Chọn thư mục trên iCloud Drive và trỏ vào cùng thư mục `GradeCalculator` đó.
+3. Quyền truy cập thư mục được lưu lâu dài qua Security-Scoped Bookmark. Mọi thao tác đọc và ghi đi qua cơ chế File Coordination; khi thiết bị kia cập nhật `store.json`, ứng dụng tự nạp lại hoặc nạp ngay khi bạn mở ứng dụng và kéo làm mới.
+4. Nếu hai thiết bị có dữ liệu khác nhau tại thời điểm kết nối, ứng dụng luôn tự tạo bản sao lưu trước rồi để bạn chọn gộp hai bên, dùng bản trên iCloud Drive hoặc ghi bản hiện tại lên.
 
 ## Thang quy đổi điểm chữ và GPA hệ 4
 
@@ -28,24 +37,36 @@ Màn hình tổng quan học kỳ hiển thị GPA hệ 4 theo trọng số tín
 
 ## Yêu cầu môi trường
 
-- macOS 27 trở lên.
-- Xcode 27 hoặc bộ công cụ Swift 6.4 trở lên.
+- macOS 27 trở lên (cho bản Mac) và iOS 17 trở lên (cho bản iPhone).
+- Xcode 27 và Swift 6.4 trở lên khi biên dịch từ mã nguồn.
 
-## Chạy kiểm thử và đóng gói bản macOS
+## Chạy kiểm thử và đóng gói
 
-Chạy bộ kiểm thử phần lõi:
+Chạy toàn bộ kiểm thử phần lõi và logic đồng bộ:
 
 ```bash
 swift test
 ```
 
-Đóng gói ứng dụng `Grade Calculator.app`:
+Đóng gói ứng dụng macOS `build/Grade Calculator.app`:
 
 ```bash
 ./scripts/build_app.sh
 ```
 
-Tệp ứng dụng xuất ra nằm tại `build/Grade Calculator.app`. Dữ liệu người dùng mặc định được lưu tại `~/Library/Application Support/GradeCalculator/store.json`.
+Đóng gói tệp iOS chưa ký `build/GradeCalculator-unsigned.ipa`:
+
+```bash
+./scripts/build_ipa.sh
+```
+
+## Ký và cài đặt tệp `.ipa` lên iPhone
+
+Tệp xuất ra tại `build/GradeCalculator-unsigned.ipa` chưa ký mã để bạn tự ký bằng chứng chỉ sẵn có:
+
+1. Ký trực tiếp bằng công cụ trên iPhone hoặc máy tính như Feather, ESign, Sideloadly, SideStore hoặc AltStore bằng cách nạp tệp `build/GradeCalculator-unsigned.ipa`, chọn chứng chỉ `.p12` cùng `.mobileprovision` (hoặc tài khoản Apple ID) rồi cài đặt.
+2. Ký bằng Xcode: mở `GradeCalculatorIOS.xcodeproj`, chọn target `GradeCalculatorIOS`, vào mục Signing & Capabilities để chọn Team của bạn, cắm iPhone rồi nhấn Run.
+3. Ký bằng dòng lệnh trên Mac (khi đã nhập chứng chỉ vào Keychain và có tệp `embedded.mobileprovision`): giải nén `.ipa`, chép hồ sơ vào `Payload/Grade Calculator.app/embedded.mobileprovision`, chạy `codesign -f -s "<Tên chứng chỉ>" --entitlements entitlements.plist "Payload/Grade Calculator.app"` rồi nén lại thư mục `Payload` thành tệp `.ipa` đã ký.
 
 ## Giấy phép
 

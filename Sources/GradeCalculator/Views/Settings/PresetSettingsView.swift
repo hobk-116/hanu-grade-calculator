@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import GradeCalculatorCore
 
 struct PresetSettingsSheet: View {
@@ -29,9 +30,10 @@ struct PresetSettingsView: View {
     var body: some View {
         VStack(spacing: 16) {
             HStack {
-                Picker("Mẫu tính điểm", selection: $selectedTab) {
+                Picker("Cài đặt", selection: $selectedTab) {
                     Text("Mặc định (và Custom)").tag(0)
                     Text("Gamify (XP & Hạng)").tag(1)
+                    Text("Đồng bộ iCloud Drive").tag(2)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -47,8 +49,10 @@ struct PresetSettingsView: View {
             }
             if selectedTab == 0 {
                 StandardPresetTab(store: store, draftPreset: $standardDraft)
-            } else {
+            } else if selectedTab == 1 {
                 GamifyPresetTab(store: store, draftPreset: $gamifyDraft)
+            } else {
+                SyncSettingsTab(store: store)
             }
         }
         .padding(20)
@@ -442,5 +446,224 @@ private struct OptionalIntField: View {
                     }
                 }
             }
+    }
+}
+
+private struct SyncSettingsTab: View {
+    @Bindable var store: GradeStore
+    @State private var feedbackMessage: String?
+    @State private var isError = false
+    @State private var confirmDisconnect = false
+
+    private var iCloudDriveURL: URL? {
+        let url = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: DesignTokens.spaceM) {
+                Text("Chọn một thư mục dùng chung trên iCloud Drive (ví dụ iCloud Drive/GradeCalculator) để đồng bộ hai chiều với iPhone. Ứng dụng lưu quyền truy cập lâu dài và tự nạp lại khi thiết bị kia cập nhật tệp store.json.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+
+                statusBox
+
+                if let conflict = store.pendingSyncConflict {
+                    conflictBox(conflict)
+                }
+
+                HStack(spacing: 10) {
+                    Button {
+                        chooseFolder()
+                    } label: {
+                        Label(
+                            store.storageMode.isSynced ? "Đổi thư mục đồng bộ…" : "Chọn thư mục đồng bộ…",
+                            systemImage: "folder.badge.gearshape"
+                        )
+                    }
+                    .buttonStyle(.borderedProminent)
+
+                    Button {
+                        let reloaded = store.reloadFromDiskIfChanged()
+                        isError = false
+                        feedbackMessage = reloaded
+                            ? "Đã nạp bản mới nhất từ thư mục lưu trữ."
+                            : "Dữ liệu hiện tại đã là bản mới nhất."
+                    } label: {
+                        Label("Nạp lại ngay", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(.bordered)
+
+                    if store.storageMode.isSynced {
+                        Button("Mở trong Finder") {
+                            NSWorkspace.shared.activateFileViewerSelecting([store.activeStorageURL])
+                        }
+                        .buttonStyle(.bordered)
+
+                        Spacer()
+
+                        Button("Dùng tệp cục bộ trên Mac", role: .destructive) {
+                            confirmDisconnect = true
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+
+                if let message = feedbackMessage ?? store.syncStatusMessage {
+                    HStack(spacing: 8) {
+                        Image(systemName: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                            .foregroundStyle(isError ? Color.orange : Color.green)
+                        Text(message)
+                            .font(.callout)
+                            .foregroundStyle(isError ? Color.orange : Color.secondary)
+                    }
+                }
+
+                Divider()
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Lưu ý về dữ liệu cục bộ trên Mac")
+                        .font(.callout.weight(.semibold))
+                    Text("Tệp gốc tại ~/Library/Application Support/GradeCalculator/store.json luôn được giữ lại khi bạn chuyển sang thư mục đồng bộ. Bạn có thể quay về bản cục bộ bất cứ lúc nào mà không mất 2 kỳ học ban đầu.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(8)
+        }
+        .confirmationDialog(
+            "Quay về lưu cục bộ trên Mac?",
+            isPresented: $confirmDisconnect,
+            titleVisibility: .visible
+        ) {
+            Button("Mang bản mới nhất về lưu cục bộ trên Mac") {
+                let err = store.disconnectSyncedFolder(copySyncedDataToLocal: true)
+                isError = err != nil
+                feedbackMessage = err ?? store.syncStatusMessage
+            }
+            Button("Đọc lại tệp cục bộ sẵn có trên Mac") {
+                let err = store.disconnectSyncedFolder(copySyncedDataToLocal: false)
+                isError = err != nil
+                feedbackMessage = err ?? store.syncStatusMessage
+            }
+            Button("Hủy", role: .cancel) {}
+        } message: {
+            Text("Thư mục trên iCloud Drive vẫn được giữ nguyên; máy Mac sẽ ngừng theo dõi thư mục đó.")
+        }
+    }
+
+    private var statusBox: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: store.storageMode.isSynced ? "icloud.fill" : "internaldrive")
+                    .foregroundStyle(store.storageMode.isSynced ? Color.accentColor : Color.secondary)
+                Text(store.storageMode.isSynced ? "Đang đồng bộ qua thư mục dùng chung" : "Đang lưu cục bộ trên Mac")
+                    .font(.headline)
+                Spacer()
+                Text(store.data.briefSummary)
+                    .font(.caption.weight(.medium))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+
+            Text(store.activeStorageURL.path)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+
+            if let lastSyncedAt = store.lastSyncedAt {
+                Text("Đồng bộ gần nhất: \(lastSyncedAt.formatted(date: .abbreviated, time: .shortened))")
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.primary.opacity(0.04))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 1)
+        )
+    }
+
+    private func conflictBox(_ conflict: PendingSyncConflict) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                Text("Phát hiện hai bản dữ liệu khác nhau")
+                    .font(.callout.weight(.semibold))
+            }
+
+            Text("Bản trên Mac hiện có \(conflict.localSummary). Thư mục \"\(conflict.folderName)\" đã có \(conflict.remoteSummary). Chọn phương án xử lý (ứng dụng luôn tạo tệp sao lưu trước khi ghi):")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            HStack(spacing: 8) {
+                Button("Gộp hai bên (khuyên dùng)") {
+                    applyResolution(.mergeBoth)
+                }
+                .buttonStyle(.borderedProminent)
+
+                Button("Dùng bản trong thư mục") {
+                    applyResolution(.useRemote)
+                }
+                .buttonStyle(.bordered)
+
+                Button("Ghi bản Mac lên thư mục") {
+                    applyResolution(.overwriteRemoteWithLocal)
+                }
+                .buttonStyle(.bordered)
+
+                Button("Hủy") {
+                    store.cancelPendingSyncConflict()
+                    feedbackMessage = nil
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.08))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(Color.orange.opacity(0.35), lineWidth: 1)
+        )
+    }
+
+    private func applyResolution(_ resolution: SyncConflictResolution) {
+        let err = store.resolvePendingSyncConflict(resolution)
+        isError = err != nil
+        feedbackMessage = err ?? store.syncStatusMessage
+    }
+
+    private func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.title = "Chọn thư mục đồng bộ (ví dụ iCloud Drive/GradeCalculator)"
+        panel.prompt = "Chọn thư mục này"
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        if let iCloudDriveURL {
+            panel.directoryURL = iCloudDriveURL
+        }
+
+        if panel.runModal() == .OK, let folderURL = panel.url {
+            let err = store.connectSyncedFolder(folderURL)
+            isError = err != nil
+            if err != nil {
+                feedbackMessage = err
+            } else if store.pendingSyncConflict == nil {
+                feedbackMessage = store.syncStatusMessage
+            } else {
+                feedbackMessage = nil
+            }
+        }
     }
 }

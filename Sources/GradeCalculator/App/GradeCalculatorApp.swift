@@ -14,6 +14,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationDidBecomeActive(_ notification: Notification) {
+        _ = store?.reloadFromDiskIfChanged()
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         store?.save()
     }
@@ -80,7 +84,7 @@ struct GradeCalculatorApp: App {
                 .disabled(store.selectedCourseID == nil)
             }
             CommandGroup(replacing: .appSettings) {
-                Button("Cài đặt điểm…") { showPresetSettingsSheet = true }
+                Button("Cài đặt…") { showPresetSettingsSheet = true }
                     .keyboardShortcut(",", modifiers: .command)
             }
         }

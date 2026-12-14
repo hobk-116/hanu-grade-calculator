@@ -1,0 +1,754 @@
+import SwiftUI
+import UniformTypeIdentifiers
+import GradeCalculatorCore
+
+// MARK: - Biểu mẫu Kỳ học
+
+struct IOSSemesterFormSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    let semester: Semester?
+    let onSave: (String, String) -> Void
+
+    @State private var name = ""
+    @State private var academicYear = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Thông tin kỳ học") {
+                    TextField("Tên kỳ học (vd: Spring 2027)", text: $name)
+                    TextField("Năm học (vd: 2026-2027)", text: $academicYear)
+                }
+            }
+            .navigationTitle(semester == nil ? "Kỳ học mới" : "Sửa kỳ học")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Hủy") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(semester == nil ? "Tạo" : "Lưu") {
+                        onSave(name, academicYear)
+                        dismiss()
+                    }
+                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .onAppear {
+                if let semester {
+                    name = semester.name
+                    academicYear = semester.academicYear
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Biểu mẫu Lớp học
+
+struct IOSCourseFormPayload {
+    let semesterID: UUID
+    let name: String
+    let code: String
+    let group: String
+    let subGroup: String
+    let credits: Int?
+    let hasLecture: Bool
+    let hasPractice: Bool
+    let lectureLecturer: String
+    let lectureRoom: String
+    let practiceLecturer: String
+    let practiceRoom: String
+    let mode: GradingMode
+    let customComponents: [GradeComponent]?
+}
+
+struct IOSCourseFormSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    let semesters: [Semester]
+    let initialSemesterID: UUID
+    let editingCourse: Course?
+    let standardPreset: StandardPreset
+    let onSave: (IOSCourseFormPayload) -> Void
+
+    @State private var selectedSemesterID: UUID
+    @State private var name = ""
+    @State private var code = ""
+    @State private var group = ""
+    @State private var subGroup = ""
+    @State private var credits: Int? = nil
+    @State private var hasLecture = true
+    @State private var hasPractice = false
+    @State private var lectureLecturer = ""
+    @State private var lectureRoom = ""
+    @State private var practiceLecturer = ""
+    @State private var practiceRoom = ""
+    @State private var mode: GradingMode = .standard
+    @State private var customComponents: [GradeComponent] = []
+    @State private var fieldErrors: [UUID: String] = [:]
+
+    init(
+        semesters: [Semester],
+        initialSemesterID: UUID,
+        editingCourse: Course?,
+        standardPreset: StandardPreset,
+        onSave: @escaping (IOSCourseFormPayload) -> Void
+    ) {
+        self.semesters = semesters
+        self.initialSemesterID = initialSemesterID
+        self.editingCourse = editingCourse
+        self.standardPreset = standardPreset
+        self.onSave = onSave
+        _selectedSemesterID = State(initialValue: initialSemesterID)
+    }
+
+    private var customTotalWeight: Double {
+        customComponents.reduce(0) { $0 + max(0, $1.weightPercent ?? 0) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if editingCourse == nil && semesters.count > 1 {
+                    Section("Kỳ học") {
+                        Picker("Kỳ học", selection: $selectedSemesterID) {
+                            ForEach(semesters) { semester in
+                                Text(semester.name).tag(semester.id)
+                            }
+                        }
+                    }
+                }
+
+                Section("Thông tin môn học") {
+                    TextField("Tên môn học (bắt buộc)", text: $name)
+                    TextField("Mã môn học (vd: INT3306)", text: $code)
+                    HStack {
+                        Text("Số tín chỉ")
+                        Spacer()
+                        OptionalIntDraftField(
+                            placeholder: "3",
+                            value: credits,
+                            minValue: 1,
+                            maxValue: 20,
+                            accessibilityLabel: "Số tín chỉ"
+                        ) { newCredits in
+                            credits = newCredits
+                        }
+                        .frame(width: 80)
+                    }
+                    HStack(spacing: 12) {
+                        TextField("Nhóm", text: $group)
+                        Divider()
+                        TextField("Tổ", text: $subGroup)
+                    }
+                }
+
+                Section("Hình thức lớp") {
+                    Toggle("Lớp lí thuyết", isOn: $hasLecture)
+                    if hasLecture {
+                        TextField("Giảng viên lí thuyết", text: $lectureLecturer)
+                        TextField("Phòng học lí thuyết", text: $lectureRoom)
+                    }
+
+                    Toggle("Lớp thực hành", isOn: $hasPractice)
+                    if hasPractice {
+                        TextField("Giảng viên thực hành", text: $practiceLecturer)
+                        TextField("Phòng học thực hành", text: $practiceRoom)
+                    }
+                }
+
+                Section("Chế độ tính điểm") {
+                    Picker("Chế độ", selection: $mode) {
+                        ForEach(GradingMode.allCases) { item in
+                            Text(item.displayName).tag(item)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                if mode == .custom {
+                    Section {
+                        ForEach($customComponents) { $item in
+                            HStack(spacing: 10) {
+                                TextField("Tên đầu điểm", text: $item.name)
+                                NumericDraftField(
+                                    placeholder: item.weightPlaceholder ?? "0",
+                                    value: item.weightPercent,
+                                    minValue: 0,
+                                    maxValue: 100,
+                                    accessibilityLabel: "Trọng số \(item.name)",
+                                    onValidationChange: { err in
+                                        if let err { fieldErrors[item.id] = err }
+                                        else { fieldErrors.removeValue(forKey: item.id) }
+                                    }
+                                ) { newWeight in
+                                    item.weightPercent = newWeight
+                                }
+                                .frame(width: 74)
+                                Text("%").foregroundStyle(.secondary)
+                            }
+                        }
+                        .onDelete { offsets in
+                            guard customComponents.count > offsets.count else { return }
+                            for index in offsets {
+                                fieldErrors.removeValue(forKey: customComponents[index].id)
+                            }
+                            customComponents.remove(atOffsets: offsets)
+                        }
+                        .onMove { source, destination in
+                            customComponents.move(fromOffsets: source, toOffset: destination)
+                        }
+
+                        Button {
+                            customComponents.append(
+                                GradeComponent(name: "Đầu điểm mới", weightPercent: nil, weightPlaceholder: "0")
+                            )
+                        } label: {
+                            Label("Thêm đầu điểm", systemImage: "plus")
+                        }
+                    } header: {
+                        HStack {
+                            Text("Đầu điểm Custom")
+                            Spacer()
+                            let diff = 100.0 - customTotalWeight
+                            Text(abs(diff) < 0.001 ? "Tổng 100%" : "Tổng \(GradeFormatter.formatScore(customTotalWeight))%")
+                                .monospacedDigit()
+                                .foregroundStyle(abs(diff) < 0.001 ? Color.green : Color.orange)
+                        }
+                    } footer: {
+                        if let error = fieldErrors.values.first {
+                            Text(error).foregroundStyle(.red)
+                        }
+                    }
+                }
+            }
+            .navigationTitle(editingCourse == nil ? "Lớp học mới" : "Sửa thông tin lớp")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Hủy") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(editingCourse == nil ? "Thêm" : "Lưu") {
+                        onSave(
+                            IOSCourseFormPayload(
+                                semesterID: selectedSemesterID,
+                                name: name,
+                                code: code,
+                                group: group,
+                                subGroup: subGroup,
+                                credits: credits,
+                                hasLecture: hasLecture,
+                                hasPractice: hasPractice,
+                                lectureLecturer: lectureLecturer,
+                                lectureRoom: lectureRoom,
+                                practiceLecturer: practiceLecturer,
+                                practiceRoom: practiceRoom,
+                                mode: mode,
+                                customComponents: mode == .custom ? customComponents : nil
+                            )
+                        )
+                        dismiss()
+                    }
+                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (mode == .custom && !fieldErrors.isEmpty))
+                }
+            }
+            .onAppear {
+                if let editingCourse {
+                    name = editingCourse.name
+                    code = editingCourse.code
+                    group = editingCourse.group
+                    subGroup = editingCourse.subGroup
+                    credits = editingCourse.credits
+                    hasLecture = editingCourse.hasLecture
+                    hasPractice = editingCourse.hasPractice
+                    lectureLecturer = editingCourse.lectureLecturer
+                    lectureRoom = editingCourse.lectureRoom
+                    practiceLecturer = editingCourse.practiceLecturer
+                    practiceRoom = editingCourse.practiceRoom
+                    mode = editingCourse.mode
+                    customComponents = editingCourse.components.isEmpty
+                        ? standardPreset.makeCustomComponents()
+                        : editingCourse.components
+                } else {
+                    customComponents = standardPreset.makeCustomComponents()
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Màn hình Cài đặt (Đồng bộ iCloud Drive + Preset Mặc định & Gamify)
+
+struct IOSSettingsView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Bindable var store: GradeStore
+
+    @State private var selectedSection = 0
+    @State private var standardDraft: StandardPreset
+    @State private var gamifyDraft: GamifyPreset
+    @State private var showFolderPicker = false
+    @State private var confirmDisconnect = false
+    @State private var syncFeedback: String?
+    @State private var syncIsError = false
+    @State private var presetError: String?
+    @State private var presetSavedText: String?
+
+    init(store: GradeStore) {
+        self.store = store
+        _standardDraft = State(initialValue: store.data.standardPreset)
+        _gamifyDraft = State(initialValue: store.data.gamifyPreset)
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                Picker("Mục cài đặt", selection: $selectedSection) {
+                    Text("Đồng bộ").tag(0)
+                    Text("Mặc định").tag(1)
+                    Text("Gamify").tag(2)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, DesignTokens.spaceM)
+                .padding(.vertical, DesignTokens.spaceS)
+
+                if selectedSection == 0 {
+                    syncSettingsForm
+                } else if selectedSection == 1 {
+                    standardPresetForm
+                } else {
+                    gamifyPresetForm
+                }
+            }
+            .background(Color(uiColor: .systemGroupedBackground))
+            .navigationTitle("Cài đặt")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Xong") { dismiss() }
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Xong") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
+                    .fontWeight(.semibold)
+                }
+            }
+            .fileImporter(
+                isPresented: $showFolderPicker,
+                allowedContentTypes: [.folder],
+                allowsMultipleSelection: false
+            ) { result in
+                switch result {
+                case .success(let urls):
+                    guard let folderURL = urls.first else { return }
+                    let err = store.connectSyncedFolder(folderURL)
+                    syncIsError = err != nil
+                    syncFeedback = err ?? store.syncStatusMessage
+                    standardDraft = store.data.standardPreset
+                    gamifyDraft = store.data.gamifyPreset
+                case .failure(let error):
+                    syncIsError = true
+                    syncFeedback = "Không thể mở thư mục: \(error.localizedDescription)"
+                }
+            }
+            .confirmationDialog(
+                "Ngắt thư mục đồng bộ?",
+                isPresented: $confirmDisconnect,
+                titleVisibility: .visible
+            ) {
+                Button("Giữ bản mới nhất trên iPhone") {
+                    let err = store.disconnectSyncedFolder(copySyncedDataToLocal: true)
+                    syncIsError = err != nil
+                    syncFeedback = err ?? store.syncStatusMessage
+                }
+                Button("Quay về dữ liệu cục bộ trước đó") {
+                    let err = store.disconnectSyncedFolder(copySyncedDataToLocal: false)
+                    syncIsError = err != nil
+                    syncFeedback = err ?? store.syncStatusMessage
+                    standardDraft = store.data.standardPreset
+                    gamifyDraft = store.data.gamifyPreset
+                }
+                Button("Hủy", role: .cancel) {}
+            } message: {
+                Text("Tệp trên iCloud Drive không bị xóa; ứng dụng chỉ chuyển sang lưu cục bộ trên iPhone.")
+            }
+        }
+    }
+
+    private var syncSettingsForm: some View {
+        Form {
+            Section {
+                HStack(spacing: 12) {
+                    Image(systemName: store.storageMode.isSynced ? "icloud.fill" : "internaldrive")
+                        .font(.title3)
+                        .foregroundStyle(store.storageMode.isSynced ? Color.accentColor : Color.secondary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(store.storageMode.isSynced ? "Đang đồng bộ: \(store.storageMode.displayName)" : "Lưu cục bộ trên iPhone")
+                            .font(.subheadline.weight(.semibold))
+                        Text(store.data.briefSummary)
+                            .font(.caption)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                        if let syncedAt = store.lastSyncedAt {
+                            Text("Cập nhật lúc \(syncedAt.formatted(date: .abbreviated, time: .shortened))")
+                                .font(.caption2)
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+            } header: {
+                Text("Trạng thái lưu trữ")
+            } footer: {
+                Text("Chọn cùng một thư mục trên iCloud Drive với máy Mac (ví dụ iCloud Drive/GradeCalculator). Quyền truy cập được lưu lâu dài và hoạt động với mọi chứng chỉ ký ứng dụng.")
+            }
+
+            if let conflict = store.pendingSyncConflict {
+                Section("Phát hiện hai bản dữ liệu khác nhau") {
+                    Text("Trên iPhone: \(conflict.localSummary).\nTrong \"\(conflict.folderName)\": \(conflict.remoteSummary).")
+                        .font(.subheadline)
+                    Button("Gộp dữ liệu hai bên (khuyên dùng)") {
+                        applyConflict(.mergeBoth)
+                    }
+                    Button("Dùng dữ liệu từ \(conflict.folderName)") {
+                        applyConflict(.useRemote)
+                    }
+                    Button("Ghi dữ liệu iPhone lên \(conflict.folderName)") {
+                        applyConflict(.overwriteRemoteWithLocal)
+                    }
+                    Button("Hủy", role: .cancel) {
+                        store.cancelPendingSyncConflict()
+                    }
+                }
+            }
+
+            Section("Thao tác") {
+                Button {
+                    showFolderPicker = true
+                } label: {
+                    Label(
+                        store.storageMode.isSynced ? "Đổi thư mục iCloud Drive" : "Chọn thư mục trên iCloud Drive",
+                        systemImage: "folder.badge.gearshape"
+                    )
+                }
+
+                Button {
+                    let reloaded = store.reloadFromDiskIfChanged()
+                    syncIsError = false
+                    syncFeedback = reloaded ? "Đã nạp bản dữ liệu mới nhất." : "Dữ liệu trên iPhone đã là bản mới nhất."
+                    standardDraft = store.data.standardPreset
+                    gamifyDraft = store.data.gamifyPreset
+                } label: {
+                    Label("Nạp lại dữ liệu ngay", systemImage: "arrow.clockwise")
+                }
+
+                if store.storageMode.isSynced {
+                    Button(role: .destructive) {
+                        confirmDisconnect = true
+                    } label: {
+                        Label("Ngắt thư mục đồng bộ", systemImage: "icloud.slash")
+                    }
+                }
+            }
+
+            if let message = syncFeedback ?? store.syncStatusMessage {
+                Section {
+                    Label(message, systemImage: syncIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                        .font(.subheadline)
+                        .foregroundStyle(syncIsError ? Color.orange : Color.green)
+                }
+            }
+        }
+    }
+
+    private func applyConflict(_ resolution: SyncConflictResolution) {
+        let err = store.resolvePendingSyncConflict(resolution)
+        syncIsError = err != nil
+        syncFeedback = err ?? store.syncStatusMessage
+        standardDraft = store.data.standardPreset
+        gamifyDraft = store.data.gamifyPreset
+    }
+
+    private var standardPresetForm: some View {
+        Form {
+            Section("Ngưỡng điểm") {
+                HStack {
+                    Text("Điểm qua môn")
+                    Spacer()
+                    NumericDraftField(
+                        placeholder: "5",
+                        value: standardDraft.passingScore,
+                        minValue: 0.1,
+                        maxValue: 10,
+                        accessibilityLabel: "Điểm qua môn"
+                    ) { value in
+                        if let value {
+                            standardDraft.passingScore = value
+                            presetSavedText = nil
+                        }
+                    }
+                    .frame(width: 84)
+                }
+
+                HStack {
+                    Text("Điểm đạt A")
+                    Spacer()
+                    NumericDraftField(
+                        placeholder: "8.5",
+                        value: standardDraft.gradeATargetScore,
+                        minValue: 0.1,
+                        maxValue: 10,
+                        accessibilityLabel: "Điểm đạt A"
+                    ) { value in
+                        if let value {
+                            standardDraft.gradeATargetScore = value
+                            presetSavedText = nil
+                        }
+                    }
+                    .frame(width: 84)
+                }
+            }
+
+            Section {
+                ForEach($standardDraft.components) { $item in
+                    HStack(spacing: 10) {
+                        TextField("Tên đầu điểm", text: $item.name)
+                            .onChange(of: item.name) { _, _ in presetSavedText = nil }
+                        NumericDraftField(
+                            placeholder: "0",
+                            value: item.weightPercent,
+                            minValue: 0,
+                            maxValue: 100,
+                            accessibilityLabel: "Tỷ lệ \(item.name)"
+                        ) { newWeight in
+                            item.weightPercent = newWeight ?? 0
+                            presetSavedText = nil
+                        }
+                        .frame(width: 72)
+                        Text("%").foregroundStyle(.secondary)
+                    }
+                }
+                .onDelete { offsets in
+                    guard standardDraft.components.count > offsets.count else { return }
+                    standardDraft.components.remove(atOffsets: offsets)
+                    presetSavedText = nil
+                }
+
+                Button {
+                    standardDraft.components.append(PresetComponentTemplate(name: "Đầu điểm mới", weightPercent: 0))
+                    presetSavedText = nil
+                } label: {
+                    Label("Thêm đầu điểm", systemImage: "plus")
+                }
+            } header: {
+                HStack {
+                    Text("Đầu điểm mặc định")
+                    Spacer()
+                    Text("Tổng: \(GradeFormatter.formatScore(standardDraft.totalWeight))%")
+                        .monospacedDigit()
+                        .foregroundStyle(abs(standardDraft.totalWeight - 100.0) < 0.001 ? Color.green : Color.orange)
+                }
+            }
+
+            if let presetError {
+                Section {
+                    Text(presetError).foregroundStyle(.red).font(.subheadline)
+                }
+            } else if let presetSavedText {
+                Section {
+                    Text(presetSavedText).foregroundStyle(.green).font(.subheadline)
+                }
+            }
+
+            Section {
+                Button("Lưu Preset Mặc định") {
+                    if let error = store.updateStandardPreset(standardDraft) {
+                        presetError = error
+                        presetSavedText = nil
+                    } else {
+                        presetError = nil
+                        presetSavedText = "Đã lưu Preset Mặc định."
+                    }
+                }
+                .disabled(standardDraft == store.data.standardPreset)
+
+                Button("Khôi phục gốc (10 / 30 / 60)") {
+                    standardDraft = .defaultPreset
+                    presetError = nil
+                    presetSavedText = nil
+                }
+            }
+        }
+    }
+
+    private var gamifyPresetForm: some View {
+        Form {
+            Section("Ngưỡng qua môn") {
+                HStack {
+                    Text("Ngưỡng XP qua môn")
+                    Spacer()
+                    NumericDraftField(
+                        placeholder: "50",
+                        value: gamifyDraft.passingXP,
+                        minValue: 0.1,
+                        maxValue: Course.maxXPValue,
+                        accessibilityLabel: "Ngưỡng XP qua môn"
+                    ) { newXP in
+                        if let newXP {
+                            gamifyDraft.passingXP = newXP
+                            presetSavedText = nil
+                        }
+                    }
+                    .frame(width: 90)
+                }
+            }
+
+            Section("Các bậc hạng Gamify") {
+                ForEach($gamifyDraft.tiers) { $tier in
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 10) {
+                            TextField("Tên hạng", text: $tier.title)
+                                .font(.subheadline.weight(.medium))
+                                .onChange(of: tier.title) { _, _ in presetSavedText = nil }
+
+                            ColorPicker(
+                                "",
+                                selection: Binding(
+                                    get: { Color(hex: tier.colorHex) },
+                                    set: {
+                                        tier.colorHex = $0.toHexString()
+                                        presetSavedText = nil
+                                    }
+                                ),
+                                supportsOpacity: false
+                            )
+                            .labelsHidden()
+                        }
+
+                        HStack(spacing: 8) {
+                            compactTierInput("XP từ", value: tier.minXP, max: Course.maxXPValue) {
+                                tier.minXP = $0 ?? 0
+                                presetSavedText = nil
+                            }
+                            compactTierInput("XP đến", placeholder: "∞", value: tier.maxXP, max: Course.maxXPValue) {
+                                tier.maxXP = $0
+                                presetSavedText = nil
+                            }
+                            compactTierInput("Điểm từ", value: tier.minGrade, max: 10) {
+                                tier.minGrade = $0 ?? 0
+                                presetSavedText = nil
+                            }
+                            compactTierInput("Điểm đến", value: tier.maxGrade, max: 10) {
+                                tier.maxGrade = $0 ?? 10
+                                presetSavedText = nil
+                            }
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+                .onDelete { offsets in
+                    guard gamifyDraft.tiers.count > offsets.count else { return }
+                    gamifyDraft.tiers.remove(atOffsets: offsets)
+                    presetSavedText = nil
+                }
+
+                Button {
+                    addNewGamifyTier()
+                } label: {
+                    Label("Thêm hạng", systemImage: "plus")
+                }
+            }
+
+            if let presetError {
+                Section {
+                    Text(presetError).foregroundStyle(.red).font(.subheadline)
+                }
+            } else if let presetSavedText {
+                Section {
+                    Text(presetSavedText).foregroundStyle(.green).font(.subheadline)
+                }
+            }
+
+            Section {
+                Button("Lưu Preset Gamify") {
+                    if let error = store.updateGamifyPreset(gamifyDraft) {
+                        presetError = error
+                        presetSavedText = nil
+                    } else {
+                        presetError = nil
+                        presetSavedText = "Đã lưu Preset Gamify."
+                        gamifyDraft = store.data.gamifyPreset
+                    }
+                }
+                .disabled(gamifyDraft == store.data.gamifyPreset)
+
+                Button("Khôi phục bảng gốc") {
+                    gamifyDraft = .defaultPreset
+                    presetError = nil
+                    presetSavedText = nil
+                }
+            }
+        }
+    }
+
+    private func compactTierInput(
+        _ label: String,
+        placeholder: String = "0",
+        value: Double?,
+        max: Double,
+        onCommit: @escaping (Double?) -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            NumericDraftField(
+                placeholder: placeholder,
+                value: value,
+                minValue: 0,
+                maxValue: max,
+                accessibilityLabel: label,
+                onCommit: onCommit
+            )
+        }
+    }
+
+    private func addNewGamifyTier() {
+        var sorted = gamifyDraft.tiers.sorted { $0.minXP < $1.minXP }
+        if var last = sorted.popLast() {
+            let cappedMaxXP = last.maxXP ?? min(Course.maxXPValue - 1, last.minXP + 19)
+            last.maxXP = cappedMaxXP
+            sorted.append(last)
+
+            sorted.append(
+                GamifyTierConfig(
+                    title: "Bậc mới",
+                    minXP: min(Course.maxXPValue, cappedMaxXP + 1),
+                    maxXP: nil,
+                    minGrade: min(10.0, last.maxGrade),
+                    maxGrade: 10.0,
+                    colorHex: "#6366F1"
+                )
+            )
+            gamifyDraft.tiers = sorted
+        } else {
+            gamifyDraft.tiers = [
+                GamifyTierConfig(
+                    title: "Bậc mới",
+                    minXP: 1,
+                    maxXP: nil,
+                    minGrade: 0.1,
+                    maxGrade: 10.0,
+                    colorHex: "#6366F1"
+                )
+            ]
+        }
+        presetError = nil
+        presetSavedText = nil
+    }
+}

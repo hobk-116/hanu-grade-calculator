@@ -4,7 +4,8 @@ import PackageDescription
 let package = Package(
     name: "GradeCalculator",
     platforms: [
-        .macOS(.v27)
+        .macOS(.v27),
+        .iOS(.v17)
     ],
     products: [
         .library(
