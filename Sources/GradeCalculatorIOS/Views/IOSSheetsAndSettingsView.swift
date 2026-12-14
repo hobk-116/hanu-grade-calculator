@@ -398,7 +398,7 @@ struct IOSSettingsView: View {
             } header: {
                 Text("Trạng thái lưu trữ")
             } footer: {
-                Text("Chọn cùng một thư mục trên iCloud Drive với máy Mac (ví dụ iCloud Drive/GradeCalculator). Quyền truy cập được lưu lâu dài và hoạt động với mọi chứng chỉ ký ứng dụng.")
+                Text("Chọn thư mục mặc định iCloud Drive/Grade Calculator (cùng thư mục với máy Mac). Quyền truy cập được lưu lâu dài và hoạt động với mọi chứng chỉ ký ứng dụng.")
             }
 
             if let conflict = store.pendingSyncConflict {

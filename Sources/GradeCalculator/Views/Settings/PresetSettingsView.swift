@@ -455,16 +455,14 @@ private struct SyncSettingsTab: View {
     @State private var isError = false
     @State private var confirmDisconnect = false
 
-    private var iCloudDriveURL: URL? {
-        let url = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
-        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    private var defaultICloudFolderURL: URL? {
+        GradeStore.defaultMacICloudDriveFolderURL()
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: DesignTokens.spaceM) {
-                Text("Chọn một thư mục dùng chung trên iCloud Drive (ví dụ iCloud Drive/GradeCalculator) để đồng bộ hai chiều với iPhone. Ứng dụng lưu quyền truy cập lâu dài và tự nạp lại khi thiết bị kia cập nhật tệp store.json.")
+                Text("Mặc định ứng dụng sử dụng thư mục dùng chung tại iCloud Drive/Grade Calculator để đồng bộ hai chiều với iPhone. Bạn có thể đổi sang thư mục khác hoặc quay lại tệp cục bộ bất cứ lúc nào.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
 
@@ -484,6 +482,17 @@ private struct SyncSettingsTab: View {
                         )
                     }
                     .buttonStyle(.borderedProminent)
+
+                    if let defaultFolder = defaultICloudFolderURL,
+                       store.storageMode.folderURL?.standardizedFileURL != defaultFolder.standardizedFileURL {
+                        Button("Dùng mặc định (Grade Calculator)") {
+                            try? FileManager.default.createDirectory(at: defaultFolder, withIntermediateDirectories: true)
+                            let err = store.connectSyncedFolder(defaultFolder)
+                            isError = err != nil
+                            feedbackMessage = err ?? (store.pendingSyncConflict == nil ? store.syncStatusMessage : nil)
+                        }
+                        .buttonStyle(.bordered)
+                    }
 
                     Button {
                         let reloaded = store.reloadFromDiskIfChanged()
@@ -644,14 +653,18 @@ private struct SyncSettingsTab: View {
 
     private func chooseFolder() {
         let panel = NSOpenPanel()
-        panel.title = "Chọn thư mục đồng bộ (ví dụ iCloud Drive/GradeCalculator)"
+        panel.title = "Chọn thư mục đồng bộ (mặc định: iCloud Drive/Grade Calculator)"
         panel.prompt = "Chọn thư mục này"
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
-        if let iCloudDriveURL {
-            panel.directoryURL = iCloudDriveURL
+        if let defaultICloudFolderURL {
+            if FileManager.default.fileExists(atPath: defaultICloudFolderURL.path) {
+                panel.directoryURL = defaultICloudFolderURL
+            } else {
+                panel.directoryURL = defaultICloudFolderURL.deletingLastPathComponent()
+            }
         }
 
         if panel.runModal() == .OK, let folderURL = panel.url {

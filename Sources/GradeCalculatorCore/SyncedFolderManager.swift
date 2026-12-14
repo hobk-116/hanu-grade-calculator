@@ -74,6 +74,7 @@ public extension AppData {
 public struct SyncedFolderBookmarkStorage: @unchecked Sendable {
     private let userDefaults: UserDefaults
     private let bookmarkKey: String
+    private let disabledDefaultKey: String
 
     public init(
         userDefaults: UserDefaults = .standard,
@@ -81,6 +82,12 @@ public struct SyncedFolderBookmarkStorage: @unchecked Sendable {
     ) {
         self.userDefaults = userDefaults
         self.bookmarkKey = bookmarkKey
+        self.disabledDefaultKey = "\(bookmarkKey).disabledDefault"
+    }
+
+    public var isDefaultAutoSyncDisabled: Bool {
+        get { userDefaults.bool(forKey: disabledDefaultKey) }
+        nonmutating set { userDefaults.set(newValue, forKey: disabledDefaultKey) }
     }
 
     public func hasBookmark() -> Bool {

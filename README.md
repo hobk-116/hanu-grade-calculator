@@ -16,8 +16,8 @@ Màn hình tổng quan học kỳ hiển thị GPA hệ 4 theo trọng số tín
 
 Ứng dụng dùng mô hình thư mục dùng chung giống Obsidian, tương thích mọi loại chứng chỉ ký `.ipa` mà không cần quyền iCloud Container độc quyền:
 
-1. Trên máy Mac, mở Cài đặt (phím tắt `Command + ,`), chọn mục Đồng bộ iCloud Drive và chọn một thư mục chung trên iCloud Drive (ví dụ `iCloud Drive/GradeCalculator`). Dữ liệu hiện tại trên Mac sẽ được sao chép sang thư mục đó, còn bản gốc tại `~/Library/Application Support/GradeCalculator/store.json` vẫn giữ nguyên.
-2. Trên iPhone, mở Cài đặt, chọn mục Đồng bộ rồi chạm Chọn thư mục trên iCloud Drive và trỏ vào cùng thư mục `GradeCalculator` đó.
+1. Trên máy Mac, ứng dụng mặc định dùng thư mục `iCloud Drive/Grade Calculator` (hoặc bạn có thể đổi sang thư mục khác trong Cài đặt, phím tắt `Command + ,`, mục Đồng bộ iCloud Drive). Dữ liệu cục bộ gốc tại `~/Library/Application Support/GradeCalculator/store.json` luôn được giữ nguyên để có thể quay về bất cứ lúc nào.
+2. Trên iPhone, mở Cài đặt, chọn mục Đồng bộ rồi chạm Chọn thư mục trên iCloud Drive và chọn cùng thư mục `iCloud Drive/Grade Calculator` đó.
 3. Quyền truy cập thư mục được lưu lâu dài qua Security-Scoped Bookmark. Mọi thao tác đọc và ghi đi qua cơ chế File Coordination; khi thiết bị kia cập nhật `store.json`, ứng dụng tự nạp lại hoặc nạp ngay khi bạn mở ứng dụng và kéo làm mới.
 4. Nếu hai thiết bị có dữ liệu khác nhau tại thời điểm kết nối, ứng dụng luôn tự tạo bản sao lưu trước rồi để bạn chọn gộp hai bên, dùng bản trên iCloud Drive hoặc ghi bản hiện tại lên.
 

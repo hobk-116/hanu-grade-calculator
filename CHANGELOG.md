@@ -8,7 +8,7 @@ Tài liệu này ghi nhận các thay đổi đáng chú ý của dự án theo 
 
 - Ứng dụng iPhone gốc viết bằng SwiftUI trong `Sources/GradeCalculatorIOS` và dự án `GradeCalculatorIOS.xcodeproj` (tương thích iOS 17 trở lên, biên dịch với SDK iOS 27), tái sử dụng toàn bộ phần lõi `GradeCalculatorCore` cùng biểu tượng `AppIcon.icon`.
 - Giao diện iOS đầy đủ các màn hình: danh sách kỳ học thu gọn/mở rộng kèm tìm kiếm và GPA tích lũy, màn hình tổng quan kỳ học với thẻ môn và bộ lọc/sắp xếp, màn hình chi tiết môn cho cả 3 chế độ (kiểm tra lỗi điểm ngoài 0 đến 10, Gamify với nút cộng/trừ nhanh và bảng Rank, thử kịch bản điểm, sửa đầy đủ thông tin lớp kể cả lí thuyết và thực hành) và màn hình cài đặt Preset Mặc định, Gamify.
-- Cơ chế đồng bộ hai chiều qua thư mục dùng chung trên iCloud Drive theo mô hình Obsidian (lưu Security-Scoped Bookmark trên cả Mac và iPhone, đọc/ghi an toàn bằng File Coordination, tự nạp lại khi thiết bị kia cập nhật `store.json` và tự sao lưu khi phát sinh xung đột mà không ghi đè mất dữ liệu cục bộ).
+- Cơ chế đồng bộ hai chiều qua thư mục dùng chung trên iCloud Drive theo mô hình Obsidian (mặc định tự dùng thư mục `iCloud Drive/Grade Calculator` trên macOS nếu không tắt, lưu Security-Scoped Bookmark trên cả Mac và iPhone, đọc/ghi an toàn bằng File Coordination, tự nạp lại khi thiết bị kia cập nhật `store.json` và tự sao lưu khi phát sinh xung đột mà không ghi đè mất dữ liệu cục bộ).
 - Mục Đồng bộ iCloud Drive trong cửa sổ Cài đặt của ứng dụng macOS kèm tùy chọn quay về dữ liệu cục bộ sẵn có tại `~/Library/Application Support/GradeCalculator/store.json`.
 - Kịch bản `scripts/build_ipa.sh` xuất tệp `build/GradeCalculator-unsigned.ipa` chưa ký và bộ kiểm thử đồng bộ `SyncAndStorageTests.swift`.
 

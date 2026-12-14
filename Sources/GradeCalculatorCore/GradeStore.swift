@@ -92,7 +92,28 @@ public final class GradeStore {
 
         if case .syncedFolder(_, let folderURL) = resolvedMode {
             startMonitoring(folderURL: folderURL)
+        } else if storageURL == nil,
+                  shouldRestoreBookmark,
+                  !bookmarkStorage.isDefaultAutoSyncDisabled,
+                  let defaultFolder = Self.defaultMacICloudDriveFolderURL() {
+            if !FileManager.default.fileExists(atPath: defaultFolder.path) {
+                try? FileManager.default.createDirectory(at: defaultFolder, withIntermediateDirectories: true)
+            }
+            if FileManager.default.fileExists(atPath: defaultFolder.path) {
+                _ = connectSyncedFolder(defaultFolder, persistBookmark: true)
+            }
         }
+    }
+
+    public static func defaultMacICloudDriveFolderURL() -> URL? {
+        #if os(macOS)
+        let cloudDocs = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: cloudDocs.path) else { return nil }
+        return cloudDocs.appendingPathComponent("Grade Calculator", isDirectory: true)
+        #else
+        return nil
+        #endif
     }
 
     public static func defaultStorageURL() -> URL {
@@ -282,6 +303,7 @@ public final class GradeStore {
         _ folderURL: URL,
         persistBookmark: Bool = true
     ) -> String? {
+        bookmarkStorage.isDefaultAutoSyncDisabled = false
         let normalizedFolder = folderURL.standardizedFileURL
         if case .syncedFolder(_, let currentFolder) = storageMode,
            currentFolder.standardizedFileURL == normalizedFolder {
@@ -465,6 +487,7 @@ public final class GradeStore {
         activeLease?.release()
         activeLease = nil
         bookmarkStorage.clearBookmark()
+        bookmarkStorage.isDefaultAutoSyncDisabled = true
 
         let syncedSnapshot = data
         storageMode = .localDefault
