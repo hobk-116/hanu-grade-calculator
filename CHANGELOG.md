@@ -4,6 +4,8 @@ Tài liệu này ghi nhận các thay đổi đáng chú ý của dự án theo 
 
 ## [Chưa phát hành]
 
+## [0.1.1] - 2026-12-14
+
 ### Đã thêm
 
 - Ứng dụng iPhone gốc viết bằng SwiftUI trong `Sources/GradeCalculatorIOS` và dự án `GradeCalculatorIOS.xcodeproj` (tương thích iOS 17 trở lên, biên dịch với SDK iOS 27), tái sử dụng toàn bộ phần lõi `GradeCalculatorCore` cùng biểu tượng `AppIcon.icon`.
