@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import UIKit
 import GradeCalculatorCore
 
 // MARK: - Biểu mẫu Kỳ học
@@ -337,23 +338,15 @@ struct IOSSettingsView: View {
                     .fontWeight(.semibold)
                 }
             }
-            .fileImporter(
-                isPresented: $showFolderPicker,
-                allowedContentTypes: [.folder],
-                allowsMultipleSelection: false
-            ) { result in
-                switch result {
-                case .success(let urls):
-                    guard let folderURL = urls.first else { return }
+            .sheet(isPresented: $showFolderPicker) {
+                IOSFolderPicker { folderURL in
                     let err = store.connectSyncedFolder(folderURL)
                     syncIsError = err != nil
                     syncFeedback = err ?? store.syncStatusMessage
                     standardDraft = store.data.standardPreset
                     gamifyDraft = store.data.gamifyPreset
-                case .failure(let error):
-                    syncIsError = true
-                    syncFeedback = "Không thể mở thư mục: \(error.localizedDescription)"
                 }
+                .ignoresSafeArea()
             }
             .confirmationDialog(
                 "Ngắt thư mục đồng bộ?",
@@ -750,5 +743,43 @@ struct IOSSettingsView: View {
         }
         presetError = nil
         presetSavedText = nil
+    }
+}
+
+private struct IOSFolderPicker: UIViewControllerRepresentable {
+    @Environment(\.dismiss) private var dismiss
+    let onPick: (URL) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder])
+        picker.allowsMultipleSelection = false
+        picker.shouldShowFileExtensions = true
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        private let parent: IOSFolderPicker
+
+        init(parent: IOSFolderPicker) {
+            self.parent = parent
+        }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            parent.dismiss()
+            if let folderURL = urls.first {
+                parent.onPick(folderURL)
+            }
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            parent.dismiss()
+        }
     }
 }

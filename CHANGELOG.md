@@ -12,6 +12,10 @@ Tài liệu này ghi nhận các thay đổi đáng chú ý của dự án theo 
 - Mục Đồng bộ iCloud Drive trong cửa sổ Cài đặt của ứng dụng macOS kèm tùy chọn quay về dữ liệu cục bộ sẵn có tại `~/Library/Application Support/GradeCalculator/store.json`.
 - Kịch bản `scripts/build_ipa.sh` xuất tệp `build/GradeCalculator-unsigned.ipa` chưa ký và bộ kiểm thử đồng bộ `SyncAndStorageTests.swift`.
 
+### Đã sửa
+
+- Thay trình chọn thư mục SwiftUI `.fileImporter` trên iOS bằng `UIDocumentPickerViewController` mở trực tiếp thư mục (`[.folder]`) và bật `UIFileSharingEnabled` để chọn được thư mục trên iCloud Drive ổn định.
+
 ## [0.1.0] - 2026-12-14
 
 ### Đã thêm
