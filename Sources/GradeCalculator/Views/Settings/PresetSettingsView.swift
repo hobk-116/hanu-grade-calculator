@@ -33,7 +33,7 @@ struct PresetSettingsView: View {
                 Picker("Cài đặt", selection: $selectedTab) {
                     Text("Mặc định (và Custom)").tag(0)
                     Text("Gamify (XP & Hạng)").tag(1)
-                    Text("Đồng bộ iCloud Drive").tag(2)
+                    Text("Đồng bộ").tag(2)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -451,6 +451,11 @@ private struct OptionalIntField: View {
 
 private struct SyncSettingsTab: View {
     @Bindable var store: GradeStore
+    @State private var gistTokenInput = ""
+    @State private var gistIDInput = ""
+    @State private var gistFeedback: String?
+    @State private var gistIsError = false
+    @State private var confirmDisconnectGist = false
     @State private var feedbackMessage: String?
     @State private var isError = false
     @State private var confirmDisconnect = false
@@ -462,9 +467,12 @@ private struct SyncSettingsTab: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: DesignTokens.spaceM) {
-                Text("Mặc định ứng dụng sử dụng thư mục dùng chung tại iCloud Drive/Grade Calculator để đồng bộ hai chiều với iPhone. Bạn có thể đổi sang thư mục khác hoặc quay lại tệp cục bộ bất cứ lúc nào.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                gistSyncSection
+
+                Divider()
+
+                Text("Thư mục lưu trữ iCloud Drive (mặc định iCloud Drive/Grade Calculator)")
+                    .font(.callout.weight(.semibold))
 
                 statusBox
 
@@ -542,6 +550,27 @@ private struct SyncSettingsTab: View {
             }
             .padding(8)
         }
+        .onAppear {
+            if gistIDInput.isEmpty && !store.gistID.isEmpty {
+                gistIDInput = store.gistID
+            }
+        }
+        .confirmationDialog(
+            "Ngắt đồng bộ GitHub Gist?",
+            isPresented: $confirmDisconnectGist,
+            titleVisibility: .visible
+        ) {
+            Button("Ngắt kết nối và xóa token khỏi Keychain", role: .destructive) {
+                store.disconnectGistSync()
+                gistTokenInput = ""
+                gistIDInput = ""
+                gistIsError = false
+                gistFeedback = store.gistStatusMessage
+            }
+            Button("Hủy", role: .cancel) {}
+        } message: {
+            Text("Dữ liệu hiện có trên Mac và Secret Gist trên GitHub đều được giữ nguyên.")
+        }
         .confirmationDialog(
             "Quay về lưu cục bộ trên Mac?",
             isPresented: $confirmDisconnect,
@@ -561,6 +590,128 @@ private struct SyncSettingsTab: View {
         } message: {
             Text("Thư mục trên iCloud Drive vẫn được giữ nguyên; máy Mac sẽ ngừng theo dõi thư mục đó.")
         }
+    }
+
+    private var gistSyncSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: store.isGistSyncConfigured ? "icloud.fill" : "bolt.horizontal.icloud")
+                    .foregroundStyle(store.isGistSyncConfigured ? Color.accentColor : Color.secondary)
+                Text("Đồng bộ tự động qua GitHub Secret Gist (Mac ↔ iPhone)")
+                    .font(.headline)
+                Spacer()
+                if store.isGistSyncing {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+            }
+
+            Text("Tạo 1 GitHub Token chỉ bật quyền gist rồi nhập cùng token đó trên Mac và iPhone. Dữ liệu lưu trong Secret Gist riêng (không liên quan đến repo mã nguồn), token lưu trong Keychain.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            if store.isGistSyncConfigured {
+                HStack(spacing: 10) {
+                    Text("Gist ID: \(store.gistID)")
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+
+                    Button("Sao chép ID") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(store.gistID, forType: .string)
+                        gistIsError = false
+                        gistFeedback = "Đã sao chép Gist ID."
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+
+                    Spacer()
+
+                    if let syncedAt = store.gistLastSyncedAt {
+                        Text("Đồng bộ lúc \(syncedAt.formatted(date: .abbreviated, time: .shortened))")
+                            .font(.caption)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                HStack(spacing: 10) {
+                    Button {
+                        Task {
+                            let err = await store.syncWithGistNow()
+                            gistIsError = err != nil
+                            gistFeedback = err ?? store.gistStatusMessage
+                        }
+                    } label: {
+                        Label("Đồng bộ Gist ngay", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(store.isGistSyncing)
+
+                    Spacer()
+
+                    Button("Ngắt kết nối Gist", role: .destructive) {
+                        confirmDisconnectGist = true
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(store.isGistSyncing)
+                }
+            } else {
+                HStack(spacing: 10) {
+                    SecureField("GitHub Token (chỉ cần quyền gist)", text: $gistTokenInput)
+                        .textFieldStyle(.roundedBorder)
+
+                    TextField("Gist ID (để trống để tự tìm/tạo)", text: $gistIDInput)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 220)
+                }
+
+                HStack(spacing: 10) {
+                    Button {
+                        Task {
+                            let err = await store.configureAndSyncGist(
+                                token: gistTokenInput,
+                                gistID: gistIDInput
+                            )
+                            gistIsError = err != nil
+                            gistFeedback = err ?? store.gistStatusMessage
+                            if err == nil {
+                                gistTokenInput = ""
+                                gistIDInput = store.gistID
+                            }
+                        }
+                    } label: {
+                        Label("Kết nối & Đồng bộ Gist", systemImage: "arrow.triangle.2.circlepath.circle.fill")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(store.isGistSyncing || gistTokenInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                    if let tokenURL = URL(string: "https://github.com/settings/tokens/new?scopes=gist&description=Grade%20Calculator%20Sync") {
+                        Link("Mở trang tạo Token (quyền gist)", destination: tokenURL)
+                            .font(.callout)
+                    }
+                }
+            }
+
+            if let msg = gistFeedback ?? store.gistStatusMessage {
+                HStack(spacing: 6) {
+                    Image(systemName: gistIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                        .foregroundStyle(gistIsError ? Color.orange : Color.green)
+                    Text(msg)
+                        .font(.caption)
+                        .foregroundStyle(gistIsError ? Color.orange : Color.secondary)
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.primary.opacity(0.04))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 1)
+        )
     }
 
     private var statusBox: some View {

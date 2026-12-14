@@ -278,4 +278,146 @@ struct SyncAndStorageTests {
         #expect(iosStore.storageMode == .localDefault)
         #expect(!FileManager.default.fileExists(atPath: CoordinatedFileIO.storeURL(in: sharedFolder).path))
     }
+
+    @Test("Đồng bộ hai chiều qua GitHub Secret Gist: tự tạo, tự tìm Gist, gộp xung đột và giữ kín token")
+    @MainActor
+    func gitHubGistTwoWaySyncAndMerge() async throws {
+        let root = try makeIsolatedDir("gist_sync")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let remoteServer = InMemoryGistClient()
+        let macTokens = InMemoryGistTokenStorage()
+        let iosTokens = InMemoryGistTokenStorage()
+        let (macDefaults, macSuite) = makeIsolatedDefaults()
+        let (iosDefaults, iosSuite) = makeIsolatedDefaults()
+        defer {
+            macDefaults.removePersistentDomain(forName: macSuite)
+            iosDefaults.removePersistentDomain(forName: iosSuite)
+        }
+
+        let macURL = root.appendingPathComponent("mac/store.json")
+        let iosURL = root.appendingPathComponent("ios/store.json")
+
+        let macStore = GradeStore(
+            storageURL: macURL,
+            bookmarkDefaults: macDefaults,
+            enableBookmarkRestore: false,
+            gistTokenStorage: macTokens,
+            gistClient: remoteServer
+        )
+        let sem = macStore.addSemester(name: "Fall 2026", academicYear: "2026-2027")
+        let macCourse = try #require(
+            macStore.addCourse(toSemesterID: sem.id, name: "Môn trên Mac", code: "MAC101", group: "", subGroup: "", mode: .standard)
+        )
+
+        // Mac kết nối chỉ với token -> tự tạo Secret Gist mới
+        let secretToken = "ghp_test_secret_token_123456"
+        #expect(await macStore.configureAndSyncGist(token: secretToken, gistID: nil) == nil)
+        #expect(macStore.isGistSyncConfigured == true)
+        #expect(!macStore.gistID.isEmpty)
+
+        // Xác nhận token không bao giờ bị ghi vào store.json hay UserDefaults
+        let savedJSON = try String(contentsOf: macURL, encoding: .utf8)
+        #expect(!savedJSON.contains(secretToken))
+        #expect(macDefaults.dictionaryRepresentation().values.contains { "\($0)".contains(secretToken) } == false)
+
+        // iPhone kết nối chỉ với cùng token (không nhập Gist ID) -> tự tìm đúng Secret Gist và tải dữ liệu về
+        let iosStore = GradeStore(
+            storageURL: iosURL,
+            bookmarkDefaults: iosDefaults,
+            enableBookmarkRestore: false,
+            gistTokenStorage: iosTokens,
+            gistClient: remoteServer
+        )
+        #expect(await iosStore.configureAndSyncGist(token: secretToken, gistID: "") == nil)
+        #expect(iosStore.gistID == macStore.gistID)
+        #expect(iosStore.course(for: macCourse.id)?.name == "Môn trên Mac")
+
+        // Hai máy cùng thêm môn khác nhau khi chưa kịp đồng bộ -> sync phải gộp an toàn cả 2 môn
+        let iosCourse = try #require(
+            iosStore.addCourse(toSemesterID: sem.id, name: "Môn trên iPhone", code: "IOS202", group: "", subGroup: "", mode: .gamify)
+        )
+        #expect(await iosStore.syncWithGistNow() == nil)
+
+        let secondMacCourse = try #require(
+            macStore.addCourse(toSemesterID: sem.id, name: "Môn thêm trên Mac", code: "MAC102", group: "", subGroup: "", mode: .standard)
+        )
+        #expect(await macStore.syncWithGistNow() == nil)
+
+        #expect(macStore.course(for: macCourse.id) != nil)
+        #expect(macStore.course(for: iosCourse.id) != nil)
+        #expect(macStore.course(for: secondMacCourse.id) != nil)
+
+        // iPhone kéo lại bản đã gộp -> thấy đủ cả 3 môn
+        #expect(await iosStore.syncWithGistNow() == nil)
+        #expect(iosStore.course(for: secondMacCourse.id)?.name == "Môn thêm trên Mac")
+        #expect(iosStore.data.totalCourseCount == 3)
+
+        // Ngắt kết nối Gist -> xóa token khỏi storage nhưng giữ nguyên dữ liệu trên máy
+        iosStore.disconnectGistSync()
+        #expect(iosStore.isGistSyncConfigured == false)
+        #expect(iosTokens.loadToken() == nil)
+        #expect(iosStore.data.totalCourseCount == 3)
+    }
+}
+
+private final class InMemoryGistTokenStorage: GistTokenStorage, @unchecked Sendable {
+    private let lock = NSLock()
+    private var token: String?
+
+    func saveToken(_ token: String) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        self.token = token
+    }
+
+    func loadToken() -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return token
+    }
+
+    func deleteToken() {
+        lock.lock()
+        defer { lock.unlock() }
+        token = nil
+    }
+}
+
+private actor InMemoryGistClient: GistRemoteClient {
+    private var storedGistID: String?
+    private var storedContent: Data?
+    private var revision: Int = 0
+
+    func findExistingSyncGist(token: String) async throws -> String? {
+        storedGistID
+    }
+
+    func createSecretGist(storeJSON: Data, token: String) async throws -> GistSnapshot {
+        revision += 1
+        let id = "mockgist\(revision)"
+        storedGistID = id
+        storedContent = storeJSON
+        return GistSnapshot(gistID: id, contentData: storeJSON, etag: "\"v\(revision)\"", updatedAt: "2026-12-14T16:00:00Z")
+    }
+
+    func fetchGist(gistID: String, token: String, ifNoneMatch: String?) async throws -> GistFetchResult {
+        guard gistID == storedGistID, let storedContent else {
+            throw GistSyncError.gistNotFound
+        }
+        let currentTag = "\"v\(revision)\""
+        if ifNoneMatch == currentTag {
+            return .notModified
+        }
+        return .updated(GistSnapshot(gistID: gistID, contentData: storedContent, etag: currentTag, updatedAt: "2026-12-14T16:00:00Z"))
+    }
+
+    func updateGist(gistID: String, storeJSON: Data, token: String) async throws -> GistSnapshot {
+        guard gistID == storedGistID else {
+            throw GistSyncError.gistNotFound
+        }
+        revision += 1
+        storedContent = storeJSON
+        return GistSnapshot(gistID: gistID, contentData: storeJSON, etag: "\"v\(revision)\"", updatedAt: "2026-12-14T16:01:00Z")
+    }
 }

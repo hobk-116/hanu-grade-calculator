@@ -16,6 +16,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidBecomeActive(_ notification: Notification) {
         _ = store?.reloadFromDiskIfChanged()
+        if let store, store.isGistSyncConfigured {
+            Task { @MainActor in
+                _ = await store.syncWithGistNow()
+            }
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -42,6 +47,11 @@ struct GradeCalculatorApp: App {
             .frame(minWidth: 780, minHeight: 520)
             .onAppear {
                 appDelegate.store = store
+                if store.isGistSyncConfigured {
+                    Task {
+                        _ = await store.syncWithGistNow()
+                    }
+                }
             }
         }
         .defaultSize(width: 980, height: 660)

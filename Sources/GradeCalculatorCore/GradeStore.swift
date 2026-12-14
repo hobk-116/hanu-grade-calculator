@@ -15,6 +15,12 @@ public final class GradeStore {
     public private(set) var syncStatusMessage: String?
     public var pendingSyncConflict: PendingSyncConflict?
 
+    public private(set) var gistID: String = ""
+    public private(set) var isGistSyncConfigured: Bool = false
+    public private(set) var isGistSyncing: Bool = false
+    public private(set) var gistLastSyncedAt: Date?
+    public private(set) var gistStatusMessage: String?
+
     public var activeStorageURL: URL { storageURL }
 
     private var undoStack: [AppData] = []
@@ -24,19 +30,27 @@ public final class GradeStore {
     private let localDefaultURL: URL
     private var storageURL: URL
     private let bookmarkStorage: SyncedFolderBookmarkStorage
+    private let gistMetadata: GistSyncMetadataStorage
+    private let gistTokenStorage: any GistTokenStorage
+    private let gistClient: any GistRemoteClient
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
 
     private var activeLease: SyncResourceLease?
     private var stagedConflictLease: SyncResourceLease?
     private var lastKnownDiskData: Data?
+    private var lastSyncedGistData: Data?
     private var reloadDebounceTask: Task<Void, Never>?
+    private var gistPushDebounceTask: Task<Void, Never>?
 
     public init(
         storageURL: URL? = nil,
         bookmarkDefaults: UserDefaults = .standard,
         bookmarkKey: String = "GradeCalculator.syncedFolderBookmark",
-        enableBookmarkRestore: Bool? = nil
+        enableBookmarkRestore: Bool? = nil,
+        gistTokenStorage: any GistTokenStorage = KeychainGistTokenStorage(),
+        gistClient: any GistRemoteClient = GitHubGistHTTPClient(),
+        gistMetadataPrefix: String = "GradeCalculator.gistSync"
     ) {
         let defaultLocal = storageURL ?? Self.defaultStorageURL()
         self.localDefaultURL = defaultLocal
@@ -44,6 +58,12 @@ public final class GradeStore {
             userDefaults: bookmarkDefaults,
             bookmarkKey: bookmarkKey
         )
+        self.gistMetadata = GistSyncMetadataStorage(
+            userDefaults: bookmarkDefaults,
+            prefix: gistMetadataPrefix
+        )
+        self.gistTokenStorage = gistTokenStorage
+        self.gistClient = gistClient
 
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -89,6 +109,14 @@ public final class GradeStore {
         self.lastSyncedAt = resolvedMode.isSynced ? Date() : nil
         self.selectedSemesterID = loadResult.data.semesters.first?.id
         self.selectedCourseID = loadResult.data.semesters.first?.courses.first?.id
+
+        let savedGistID = gistMetadata.gistID.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !savedGistID.isEmpty, gistTokenStorage.loadToken() != nil {
+            self.gistID = savedGistID
+            self.isGistSyncConfigured = true
+            self.gistLastSyncedAt = gistMetadata.lastSyncedAt
+            self.lastSyncedGistData = loadResult.rawData
+        }
 
         if case .syncedFolder(_, let folderURL) = resolvedMode {
             startMonitoring(folderURL: folderURL)
@@ -221,6 +249,11 @@ public final class GradeStore {
 
     @discardableResult
     public func save() -> String? {
+        save(triggerGistPush: true)
+    }
+
+    @discardableResult
+    private func save(triggerGistPush: Bool) -> String? {
         guard !isPersistenceLocked else {
             return "Đang tạm khóa ghi đè để bảo vệ tệp dữ liệu gốc bị lỗi."
         }
@@ -281,6 +314,9 @@ public final class GradeStore {
                     syncStatusMessage = "Phát hiện thay đổi từ thiết bị khác trước khi lưu, đã tự gộp an toàn và tạo bản sao lưu."
                 }
             }
+            if triggerGistPush && isGistSyncConfigured {
+                scheduleGistAutoPush()
+            }
             return nil
         } catch {
             let message = "Không thể lưu dữ liệu: \(error.localizedDescription)"
@@ -292,6 +328,257 @@ public final class GradeStore {
     public func unlockPersistenceAndSave() {
         isPersistenceLocked = false
         _ = save()
+    }
+
+    /// Tạo tệp tạm store.json để xuất ra Files / iCloud Drive (dùng chế độ bản sao trên iOS).
+    public func exportStoreSnapshotURL() throws -> URL {
+        let bytes = try encoder.encode(data)
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent(CoordinatedFileIO.storeFileName, isDirectory: false)
+        try bytes.write(to: tempURL, options: .atomic)
+        return tempURL
+    }
+
+    // MARK: - GitHub Secret Gist Sync
+
+    /// Kết nối đồng bộ hai chiều qua GitHub Secret Gist.
+    /// Nếu để trống Gist ID, ứng dụng sẽ tự tìm Secret Gist cũ hoặc tạo mới.
+    @discardableResult
+    public func configureAndSyncGist(token rawToken: String, gistID rawGistID: String? = nil) async -> String? {
+        guard !isPersistenceLocked else {
+            return "Đang tạm khóa ghi dữ liệu để bảo vệ tệp gốc bị lỗi."
+        }
+
+        let trimmedToken = rawToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveToken = trimmedToken.isEmpty ? (gistTokenStorage.loadToken() ?? "") : trimmedToken
+        guard !effectiveToken.isEmpty else {
+            return GistSyncError.missingToken.localizedDescription
+        }
+
+        let cleanedInputID = Self.extractGistID(from: rawGistID ?? "")
+        isGistSyncing = true
+        defer { isGistSyncing = false }
+
+        do {
+            var targetID = cleanedInputID
+            if targetID.isEmpty {
+                if let existingID = try await gistClient.findExistingSyncGist(token: effectiveToken) {
+                    targetID = existingID
+                }
+            }
+
+            let localBytes = try encoder.encode(data)
+
+            if targetID.isEmpty {
+                let created = try await gistClient.createSecretGist(storeJSON: localBytes, token: effectiveToken)
+                try gistTokenStorage.saveToken(effectiveToken)
+                applyGistConnectedState(gistID: created.gistID, etag: created.etag, syncedData: localBytes)
+                gistStatusMessage = "Đã tạo Secret Gist mới và đồng bộ \(data.briefSummary)."
+                return nil
+            }
+
+            let fetchResult = try await gistClient.fetchGist(
+                gistID: targetID,
+                token: effectiveToken,
+                ifNoneMatch: nil
+            )
+
+            guard case .updated(let snapshot) = fetchResult else {
+                try gistTokenStorage.saveToken(effectiveToken)
+                applyGistConnectedState(gistID: targetID, etag: gistMetadata.lastETag, syncedData: localBytes)
+                gistStatusMessage = "Đã kết nối GitHub Gist."
+                return nil
+            }
+
+            let remoteDecoded = try decoder.decode(AppData.self, from: snapshot.contentData)
+            let remoteData = Self.sanitizeLoadedData(remoteDecoded).data
+
+            let hasLocalData = !data.isEffectivelyEmpty
+            let hasRemoteData = !remoteData.isEffectivelyEmpty
+
+            if !hasLocalData && hasRemoteData {
+                applyRemoteGistData(remoteData)
+                let savedBytes = try encoder.encode(data)
+                try gistTokenStorage.saveToken(effectiveToken)
+                applyGistConnectedState(gistID: snapshot.gistID, etag: snapshot.etag, syncedData: savedBytes)
+                gistStatusMessage = "Đã kết nối GitHub Gist và tải \(data.briefSummary)."
+                return nil
+            } else if hasLocalData && !hasRemoteData {
+                let updated = try await gistClient.updateGist(
+                    gistID: snapshot.gistID,
+                    storeJSON: localBytes,
+                    token: effectiveToken
+                )
+                try gistTokenStorage.saveToken(effectiveToken)
+                applyGistConnectedState(gistID: updated.gistID, etag: updated.etag, syncedData: localBytes)
+                gistStatusMessage = "Đã kết nối GitHub Gist và tải lên \(data.briefSummary)."
+                return nil
+            } else if hasLocalData && hasRemoteData && remoteData != data {
+                _ = CoordinatedFileIO.writeBackup(
+                    data: localBytes,
+                    prefix: "gist-backup",
+                    in: storageURL.deletingLastPathComponent()
+                )
+                let merged = AppDataMerger.merge(local: data, remote: remoteData)
+                applyRemoteGistData(merged)
+                let mergedBytes = try encoder.encode(merged)
+                let updated = try await gistClient.updateGist(
+                    gistID: snapshot.gistID,
+                    storeJSON: mergedBytes,
+                    token: effectiveToken
+                )
+                try gistTokenStorage.saveToken(effectiveToken)
+                applyGistConnectedState(gistID: updated.gistID, etag: updated.etag, syncedData: mergedBytes)
+                gistStatusMessage = "Đã gộp dữ liệu hai máy và đồng bộ lên GitHub Gist (\(merged.briefSummary))."
+                return nil
+            } else {
+                try gistTokenStorage.saveToken(effectiveToken)
+                applyGistConnectedState(gistID: snapshot.gistID, etag: snapshot.etag, syncedData: localBytes)
+                gistStatusMessage = "Đã kết nối GitHub Gist (dữ liệu hai máy đang khớp)."
+                return nil
+            }
+        } catch {
+            let message = error.localizedDescription
+            gistStatusMessage = message
+            return message
+        }
+    }
+
+    /// Đồng bộ hai chiều tức thì với GitHub Secret Gist (kéo, gộp nếu xung đột, rồi đẩy nếu có thay đổi).
+    @discardableResult
+    public func syncWithGistNow() async -> String? {
+        guard isGistSyncConfigured, !gistID.isEmpty, !isPersistenceLocked else { return nil }
+        guard !isGistSyncing else { return nil }
+        guard let token = gistTokenStorage.loadToken(), !token.isEmpty else {
+            let msg = GistSyncError.missingToken.localizedDescription
+            gistStatusMessage = msg
+            return msg
+        }
+
+        isGistSyncing = true
+        defer { isGistSyncing = false }
+
+        do {
+            let localBytes = try encoder.encode(data)
+            let localChanged = (lastSyncedGistData == nil) || (localBytes != lastSyncedGistData)
+
+            let fetchResult = try await gistClient.fetchGist(
+                gistID: gistID,
+                token: token,
+                ifNoneMatch: gistMetadata.lastETag
+            )
+
+            switch fetchResult {
+            case .notModified:
+                if localChanged {
+                    let updated = try await gistClient.updateGist(
+                        gistID: gistID,
+                        storeJSON: localBytes,
+                        token: token
+                    )
+                    applyGistConnectedState(gistID: updated.gistID, etag: updated.etag, syncedData: localBytes)
+                    gistStatusMessage = "Đã đồng bộ thay đổi lên GitHub Gist."
+                } else {
+                    let now = Date()
+                    gistLastSyncedAt = now
+                    gistMetadata.lastSyncedAt = now
+                    gistStatusMessage = "Dữ liệu đã là bản mới nhất trên GitHub Gist."
+                }
+                return nil
+
+            case .updated(let snapshot):
+                let remoteDecoded = try decoder.decode(AppData.self, from: snapshot.contentData)
+                let remoteData = Self.sanitizeLoadedData(remoteDecoded).data
+
+                if remoteData == data {
+                    applyGistConnectedState(gistID: snapshot.gistID, etag: snapshot.etag, syncedData: localBytes)
+                    gistStatusMessage = "Dữ liệu đã khớp với GitHub Gist."
+                    return nil
+                }
+
+                if !localChanged || data.isEffectivelyEmpty {
+                    applyRemoteGistData(remoteData)
+                    let savedBytes = try encoder.encode(data)
+                    applyGistConnectedState(gistID: snapshot.gistID, etag: snapshot.etag, syncedData: savedBytes)
+                    gistStatusMessage = "Đã tải dữ liệu mới nhất từ GitHub Gist (\(data.briefSummary))."
+                    return nil
+                }
+
+                // Cả hai máy cùng có thay đổi -> sao lưu cục bộ rồi gộp an toàn và đẩy lên Gist.
+                _ = CoordinatedFileIO.writeBackup(
+                    data: localBytes,
+                    prefix: "gist-conflict",
+                    in: storageURL.deletingLastPathComponent()
+                )
+                let merged = AppDataMerger.merge(local: data, remote: remoteData)
+                applyRemoteGistData(merged)
+                let mergedBytes = try encoder.encode(merged)
+                let updated = try await gistClient.updateGist(
+                    gistID: snapshot.gistID,
+                    storeJSON: mergedBytes,
+                    token: token
+                )
+                applyGistConnectedState(gistID: updated.gistID, etag: updated.etag, syncedData: mergedBytes)
+                gistStatusMessage = "Đã gộp thay đổi từ hai máy và cập nhật GitHub Gist."
+                return nil
+            }
+        } catch {
+            let message = error.localizedDescription
+            gistStatusMessage = message
+            return message
+        }
+    }
+
+    public func disconnectGistSync() {
+        gistPushDebounceTask?.cancel()
+        gistPushDebounceTask = nil
+        gistTokenStorage.deleteToken()
+        gistMetadata.clear()
+        gistID = ""
+        isGistSyncConfigured = false
+        gistLastSyncedAt = nil
+        lastSyncedGistData = nil
+        gistStatusMessage = "Đã ngắt đồng bộ GitHub Gist. Dữ liệu hiện có trên máy vẫn được giữ nguyên."
+    }
+
+    private func scheduleGistAutoPush() {
+        gistPushDebounceTask?.cancel()
+        gistPushDebounceTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(1200))
+            guard !Task.isCancelled else { return }
+            _ = await self?.syncWithGistNow()
+        }
+    }
+
+    private func applyRemoteGistData(_ newData: AppData) {
+        self.data = newData
+        self.undoStack.removeAll()
+        self.isPersistenceLocked = false
+        reconcileSelectionAfterReload()
+        _ = save(triggerGistPush: false)
+    }
+
+    private func applyGistConnectedState(gistID: String, etag: String?, syncedData: Data) {
+        let now = Date()
+        self.gistID = gistID
+        self.isGistSyncConfigured = true
+        self.gistLastSyncedAt = now
+        self.lastSyncedGistData = syncedData
+        gistMetadata.gistID = gistID
+        gistMetadata.lastETag = etag
+        gistMetadata.lastSyncedAt = now
+    }
+
+    private static func extractGistID(from input: String) -> String {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        if let url = URL(string: trimmed), url.scheme?.hasPrefix("http") == true {
+            let last = url.lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !last.isEmpty && last != "/" {
+                return last
+            }
+        }
+        return trimmed
     }
 
     // MARK: - Synced Folder (iCloud Drive / Files)

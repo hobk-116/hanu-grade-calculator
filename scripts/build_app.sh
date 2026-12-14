@@ -57,7 +57,7 @@ cat > "$BUNDLE_DIR/Contents/Info.plist" <<EOF
     <key>CFBundleShortVersionString</key>
     <string>0.1.1</string>
     <key>CFBundleVersion</key>
-    <string>4</string>
+    <string>5</string>
     <key>LSMinimumSystemVersion</key>
     <string>27.0</string>
     <key>NSHighResolutionCapable</key>

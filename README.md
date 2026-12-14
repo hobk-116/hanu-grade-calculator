@@ -1,6 +1,6 @@
 # HANU Grade Calculator
 
-Ứng dụng theo dõi môn học, tính điểm thành phần và quy đổi GPA theo hệ 4 và hệ 10 viết bằng SwiftUI cho macOS và iPhone, hỗ trợ đồng bộ hai chiều qua thư mục dùng chung trên iCloud Drive.
+Ứng dụng theo dõi môn học, tính điểm thành phần và quy đổi GPA theo hệ 4 và hệ 10 viết bằng SwiftUI cho macOS và iPhone, hỗ trợ đồng bộ tự động hai chiều qua GitHub Secret Gist (hoạt động với mọi chứng chỉ ký `.ipa`) và thư mục iCloud Drive.
 
 ## Tính năng chính
 
@@ -12,14 +12,21 @@
 
 Màn hình tổng quan học kỳ hiển thị GPA hệ 4 theo trọng số tín chỉ, trung bình hệ 10, tiến độ hoàn thành môn học, bộ lọc và sắp xếp. Chi tiết từng môn hỗ trợ thông tin lớp lí thuyết và thực hành riêng biệt, kiểm tra đầu vào trong khoảng 0 đến 10 và phần thử kịch bản điểm để mô phỏng kết quả dự kiến mà không đổi điểm thật.
 
-## Đồng bộ hai chiều giữa Mac và iPhone qua iCloud Drive
+## Đồng bộ hai chiều giữa Mac và iPhone
 
-Ứng dụng dùng mô hình thư mục dùng chung giống Obsidian, tương thích mọi loại chứng chỉ ký `.ipa` mà không cần quyền iCloud Container độc quyền:
+### 1. Đồng bộ tự động qua GitHub Secret Gist (khuyên dùng cho bản tự ký `.ipa`)
 
-1. Trên máy Mac, ứng dụng mặc định dùng thư mục `iCloud Drive/Grade Calculator` (hoặc bạn có thể đổi sang thư mục khác trong Cài đặt, phím tắt `Command + ,`, mục Đồng bộ iCloud Drive). Dữ liệu cục bộ gốc tại `~/Library/Application Support/GradeCalculator/store.json` luôn được giữ nguyên để có thể quay về bất cứ lúc nào.
-2. Trên iPhone, mở Cài đặt, chọn mục Đồng bộ rồi chạm Chọn thư mục trên iCloud Drive và chọn cùng thư mục `iCloud Drive/Grade Calculator` đó.
-3. Quyền truy cập thư mục được lưu lâu dài qua Security-Scoped Bookmark. Mọi thao tác đọc và ghi đi qua cơ chế File Coordination; khi thiết bị kia cập nhật `store.json`, ứng dụng tự nạp lại hoặc nạp ngay khi bạn mở ứng dụng và kéo làm mới.
-4. Nếu hai thiết bị có dữ liệu khác nhau tại thời điểm kết nối, ứng dụng luôn tự tạo bản sao lưu trước rồi để bạn chọn gộp hai bên, dùng bản trên iCloud Drive hoặc ghi bản hiện tại lên.
+Cơ chế này dùng kết nối HTTPS trực tiếp nên hoạt động ổn định trên mọi chứng chỉ ký `.ipa` và hoàn toàn tách biệt khỏi mọi repository mã nguồn:
+
+1. Tạo một GitHub Personal Access Token (Classic) chỉ bật duy nhất quyền `gist` tại mục Settings > Developer settings > Personal access tokens trên GitHub (ứng dụng có sẵn nút mở thẳng trang tạo token với quyền `gist` được tích sẵn).
+2. Trên máy Mac, mở Cài đặt (`Command + ,`), chọn mục Đồng bộ, dán token vào ô GitHub Token (để trống Gist ID) rồi bấm Kết nối & Đồng bộ Gist. Ứng dụng tự tạo một Secret Gist riêng và tải dữ liệu hiện có lên.
+3. Trên iPhone, mở Cài đặt > Đồng bộ, dán cùng token đó (có thể để trống Gist ID để ứng dụng tự tìm đúng Secret Gist vừa tạo) rồi bấm Kết nối & Đồng bộ ngay.
+4. Token chỉ lưu trong Keychain của từng thiết bị, không lưu vào tệp `store.json`. Mọi thay đổi điểm số được tự động đồng bộ hai chiều và tự gộp an toàn (kèm bản sao lưu cục bộ) nếu hai thiết bị cùng chỉnh sửa.
+
+### 2. Đồng bộ qua thư mục iCloud Drive và Nhập / Xuất `store.json`
+
+1. Trên máy Mac, ứng dụng mặc định dùng thư mục `iCloud Drive/Grade Calculator` (hoặc bạn có thể đổi sang thư mục khác trong Cài đặt). Dữ liệu cục bộ gốc tại `~/Library/Application Support/GradeCalculator/store.json` luôn được giữ nguyên để có thể quay về bất cứ lúc nào.
+2. Trên iPhone, bạn có thể dùng nút Nhập / Xuất tệp `store.json` thủ công hoặc chọn thư mục iCloud Drive trực tiếp (chọn thư mục tại chỗ yêu cầu bản cài ký trực tiếp từ Xcode).
 
 ## Thang quy đổi điểm chữ và GPA hệ 4
 

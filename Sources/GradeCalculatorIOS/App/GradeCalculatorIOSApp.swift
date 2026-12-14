@@ -18,6 +18,7 @@ struct GradeCalculatorIOSApp: App {
                     if newPhase == .active {
                         Task {
                             _ = await store.reloadFromDiskIfChangedAsync()
+                            _ = await store.syncWithGistNow()
                         }
                     } else if newPhase == .background {
                         _ = store.save()
@@ -29,6 +30,10 @@ struct GradeCalculatorIOSApp: App {
                        !testPath.isEmpty {
                         let folderURL = URL(fileURLWithPath: testPath, isDirectory: true)
                         _ = store.connectSyncedFolder(folderURL, persistBookmark: false)
+                    } else if store.isGistSyncConfigured {
+                        Task {
+                            _ = await store.syncWithGistNow()
+                        }
                     }
                 }
         }

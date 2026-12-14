@@ -292,6 +292,11 @@ struct IOSSettingsView: View {
     @State private var standardDraft: StandardPreset
     @State private var gamifyDraft: GamifyPreset
     @State private var pickerPresenter = IOSDocumentPickerPresenter()
+    @State private var gistTokenInput = ""
+    @State private var gistIDInput = ""
+    @State private var gistFeedback: String?
+    @State private var gistIsError = false
+    @State private var confirmDisconnectGist = false
     @State private var isSyncBusy = false
     @State private var confirmDisconnect = false
     @State private var syncFeedback: String?
@@ -304,6 +309,7 @@ struct IOSSettingsView: View {
         self.store = store
         _standardDraft = State(initialValue: store.data.standardPreset)
         _gamifyDraft = State(initialValue: store.data.gamifyPreset)
+        _gistIDInput = State(initialValue: store.gistID)
     }
 
     var body: some View {
@@ -362,6 +368,22 @@ struct IOSSettingsView: View {
             } message: {
                 Text("Tệp trên iCloud Drive không bị xóa; ứng dụng chỉ chuyển sang lưu cục bộ trên iPhone.")
             }
+            .confirmationDialog(
+                "Ngắt đồng bộ GitHub Gist?",
+                isPresented: $confirmDisconnectGist,
+                titleVisibility: .visible
+            ) {
+                Button("Ngắt kết nối và xóa token khỏi máy", role: .destructive) {
+                    store.disconnectGistSync()
+                    gistTokenInput = ""
+                    gistIDInput = ""
+                    gistIsError = false
+                    gistFeedback = store.gistStatusMessage
+                }
+                Button("Hủy", role: .cancel) {}
+            } message: {
+                Text("Dữ liệu trên iPhone và Secret Gist trên GitHub đều được giữ nguyên.")
+            }
         }
     }
 
@@ -369,16 +391,143 @@ struct IOSSettingsView: View {
         Form {
             Section {
                 HStack(spacing: 12) {
-                    Image(systemName: store.storageMode.isSynced ? "icloud.fill" : "internaldrive")
+                    Image(systemName: store.isGistSyncConfigured ? "icloud.fill" : "bolt.horizontal.icloud")
                         .font(.title3)
-                        .foregroundStyle(store.storageMode.isSynced ? Color.accentColor : Color.secondary)
+                        .foregroundStyle(store.isGistSyncConfigured ? Color.accentColor : Color.secondary)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(store.storageMode.isSynced ? "Đang đồng bộ: \(store.storageMode.displayName)" : "Lưu cục bộ trên iPhone")
+                        Text(store.isGistSyncConfigured ? "Đã bật đồng bộ GitHub Gist" : "Đồng bộ tự động qua GitHub Gist")
                             .font(.subheadline.weight(.semibold))
                         Text(store.data.briefSummary)
                             .font(.caption)
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
+                        if let syncedAt = store.gistLastSyncedAt {
+                            Text("Đồng bộ lúc \(syncedAt.formatted(date: .abbreviated, time: .shortened))")
+                                .font(.caption2)
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    if store.isGistSyncing {
+                        ProgressView()
+                    }
+                }
+                .padding(.vertical, 2)
+
+                if store.isGistSyncConfigured {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Gist ID")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text(store.gistID)
+                                .font(.caption.monospaced())
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        Spacer()
+                        Button("Sao chép") {
+                            UIPasteboard.general.string = store.gistID
+                            gistIsError = false
+                            gistFeedback = "Đã sao chép Gist ID."
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+
+                    Button {
+                        Task {
+                            let err = await store.syncWithGistNow()
+                            gistIsError = err != nil
+                            gistFeedback = err ?? store.gistStatusMessage
+                            standardDraft = store.data.standardPreset
+                            gamifyDraft = store.data.gamifyPreset
+                        }
+                    } label: {
+                        Label("Đồng bộ GitHub Gist ngay", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    .disabled(store.isGistSyncing)
+
+                    Button(role: .destructive) {
+                        confirmDisconnectGist = true
+                    } label: {
+                        Label("Ngắt kết nối GitHub Gist", systemImage: "icloud.slash")
+                    }
+                    .disabled(store.isGistSyncing)
+                } else {
+                    SecureField("GitHub Token (chỉ cần quyền gist)", text: $gistTokenInput)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+
+                    TextField("Gist ID (để trống để tự tìm hoặc tạo mới)", text: $gistIDInput)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+
+                    Button {
+                        Task {
+                            let err = await store.configureAndSyncGist(
+                                token: gistTokenInput,
+                                gistID: gistIDInput
+                            )
+                            gistIsError = err != nil
+                            gistFeedback = err ?? store.gistStatusMessage
+                            if err == nil {
+                                gistTokenInput = ""
+                                gistIDInput = store.gistID
+                                standardDraft = store.data.standardPreset
+                                gamifyDraft = store.data.gamifyPreset
+                            }
+                        }
+                    } label: {
+                        Label("Kết nối & Đồng bộ ngay", systemImage: "arrow.triangle.2.circlepath.circle.fill")
+                    }
+                    .disabled(store.isGistSyncing || gistTokenInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                    if let tokenURL = URL(string: "https://github.com/settings/tokens/new?scopes=gist&description=Grade%20Calculator%20Sync") {
+                        Link(destination: tokenURL) {
+                            Label("Mở trang tạo GitHub Token (quyền gist)", systemImage: "safari")
+                        }
+                    }
+                }
+
+                if let msg = gistFeedback ?? store.gistStatusMessage {
+                    Label(msg, systemImage: gistIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(gistIsError ? Color.orange : Color.green)
+                }
+            } header: {
+                Text("Đồng bộ tự động (GitHub Secret Gist)")
+            } footer: {
+                Text("Hoạt động với mọi chứng chỉ ký IPA. Chỉ cần tạo 1 token có duy nhất quyền gist rồi nhập cùng token đó trên Mac và iPhone; dữ liệu lưu trong Secret Gist tách biệt hoàn toàn khỏi mọi repo, token lưu an toàn trong Keychain.")
+            }
+
+            Section {
+                Button {
+                    presentJSONImportPicker()
+                } label: {
+                    Label("Nhập từ tệp store.json", systemImage: "doc.badge.plus")
+                }
+                .disabled(isSyncBusy)
+
+                Button {
+                    presentJSONExportPicker()
+                } label: {
+                    Label("Xuất store.json ra Files / iCloud Drive", systemImage: "square.and.arrow.up")
+                }
+                .disabled(isSyncBusy)
+            } header: {
+                Text("Nhập / Xuất tệp thủ công")
+            }
+
+            Section {
+                HStack(spacing: 12) {
+                    Image(systemName: store.storageMode.isSynced ? "folder.fill" : "internaldrive")
+                        .font(.title3)
+                        .foregroundStyle(store.storageMode.isSynced ? Color.accentColor : Color.secondary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(store.storageMode.isSynced ? "Thư mục đồng bộ: \(store.storageMode.displayName)" : "Lưu cục bộ trên iPhone")
+                            .font(.subheadline.weight(.semibold))
                         if let syncedAt = store.lastSyncedAt {
                             Text("Cập nhật lúc \(syncedAt.formatted(date: .abbreviated, time: .shortened))")
                                 .font(.caption2)
@@ -388,10 +537,42 @@ struct IOSSettingsView: View {
                     }
                 }
                 .padding(.vertical, 2)
+
+                Button {
+                    presentFolderPicker()
+                } label: {
+                    Label(
+                        store.storageMode.isSynced ? "Đổi thư mục iCloud Drive" : "Chọn thư mục trên iCloud Drive",
+                        systemImage: "folder.badge.gearshape"
+                    )
+                }
+                .disabled(isSyncBusy)
+
+                if store.storageMode.isSynced {
+                    Button {
+                        isSyncBusy = true
+                        Task {
+                            let reloaded = await store.reloadFromDiskIfChangedAsync()
+                            isSyncBusy = false
+                            syncIsError = false
+                            syncFeedback = reloaded ? "Đã nạp bản dữ liệu mới nhất." : "Dữ liệu trên iPhone đã là bản mới nhất."
+                            standardDraft = store.data.standardPreset
+                            gamifyDraft = store.data.gamifyPreset
+                        }
+                    } label: {
+                        Label("Nạp lại từ thư mục ngay", systemImage: "arrow.clockwise")
+                    }
+                    .disabled(isSyncBusy)
+
+                    Button(role: .destructive) {
+                        confirmDisconnect = true
+                    } label: {
+                        Label("Ngắt thư mục đồng bộ", systemImage: "folder.badge.minus")
+                    }
+                    .disabled(isSyncBusy)
+                }
             } header: {
-                Text("Trạng thái lưu trữ")
-            } footer: {
-                Text("Chọn thư mục mặc định iCloud Drive/Grade Calculator (cùng thư mục với máy Mac). Quyền truy cập được lưu lâu dài mà không cần iCloud Container riêng.")
+                Text("Thư mục iCloud Drive (cần bản ký Xcode)")
             }
 
             if let conflict = store.pendingSyncConflict {
@@ -413,54 +594,11 @@ struct IOSSettingsView: View {
                 }
             }
 
-            Section("Thao tác") {
-                Button {
-                    presentFolderPicker()
-                } label: {
-                    Label(
-                        store.storageMode.isSynced ? "Đổi thư mục iCloud Drive" : "Chọn thư mục trên iCloud Drive",
-                        systemImage: "folder.badge.gearshape"
-                    )
-                }
-                .disabled(isSyncBusy)
-
-                Button {
-                    isSyncBusy = true
-                    Task {
-                        let reloaded = await store.reloadFromDiskIfChangedAsync()
-                        isSyncBusy = false
-                        syncIsError = false
-                        syncFeedback = reloaded ? "Đã nạp bản dữ liệu mới nhất." : "Dữ liệu trên iPhone đã là bản mới nhất."
-                        standardDraft = store.data.standardPreset
-                        gamifyDraft = store.data.gamifyPreset
-                    }
-                } label: {
-                    Label("Nạp lại dữ liệu ngay", systemImage: "arrow.clockwise")
-                }
-                .disabled(isSyncBusy)
-
-                Button {
-                    presentJSONImportPicker()
-                } label: {
-                    Label("Nhập trực tiếp từ tệp store.json", systemImage: "doc.badge.plus")
-                }
-                .disabled(isSyncBusy)
-
-                if store.storageMode.isSynced {
-                    Button(role: .destructive) {
-                        confirmDisconnect = true
-                    } label: {
-                        Label("Ngắt thư mục đồng bộ", systemImage: "icloud.slash")
-                    }
-                    .disabled(isSyncBusy)
-                }
-            }
-
             if isSyncBusy {
                 Section {
                     HStack(spacing: 10) {
                         ProgressView()
-                        Text("Đang kết nối và tải dữ liệu từ iCloud Drive…")
+                        Text("Đang xử lý tệp dữ liệu…")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -530,6 +668,26 @@ struct IOSSettingsView: View {
                 }
             }
         )
+    }
+
+    private func presentJSONExportPicker() {
+        do {
+            let exportURL = try store.exportStoreSnapshotURL()
+            pickerPresenter.presentExport(
+                fileURL: exportURL,
+                onTrace: { note in
+                    diagnosticNote = note
+                },
+                onComplete: {
+                    syncIsError = false
+                    syncFeedback = "Đã xuất tệp store.json thành công."
+                    diagnosticNote = "Đã xuất store.json (bản sao) thành công."
+                }
+            )
+        } catch {
+            syncIsError = true
+            syncFeedback = "Không thể tạo tệp xuất: \(error.localizedDescription)"
+        }
     }
 
     private func applyConflict(_ resolution: SyncConflictResolution) {
@@ -857,6 +1015,29 @@ private final class IOSDocumentPickerPresenter: NSObject, UIDocumentPickerDelega
         Self.logger.notice("PICKER_PRESENT mode=\(modeLabel, privacy: .public)")
         onTrace("Đã mở trình chọn \(modeLabel). Đang chờ hệ điều hành trả kết quả…")
 
+        presenter.present(picker, animated: true)
+    }
+
+    func presentExport(
+        fileURL: URL,
+        onTrace: @escaping (String) -> Void,
+        onComplete: @escaping () -> Void
+    ) {
+        guard let presenter = Self.topViewController() else {
+            onTrace("Không tìm thấy màn hình gốc để mở trình xuất tệp.")
+            return
+        }
+
+        self.onPick = { _ in onComplete() }
+        self.onTrace = onTrace
+
+        let picker = UIDocumentPickerViewController(forExporting: [fileURL], asCopy: true)
+        picker.modalPresentationStyle = .fullScreen
+        picker.delegate = self
+        self.activePicker = picker
+
+        Self.logger.notice("PICKER_PRESENT_EXPORT")
+        onTrace("Đã mở trình xuất tệp store.json. Hãy chọn nơi lưu (vd: iCloud Drive/Grade Calculator).")
         presenter.present(picker, animated: true)
     }
 

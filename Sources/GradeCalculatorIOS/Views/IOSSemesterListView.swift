@@ -60,7 +60,7 @@ struct IOSSemesterListView: View {
                     Button {
                         showSettingsSheet = true
                     } label: {
-                        Image(systemName: store.storageMode.isSynced ? "icloud" : "slider.horizontal.3")
+                        Image(systemName: (store.isGistSyncConfigured || store.storageMode.isSynced) ? "icloud" : "slider.horizontal.3")
                     }
                     .accessibilityLabel("Cài đặt Preset và đồng bộ")
                 }
@@ -328,6 +328,7 @@ struct IOSSemesterListView: View {
         .listStyle(.insetGrouped)
         .refreshable {
             _ = await store.reloadFromDiskIfChangedAsync()
+            _ = await store.syncWithGistNow()
         }
     }
 
@@ -362,20 +363,32 @@ struct IOSSemesterListView: View {
         Button {
             showSettingsSheet = true
         } label: {
+            let isCloudConnected = store.isGistSyncConfigured || store.storageMode.isSynced
+            let titleText: String = {
+                if store.isGistSyncConfigured {
+                    return store.isGistSyncing ? "Đang đồng bộ GitHub Gist…" : "Đồng bộ: GitHub Gist"
+                } else if store.storageMode.isSynced {
+                    return "Đồng bộ: \(store.storageMode.displayName)"
+                } else {
+                    return "Chưa bật đồng bộ tự động"
+                }
+            }()
+            let syncedTime = store.isGistSyncConfigured ? store.gistLastSyncedAt : store.lastSyncedAt
+
             HStack(spacing: 10) {
-                Image(systemName: store.storageMode.isSynced ? "icloud.fill" : "internaldrive")
-                    .foregroundStyle(store.storageMode.isSynced ? Color.accentColor : Color.secondary)
+                Image(systemName: isCloudConnected ? "icloud.fill" : "internaldrive")
+                    .foregroundStyle(isCloudConnected ? Color.accentColor : Color.secondary)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(store.storageMode.isSynced ? "Đồng bộ: \(store.storageMode.displayName)" : "Chưa bật đồng bộ iCloud Drive")
+                    Text(titleText)
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.primary)
-                    if let lastSynced = store.lastSyncedAt {
-                        Text("Cập nhật lúc \(lastSynced.formatted(date: .omitted, time: .shortened))")
+                    if let syncedTime {
+                        Text("Cập nhật lúc \(syncedTime.formatted(date: .omitted, time: .shortened))")
                             .font(.caption)
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                     } else {
-                        Text("Chạm để chọn thư mục dùng chung với Mac")
+                        Text("Chạm để cấu hình đồng bộ với máy Mac")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
