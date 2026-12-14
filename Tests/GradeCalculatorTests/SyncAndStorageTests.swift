@@ -257,4 +257,25 @@ struct SyncAndStorageTests {
         let backups = try FileManager.default.contentsOfDirectory(atPath: standaloneURL.deletingLastPathComponent().path).filter { $0.contains("store.backup-") }
         #expect(backups.count == 1)
     }
+
+    @Test("Không ghi đè khi tệp store.json trên iCloud Drive đang ở trạng thái placeholder chưa tải xong")
+    @MainActor
+    func evictedICloudPlaceholderDoesNotOverwrite() async throws {
+        let root = try makeIsolatedDir("icloud_placeholder")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let sharedFolder = root.appendingPathComponent("Grade Calculator", isDirectory: true)
+        try FileManager.default.createDirectory(at: sharedFolder, withIntermediateDirectories: true)
+
+        let placeholderURL = sharedFolder.appendingPathComponent(".store.json.icloud")
+        try Data("placeholder".utf8).write(to: placeholderURL)
+
+        let iosStore = GradeStore(storageURL: root.appendingPathComponent("ios/store.json"), enableBookmarkRestore: false)
+        _ = iosStore.addSemester(name: "Local Only", academicYear: "2026-2027")
+
+        let err = await iosStore.connectSyncedFolderAsync(sharedFolder, persistBookmark: false)
+        #expect(err != nil)
+        #expect(iosStore.storageMode == .localDefault)
+        #expect(!FileManager.default.fileExists(atPath: CoordinatedFileIO.storeURL(in: sharedFolder).path))
+    }
 }

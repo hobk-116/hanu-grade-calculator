@@ -346,8 +346,12 @@ public final class GradeStore {
         bookmarkStorage.isDefaultAutoSyncDisabled = false
         if case .syncedFolder(_, let currentFolder) = storageMode,
            currentFolder.standardizedFileURL == folderURL.standardizedFileURL {
-            _ = await reloadFromDiskIfChangedAsync()
-            syncStatusMessage = "Đã đồng bộ với thư mục \(folderURL.lastPathComponent)."
+            let reloaded = await reloadFromDiskIfChangedAsync()
+            if reloaded {
+                syncStatusMessage = "Đã nạp bản dữ liệu mới từ thư mục \(folderURL.lastPathComponent)."
+            } else {
+                syncStatusMessage = "Đang đồng bộ với thư mục \(folderURL.lastPathComponent)."
+            }
             return nil
         }
 
@@ -751,7 +755,7 @@ public final class GradeStore {
         reloadDebounceTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled else { return }
-            _ = self?.reloadFromDiskIfChanged()
+            _ = await self?.reloadFromDiskIfChangedAsync()
         }
     }
 

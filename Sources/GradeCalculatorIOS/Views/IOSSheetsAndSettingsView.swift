@@ -1,6 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
+import OSLog
 import GradeCalculatorCore
 
 // MARK: - Biểu mẫu Kỳ học
@@ -290,14 +291,12 @@ struct IOSSettingsView: View {
     @State private var selectedSection = 0
     @State private var standardDraft: StandardPreset
     @State private var gamifyDraft: GamifyPreset
-    @State private var showFolderPicker = false
-    @State private var showJSONImportPicker = false
-    @State private var pendingFolderURL: URL?
-    @State private var pendingImportFileURL: URL?
+    @State private var pickerPresenter = IOSDocumentPickerPresenter()
     @State private var isSyncBusy = false
     @State private var confirmDisconnect = false
     @State private var syncFeedback: String?
     @State private var syncIsError = false
+    @State private var diagnosticNote: String?
     @State private var presetError: String?
     @State private var presetSavedText: String?
 
@@ -341,48 +340,6 @@ struct IOSSettingsView: View {
                     }
                     .fontWeight(.semibold)
                 }
-            }
-            .sheet(isPresented: $showFolderPicker, onDismiss: {
-                guard let url = pendingFolderURL else { return }
-                pendingFolderURL = nil
-                isSyncBusy = true
-                Task {
-                    let err = await store.connectSyncedFolderAsync(url)
-                    isSyncBusy = false
-                    syncIsError = err != nil
-                    syncFeedback = err ?? store.syncStatusMessage
-                    standardDraft = store.data.standardPreset
-                    gamifyDraft = store.data.gamifyPreset
-                }
-            }) {
-                IOSDocumentPicker(
-                    contentTypes: [.folder],
-                    isPresented: $showFolderPicker
-                ) { folderURL in
-                    pendingFolderURL = folderURL
-                }
-                .ignoresSafeArea()
-            }
-            .sheet(isPresented: $showJSONImportPicker, onDismiss: {
-                guard let url = pendingImportFileURL else { return }
-                pendingImportFileURL = nil
-                isSyncBusy = true
-                Task {
-                    let err = await store.importStoreFileAsync(from: url)
-                    isSyncBusy = false
-                    syncIsError = err != nil
-                    syncFeedback = err ?? store.syncStatusMessage
-                    standardDraft = store.data.standardPreset
-                    gamifyDraft = store.data.gamifyPreset
-                }
-            }) {
-                IOSDocumentPicker(
-                    contentTypes: [.json],
-                    isPresented: $showJSONImportPicker
-                ) { fileURL in
-                    pendingImportFileURL = fileURL
-                }
-                .ignoresSafeArea()
             }
             .confirmationDialog(
                 "Ngắt thư mục đồng bộ?",
@@ -458,7 +415,7 @@ struct IOSSettingsView: View {
 
             Section("Thao tác") {
                 Button {
-                    showFolderPicker = true
+                    presentFolderPicker()
                 } label: {
                     Label(
                         store.storageMode.isSynced ? "Đổi thư mục iCloud Drive" : "Chọn thư mục trên iCloud Drive",
@@ -483,7 +440,7 @@ struct IOSSettingsView: View {
                 .disabled(isSyncBusy)
 
                 Button {
-                    showJSONImportPicker = true
+                    presentJSONImportPicker()
                 } label: {
                     Label("Nhập trực tiếp từ tệp store.json", systemImage: "doc.badge.plus")
                 }
@@ -515,7 +472,64 @@ struct IOSSettingsView: View {
                         .foregroundStyle(syncIsError ? Color.orange : Color.green)
                 }
             }
+
+            if let diagnosticNote {
+                Section("Chẩn đoán trình chọn tệp") {
+                    Text(diagnosticNote)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+            }
         }
+    }
+
+    private func presentFolderPicker() {
+        pickerPresenter.present(
+            contentTypes: [.folder],
+            asCopy: false,
+            onTrace: { note in
+                diagnosticNote = note
+            },
+            onPick: { folderURL in
+                isSyncBusy = true
+                Task {
+                    let err = await store.connectSyncedFolderAsync(folderURL)
+                    isSyncBusy = false
+                    syncIsError = err != nil
+                    syncFeedback = err ?? store.syncStatusMessage
+                    standardDraft = store.data.standardPreset
+                    gamifyDraft = store.data.gamifyPreset
+                    diagnosticNote = err == nil
+                        ? "Đã nhận thư mục và hoàn tất kết nối đồng bộ."
+                        : "Đã nhận thư mục nhưng lỗi khi kết nối: \(err ?? "")"
+                }
+            }
+        )
+    }
+
+    private func presentJSONImportPicker() {
+        pickerPresenter.present(
+            contentTypes: [.json],
+            asCopy: true,
+            onTrace: { note in
+                diagnosticNote = note
+            },
+            onPick: { fileURL in
+                isSyncBusy = true
+                Task {
+                    let err = await store.importStoreFileAsync(from: fileURL)
+                    isSyncBusy = false
+                    syncIsError = err != nil
+                    syncFeedback = err ?? store.syncStatusMessage
+                    standardDraft = store.data.standardPreset
+                    gamifyDraft = store.data.gamifyPreset
+                    diagnosticNote = err == nil
+                        ? "Đã nhận bản sao tệp JSON và nhập dữ liệu thành công."
+                        : "Đã nhận tệp JSON nhưng lỗi khi nhập: \(err ?? "")"
+                }
+            }
+        )
     }
 
     private func applyConflict(_ resolution: SyncConflictResolution) {
@@ -805,46 +819,84 @@ struct IOSSettingsView: View {
     }
 }
 
-private struct IOSDocumentPicker: UIViewControllerRepresentable {
-    let contentTypes: [UTType]
-    @Binding var isPresented: Bool
-    let onPick: (URL) -> Void
+@MainActor
+private final class IOSDocumentPickerPresenter: NSObject, UIDocumentPickerDelegate {
+    private static let logger = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? "com.local.gradecalculator.ios",
+        category: "DocumentPicker"
+    )
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator(isPresented: $isPresented, onPick: onPick)
-    }
+    private var onPick: ((URL) -> Void)?
+    private var onTrace: ((String) -> Void)?
+    private var activePicker: UIDocumentPickerViewController?
 
-    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: contentTypes)
+    func present(
+        contentTypes: [UTType],
+        asCopy: Bool,
+        onTrace: @escaping (String) -> Void,
+        onPick: @escaping (URL) -> Void
+    ) {
+        guard let presenter = Self.topViewController() else {
+            let msg = "Không tìm thấy màn hình gốc để mở trình chọn tệp."
+            Self.logger.error("PICKER_NO_PRESENTER")
+            onTrace(msg)
+            return
+        }
+
+        self.onPick = onPick
+        self.onTrace = onTrace
+
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: contentTypes, asCopy: asCopy)
         picker.allowsMultipleSelection = false
         picker.shouldShowFileExtensions = true
-        picker.delegate = context.coordinator
-        return picker
+        picker.modalPresentationStyle = .fullScreen
+        picker.delegate = self
+        self.activePicker = picker
+
+        let modeLabel = asCopy ? "tệp JSON (bản sao)" : "thư mục (tại chỗ)"
+        Self.logger.notice("PICKER_PRESENT mode=\(modeLabel, privacy: .public)")
+        onTrace("Đã mở trình chọn \(modeLabel). Đang chờ hệ điều hành trả kết quả…")
+
+        presenter.present(picker, animated: true)
     }
 
-    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {
-        context.coordinator.onPick = onPick
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        Self.logger.notice("PICKER_DID_PICK count=\(urls.count)")
+        let callback = onPick
+        let trace = onTrace
+        onPick = nil
+        onTrace = nil
+        activePicker = nil
+
+        guard let pickedURL = urls.first else {
+            trace?("Hệ điều hành trả về danh sách chọn rỗng.")
+            return
+        }
+        trace?("Hệ điều hành đã trả kết quả chọn (1 mục). Đang xử lý dữ liệu…")
+        callback?(pickedURL)
     }
 
-    @MainActor
-    final class Coordinator: NSObject, UIDocumentPickerDelegate {
-        @Binding var isPresented: Bool
-        var onPick: (URL) -> Void
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        Self.logger.notice("PICKER_CANCELLED")
+        onTrace?("Đã hủy trình chọn tệp (callback hủy hoạt động bình thường).")
+        onPick = nil
+        onTrace = nil
+        activePicker = nil
+    }
 
-        init(isPresented: Binding<Bool>, onPick: @escaping (URL) -> Void) {
-            _isPresented = isPresented
-            self.onPick = onPick
-        }
+    private static func topViewController() -> UIViewController? {
+        let activeScene = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first(where: { $0.activationState == .foregroundActive })
+            ?? UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
 
-        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-            if let pickedURL = urls.first {
-                onPick(pickedURL)
-            }
-            isPresented = false
-        }
+        let keyWindow = activeScene?.windows.first(where: \.isKeyWindow)
+            ?? activeScene?.windows.first
 
-        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-            isPresented = false
+        guard var top = keyWindow?.rootViewController else { return nil }
+        while let presented = top.presentedViewController, !presented.isBeingDismissed {
+            top = presented
         }
+        return top
     }
 }

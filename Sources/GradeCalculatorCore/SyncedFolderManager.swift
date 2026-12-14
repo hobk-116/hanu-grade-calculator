@@ -190,11 +190,15 @@ public enum CoordinatedFileIO {
         folderURL.appendingPathComponent(storeFileName, isDirectory: false)
     }
 
-    public static func triggerUbiquitousDownloadIfNeeded(at fileURL: URL) {
-        let fm = FileManager.default
-        let placeholderURL = fileURL
+    public static func ubiquitousPlaceholderURL(for fileURL: URL) -> URL {
+        fileURL
             .deletingLastPathComponent()
             .appendingPathComponent(".\(fileURL.lastPathComponent).icloud")
+    }
+
+    public static func triggerUbiquitousDownloadIfNeeded(at fileURL: URL) {
+        let fm = FileManager.default
+        let placeholderURL = ubiquitousPlaceholderURL(for: fileURL)
 
         if fm.fileExists(atPath: placeholderURL.path) {
             try? fm.startDownloadingUbiquitousItem(at: placeholderURL)
@@ -221,7 +225,18 @@ public enum CoordinatedFileIO {
         let coordinator = NSFileCoordinator(filePresenter: presenter)
         coordinator.coordinate(readingItemAt: fileURL, options: [], error: &coordError) { coordinatedURL in
             guard FileManager.default.fileExists(atPath: coordinatedURL.path) else {
-                resultData = nil
+                let placeholder = ubiquitousPlaceholderURL(for: coordinatedURL)
+                if FileManager.default.fileExists(atPath: placeholder.path) {
+                    innerError = NSError(
+                        domain: "GradeCalculator.Sync",
+                        code: 1001,
+                        userInfo: [
+                            NSLocalizedDescriptionKey: "Tệp store.json trên iCloud Drive chưa tải xong về thiết bị. Hãy chờ tải xong rồi thử lại."
+                        ]
+                    )
+                } else {
+                    resultData = nil
+                }
                 return
             }
             do {
@@ -275,9 +290,20 @@ public enum CoordinatedFileIO {
         let coordinator = NSFileCoordinator(filePresenter: presenter)
         coordinator.coordinate(writingItemAt: fileURL, options: .forReplacing, error: &coordError) { coordinatedURL in
             do {
-                let existing: Data? = FileManager.default.fileExists(atPath: coordinatedURL.path)
-                    ? try? Data(contentsOf: coordinatedURL)
-                    : nil
+                let existing: Data?
+                if FileManager.default.fileExists(atPath: coordinatedURL.path) {
+                    existing = try Data(contentsOf: coordinatedURL)
+                } else if FileManager.default.fileExists(atPath: ubiquitousPlaceholderURL(for: coordinatedURL).path) {
+                    throw NSError(
+                        domain: "GradeCalculator.Sync",
+                        code: 1002,
+                        userInfo: [
+                            NSLocalizedDescriptionKey: "Tệp store.json trên iCloud Drive chưa tải xong nên tạm dừng ghi để tránh mất dữ liệu."
+                        ]
+                    )
+                } else {
+                    existing = nil
+                }
                 let output = try transform(existing)
                 try output.write(to: coordinatedURL, options: .atomic)
                 writtenData = output

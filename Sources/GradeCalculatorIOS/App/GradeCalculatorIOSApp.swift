@@ -16,7 +16,9 @@ struct GradeCalculatorIOSApp: App {
             IOSSemesterListView(store: store)
                 .onChange(of: scenePhase) { _, newPhase in
                     if newPhase == .active {
-                        _ = store.reloadFromDiskIfChanged()
+                        Task {
+                            _ = await store.reloadFromDiskIfChangedAsync()
+                        }
                     } else if newPhase == .background {
                         _ = store.save()
                     }

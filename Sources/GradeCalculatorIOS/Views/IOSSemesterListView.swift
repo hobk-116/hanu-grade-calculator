@@ -327,7 +327,7 @@ struct IOSSemesterListView: View {
         }
         .listStyle(.insetGrouped)
         .refreshable {
-            _ = store.reloadFromDiskIfChanged()
+            _ = await store.reloadFromDiskIfChangedAsync()
         }
     }
 
