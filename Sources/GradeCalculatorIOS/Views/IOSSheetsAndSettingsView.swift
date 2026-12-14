@@ -339,7 +339,7 @@ struct IOSSettingsView: View {
                 }
             }
             .sheet(isPresented: $showFolderPicker) {
-                IOSFolderPicker { folderURL in
+                IOSFolderPicker(isPresented: $showFolderPicker) { folderURL in
                     let err = store.connectSyncedFolder(folderURL)
                     syncIsError = err != nil
                     syncFeedback = err ?? store.syncStatusMessage
@@ -747,11 +747,11 @@ struct IOSSettingsView: View {
 }
 
 private struct IOSFolderPicker: UIViewControllerRepresentable {
-    @Environment(\.dismiss) private var dismiss
+    @Binding var isPresented: Bool
     let onPick: (URL) -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(parent: self)
+        Coordinator(isPresented: $isPresented, onPick: onPick)
     }
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
@@ -762,24 +762,29 @@ private struct IOSFolderPicker: UIViewControllerRepresentable {
         return picker
     }
 
-    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {
+        context.coordinator.onPick = onPick
+    }
 
     final class Coordinator: NSObject, UIDocumentPickerDelegate {
-        private let parent: IOSFolderPicker
+        @Binding var isPresented: Bool
+        var onPick: (URL) -> Void
 
-        init(parent: IOSFolderPicker) {
-            self.parent = parent
+        init(isPresented: Binding<Bool>, onPick: @escaping (URL) -> Void) {
+            _isPresented = isPresented
+            self.onPick = onPick
         }
 
         func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-            parent.dismiss()
-            if let folderURL = urls.first {
-                parent.onPick(folderURL)
+            let pickedURL = urls.first
+            isPresented = false
+            if let pickedURL {
+                onPick(pickedURL)
             }
         }
 
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-            parent.dismiss()
+            isPresented = false
         }
     }
 }
