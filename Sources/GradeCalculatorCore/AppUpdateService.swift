@@ -132,6 +132,30 @@ public struct GitHubReleaseHTTPClient: UpdateRemoteClient {
                 info.macDeltas[index].sha256 = assets.first { $0.name == info.macDeltas[index].filename }?.hash
             }
         }
+        let currentVersion = AppVersion.current()
+        if info.version > currentVersion {
+            var rawReleases: [ReleaseChangelogBuilder.RawRelease] = []
+            if let (listData, listResponse) = try? await request(AppReleaseConfig.releasesAPIURL),
+               listResponse.statusCode == 200,
+               let list = try? decoder.decode([Release].self, from: listData) {
+                rawReleases = list.compactMap { item in
+                    guard let v = AppVersion(parsing: item.tag_name) else { return nil }
+                    return ReleaseChangelogBuilder.RawRelease(
+                        version: v,
+                        title: item.name ?? item.tag_name,
+                        notes: item.body ?? "",
+                        publishedAt: item.published_at,
+                        isDraft: item.draft,
+                        isPrerelease: item.prerelease
+                    )
+                }
+            }
+            info.changelogEntries = ReleaseChangelogBuilder.collectEntries(
+                currentVersion: currentVersion,
+                latestInfo: info,
+                candidates: rawReleases
+            )
+        }
         return .fetched(info, etag: manifestLoaded ? response.value(forHTTPHeaderField: "ETag") : nil)
     }
 }

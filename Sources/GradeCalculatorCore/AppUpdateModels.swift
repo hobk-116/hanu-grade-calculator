@@ -3,11 +3,12 @@ import Foundation
 public enum AppReleaseConfig {
     public static let owner = "hobk-116"
     public static let repo = "hanu-grade-calculator"
-    public static let fallbackVersion = "0.2.0"
-    public static let fallbackBuild = 8
+    public static let fallbackVersion = "0.2.1"
+    public static let fallbackBuild = 9
     public static let macBundleIdentifier = "com.local.gradecalculator"
     public static let releasesPageURL = URL(string: "https://github.com/hobk-116/hanu-grade-calculator/releases")!
     public static let latestReleaseAPIURL = URL(string: "https://api.github.com/repos/hobk-116/hanu-grade-calculator/releases/latest")!
+    public static let releasesAPIURL = URL(string: "https://api.github.com/repos/hobk-116/hanu-grade-calculator/releases?per_page=30")!
 }
 
 public struct AppVersion: Sendable, Equatable, Comparable, Codable, Hashable {
@@ -131,6 +132,35 @@ public struct UpdateManifest: Sendable, Codable, Equatable {
         self.releasePageURL = releasePageURL; self.notes = notes; self.macOS = macOS; self.iOS = iOS
     }
 }
+public enum ReleaseKind: String, Sendable, Codable, Equatable {
+    case major = "Major"
+    case minor = "Minor"
+    case patch = "Patch"
+
+    public static func between(previous: AppVersion, next: AppVersion) -> ReleaseKind {
+        if next.major > previous.major { return .major }
+        if next.minor > previous.minor { return .minor }
+        return .patch
+    }
+}
+
+public struct ReleaseChangelogEntry: Sendable, Codable, Equatable, Identifiable {
+    public var version: AppVersion
+    public var title: String
+    public var notes: String
+    public var publishedAt: Date?
+    public var kind: ReleaseKind
+    public var id: String { version.releaseString }
+
+    public init(version: AppVersion, title: String, notes: String, publishedAt: Date? = nil, kind: ReleaseKind = .patch) {
+        self.version = version
+        self.title = title
+        self.notes = notes
+        self.publishedAt = publishedAt
+        self.kind = kind
+    }
+}
+
 public struct ReleaseUpdateInfo: Sendable, Codable, Equatable {
     public var version: AppVersion
     public var tagName: String
@@ -141,10 +171,41 @@ public struct ReleaseUpdateInfo: Sendable, Codable, Equatable {
     public var macFullArchive: UpdateArtifact?
     public var macDeltas: [DeltaUpdateArtifact]
     public var iosIPA: UpdateArtifact?
-    public init(version: AppVersion, tagName: String, title: String, notes: String, releasePageURL: URL, publishedAt: Date? = nil, macFullArchive: UpdateArtifact? = nil, macDeltas: [DeltaUpdateArtifact] = [], iosIPA: UpdateArtifact? = nil) {
+    public var changelogEntries: [ReleaseChangelogEntry]
+
+    public init(
+        version: AppVersion,
+        tagName: String,
+        title: String,
+        notes: String,
+        releasePageURL: URL,
+        publishedAt: Date? = nil,
+        macFullArchive: UpdateArtifact? = nil,
+        macDeltas: [DeltaUpdateArtifact] = [],
+        iosIPA: UpdateArtifact? = nil,
+        changelogEntries: [ReleaseChangelogEntry] = []
+    ) {
         self.version = version; self.tagName = tagName; self.title = title; self.notes = notes
         self.releasePageURL = releasePageURL; self.publishedAt = publishedAt; self.macFullArchive = macFullArchive
-        self.macDeltas = macDeltas; self.iosIPA = iosIPA
+        self.macDeltas = macDeltas; self.iosIPA = iosIPA; self.changelogEntries = changelogEntries
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case version, tagName, title, notes, releasePageURL, publishedAt, macFullArchive, macDeltas, iosIPA, changelogEntries
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.decode(AppVersion.self, forKey: .version)
+        tagName = try c.decode(String.self, forKey: .tagName)
+        title = try c.decode(String.self, forKey: .title)
+        notes = try c.decode(String.self, forKey: .notes)
+        releasePageURL = try c.decode(URL.self, forKey: .releasePageURL)
+        publishedAt = try c.decodeIfPresent(Date.self, forKey: .publishedAt)
+        macFullArchive = try c.decodeIfPresent(UpdateArtifact.self, forKey: .macFullArchive)
+        macDeltas = try c.decodeIfPresent([DeltaUpdateArtifact].self, forKey: .macDeltas) ?? []
+        iosIPA = try c.decodeIfPresent(UpdateArtifact.self, forKey: .iosIPA)
+        changelogEntries = try c.decodeIfPresent([ReleaseChangelogEntry].self, forKey: .changelogEntries) ?? []
     }
 }
 public enum DeltaOperation: String, Sendable, Codable { case copy, bspatch, replace }
@@ -181,7 +242,113 @@ public enum UpdateSecurityPolicy {
         return ["github.com", "api.github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com", "github-releases.githubusercontent.com"].contains(host)
     }
     public static func isSafeRelativePath(_ path: String) -> Bool {
-        !path.isEmpty && !path.hasPrefix("/") && !path.contains("\0") && !path.contains("\\")
+        return !path.isEmpty && !path.hasPrefix("/") && !path.contains("\0") && !path.contains("\\")
             && !path.split(separator: "/", omittingEmptySubsequences: false).contains(where: { $0.isEmpty || $0 == "." || $0 == ".." })
+    }
+}
+
+public enum ReleaseNotesBlock: Equatable, Sendable {
+    case heading(level: Int, text: String)
+    case bullet(text: String)
+    case paragraph(text: String)
+}
+
+public enum ReleaseNotesMarkdownParser {
+    public static func parse(_ markdown: String) -> [ReleaseNotesBlock] {
+        var blocks: [ReleaseNotesBlock] = []
+        let lines = markdown
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .split(separator: "\n", omittingEmptySubsequences: false)
+
+        for rawLine in lines {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty { continue }
+
+            if let heading = parseHeading(trimmed) {
+                blocks.append(.heading(level: heading.level, text: heading.text))
+            } else if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") {
+                let item = String(trimmed.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+                if !item.isEmpty {
+                    blocks.append(.bullet(text: item))
+                }
+            } else {
+                blocks.append(.paragraph(text: trimmed))
+            }
+        }
+        return blocks
+    }
+
+    private static func parseHeading(_ line: String) -> (level: Int, text: String)? {
+        var hashes = 0
+        for char in line {
+            if char == "#" {
+                hashes += 1
+            } else {
+                break
+            }
+        }
+        guard (1...6).contains(hashes),
+              line.dropFirst(hashes).first == " " else {
+            return nil
+        }
+        let title = String(line.dropFirst(hashes + 1)).trimmingCharacters(in: .whitespaces)
+        guard !title.isEmpty else { return nil }
+        return (hashes, title)
+    }
+}
+
+public enum ReleaseChangelogBuilder {
+    public struct RawRelease: Sendable {
+        public let version: AppVersion
+        public let title: String
+        public let notes: String
+        public let publishedAt: Date?
+        public let isDraft: Bool
+        public let isPrerelease: Bool
+
+        public init(version: AppVersion, title: String, notes: String, publishedAt: Date? = nil, isDraft: Bool = false, isPrerelease: Bool = false) {
+            self.version = version
+            self.title = title
+            self.notes = notes
+            self.publishedAt = publishedAt
+            self.isDraft = isDraft
+            self.isPrerelease = isPrerelease
+        }
+    }
+
+    public static func collectEntries(
+        currentVersion: AppVersion,
+        latestInfo: ReleaseUpdateInfo,
+        candidates: [RawRelease]
+    ) -> [ReleaseChangelogEntry] {
+        var byVersion: [String: RawRelease] = [:]
+        for item in candidates where !item.isDraft && !item.isPrerelease {
+            if item.version > currentVersion && item.version <= latestInfo.version {
+                byVersion[item.version.releaseString] = item
+            }
+        }
+        // Luôn bảo đảm bản đích (latestInfo) có mặt với nội dung chuẩn từ manifest/latest release.
+        byVersion[latestInfo.version.releaseString] = RawRelease(
+            version: latestInfo.version,
+            title: latestInfo.title,
+            notes: latestInfo.notes,
+            publishedAt: latestInfo.publishedAt
+        )
+
+        let ascending = byVersion.values.sorted { $0.version < $1.version }
+        var previousVersion = currentVersion
+        var entries: [ReleaseChangelogEntry] = []
+        for item in ascending {
+            let kind = ReleaseKind.between(previous: previousVersion, next: item.version)
+            entries.append(ReleaseChangelogEntry(
+                version: item.version,
+                title: item.title,
+                notes: item.notes,
+                publishedAt: item.publishedAt,
+                kind: kind
+            ))
+            previousVersion = item.version
+        }
+        return entries.reversed()
     }
 }

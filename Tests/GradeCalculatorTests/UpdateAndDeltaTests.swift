@@ -20,6 +20,34 @@ import Testing
     #expect(UpdateCrypto.sha256Hex(of: Data("abc".utf8)) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
 }
 
+@Test func multiVersionChangelogCollection() throws {
+    let current = try #require(AppVersion(parsing: "0.1.0"))
+    let v010 = ReleaseChangelogBuilder.RawRelease(version: current, title: "0.1.0", notes: "Old")
+    let v011 = ReleaseChangelogBuilder.RawRelease(version: try #require(AppVersion(parsing: "0.1.1")), title: "0.1.1", notes: "Patch 1")
+    let v012 = ReleaseChangelogBuilder.RawRelease(version: try #require(AppVersion(parsing: "0.1.2")), title: "0.1.2", notes: "Patch 2")
+    let v020 = ReleaseChangelogBuilder.RawRelease(version: try #require(AppVersion(parsing: "0.2.0")), title: "0.2.0", notes: "Minor")
+    let v100Beta = ReleaseChangelogBuilder.RawRelease(version: try #require(AppVersion(parsing: "1.0.0-beta.1")), title: "1.0.0-beta.1", notes: "Beta", isPrerelease: true)
+    let v100 = ReleaseChangelogBuilder.RawRelease(version: try #require(AppVersion(parsing: "1.0.0")), title: "1.0.0", notes: "Major")
+
+    let latestInfo = ReleaseUpdateInfo(
+        version: v100.version,
+        tagName: "v1.0.0",
+        title: "1.0.0",
+        notes: "Major manifest notes",
+        releasePageURL: try #require(URL(string: "https://github.com/hobk-116/hanu-grade-calculator/releases/tag/v1.0.0"))
+    )
+
+    let entries = ReleaseChangelogBuilder.collectEntries(
+        currentVersion: current,
+        latestInfo: latestInfo,
+        candidates: [v010, v011, v012, v020, v100Beta, v100]
+    )
+
+    #expect(entries.map(\.version.shortString) == ["1.0.0", "0.2.0", "0.1.2", "0.1.1"])
+    #expect(entries.map(\.kind) == [.major, .minor, .patch, .patch])
+    #expect(entries.first?.notes == "Major manifest notes")
+}
+
 @Test @MainActor func currentSemesterSelection() throws {
     let start = Date(timeIntervalSince1970: 1_800_000_000)
     let old = Semester(name: "Cũ", academicYear: "2026", startDate: start.addingTimeInterval(-500_000), endDate: start.addingTimeInterval(500_000))

@@ -260,6 +260,7 @@ final class MacUpdateCoordinator {
     func installPreparedUpdateAndRelaunch(store: GradeStore) throws {
         guard case let .readyToInstall(staged, _, _, _) = phase,
               case let .eligible(target) = eligibility, let workspace else { return }
+        store.setForegroundSyncActive(false)
         if let error = store.save() {
             throw NSError(domain: "Update", code: 3, userInfo: [NSLocalizedDescriptionKey: error])
         }
@@ -313,7 +314,17 @@ final class MacUpdateCoordinator {
         do { try process.run() }
         catch { try? FileManager.default.removeItem(at: script); throw error }
         phase = .installing
-        NSApp.terminate(nil)
+        DispatchQueue.main.async {
+            for window in NSApp.windows {
+                for sheet in window.sheets {
+                    window.endSheet(sheet)
+                }
+            }
+            NSApp.terminate(nil)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                exit(0)
+            }
+        }
     }
 }
 

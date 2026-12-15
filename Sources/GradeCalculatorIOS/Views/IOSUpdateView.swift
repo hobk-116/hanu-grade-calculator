@@ -34,7 +34,9 @@ struct IOSUpdateSettingsForm: View {
                     if let date = release.publishedAt {
                         Text(date.formatted(Date.FormatStyle(date: .numeric, time: .omitted).locale(language.locale))).monospacedDigit()
                     }
-                    if !release.notes.isEmpty { Text(release.notes) }
+                    if !release.changelogEntries.isEmpty || !release.notes.isEmpty {
+                        changelogContentView(for: release)
+                    }
                     if let ipa = release.iosIPA {
                         Text("\(ipa.filename) (\(ByteCountFormatter.string(fromByteCount: ipa.size, countStyle: .file)))")
                             .monospacedDigit()
@@ -60,6 +62,89 @@ struct IOSUpdateSettingsForm: View {
                 ))
             }
         }
+    }
+
+    @ViewBuilder
+    private func changelogContentView(for release: ReleaseUpdateInfo) -> some View {
+        let entries = release.changelogEntries
+        if entries.count > 1 {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                    if index > 0 {
+                        Divider()
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 8) {
+                            Text(language.pick("Phiên bản \(entry.version.releaseString)", "Version \(entry.version.releaseString)"))
+                                .font(.headline)
+                                .monospacedDigit()
+                            Text(entry.kind.rawValue)
+                                .font(.caption2.weight(.semibold))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(kindColor(entry.kind).opacity(0.16))
+                                .foregroundStyle(kindColor(entry.kind))
+                                .clipShape(Capsule())
+                            Spacer()
+                            if let publishedAt = entry.publishedAt {
+                                Text(publishedAt.formatted(Date.FormatStyle(date: .numeric, time: .omitted).locale(language.locale)))
+                                    .font(.caption)
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        if !entry.notes.isEmpty {
+                            markdownReleaseNotesView(entry.notes)
+                        }
+                    }
+                }
+            }
+        } else {
+            markdownReleaseNotesView(entries.first?.notes ?? release.notes)
+        }
+    }
+
+    private func kindColor(_ kind: ReleaseKind) -> Color {
+        switch kind {
+        case .major: return .purple
+        case .minor: return .blue
+        case .patch: return .secondary
+        }
+    }
+
+    private func markdownReleaseNotesView(_ markdown: String) -> some View {
+        let blocks = ReleaseNotesMarkdownParser.parse(markdown)
+        return VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
+                switch block {
+                case .heading(let level, let text):
+                    inlineMarkdownText(text)
+                        .font(level <= 2 ? .headline : .subheadline.weight(.semibold))
+                        .padding(.top, index == 0 ? 0 : 4)
+                case .bullet(let text):
+                    HStack(alignment: .top, spacing: 6) {
+                        Text("•")
+                            .foregroundStyle(.secondary)
+                        inlineMarkdownText(text)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .font(.subheadline)
+                case .paragraph(let text):
+                    inlineMarkdownText(text)
+                        .font(.subheadline)
+                }
+            }
+        }
+    }
+
+    private func inlineMarkdownText(_ content: String) -> Text {
+        if let attributed = try? AttributedString(
+            markdown: content,
+            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        ) {
+            return Text(attributed)
+        }
+        return Text(content)
     }
 }
 

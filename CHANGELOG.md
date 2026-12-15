@@ -4,6 +4,17 @@ Tài liệu này ghi nhận các thay đổi đáng chú ý của dự án theo 
 
 ## [Chưa phát hành]
 
+## [0.2.1] - 2026-12-15
+
+### Đã thêm
+
+- Hỗ trợ hiển thị định dạng Markdown (tiêu đề, danh sách gạch đầu dòng, chữ đậm và mã nội tuyến) cho phần ghi chú phát hành trong màn hình Cập nhật ứng dụng trên cả macOS và iPhone.
+- Khi cập nhật vượt qua nhiều phiên bản (từ bản patch, minor hoặc major cũ lên bản mới hơn), tổng hợp và phân biệt rõ changelog của từng phiên bản trung gian (`Patch` / `Minor` / `Major`) trong ô ghi chú cập nhật.
+
+### Đã sửa
+
+- Sửa lỗi ứng dụng macOS bị treo ở trạng thái `Đang cài đặt cập nhật…` khi nhấn khởi động lại từ hộp thoại cập nhật (đóng sheet và thoát tiến trình dứt khoát sau khi lưu dữ liệu).
+
 ## [0.2.0] - 2026-12-15
 
 ### Đã thêm
