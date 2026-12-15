@@ -651,4 +651,97 @@ struct GradeCalculatorEngineTests {
         #expect(store.course(for: gamifyA.id)?.isGamifyCompleted == true)
         #expect(store.cumulativeGPASummary().gradedCredits == 9)
     }
+
+    @Test("Học cải thiện/học lại loại bỏ môn cùng mã thấp điểm hơn khỏi GPA tích lũy nhưng giữ nguyên GPA học kỳ, hỗ trợ cờ không tính TBTL và JSON cũ")
+    @MainActor
+    func retakeAndExcludeFromCumulativeGPA() throws {
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("grade_retake_\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let store = GradeStore(storageURL: tempURL, bookmarkDefaults: defaults)
+        let sem1 = store.addSemester(name: "HK1", academicYear: "2025-2026")
+        let sem2 = store.addSemester(name: "HK2", academicYear: "2025-2026")
+        let sem3 = store.addSemester(name: "HK1", academicYear: "2026-2027")
+
+        func setAllScores(_ course: Course, score: Double) {
+            for comp in course.components {
+                store.updateComponentScore(courseID: course.id, componentID: comp.id, score: score)
+            }
+        }
+
+        // HK1: 61FIT2POP đạt 4.9 (D = 1.0), 61FIT2CAL đạt 4.2 (D = 1.0), 61PED1OMR đạt 0.9 (F = 0.0, không tính TBTL)
+        let pop1 = try #require(store.addCourse(toSemesterID: sem1.id, name: "OS", code: "61FIT2POP", group: "", subGroup: "", mode: .standard, credits: 3))
+        setAllScores(pop1, score: 4.9)
+
+        let cal1 = try #require(store.addCourse(toSemesterID: sem1.id, name: "Calculus", code: "61FIT2CAL", group: "", subGroup: "", mode: .standard, credits: 3))
+        setAllScores(cal1, score: 4.2)
+
+        let pe1 = try #require(store.addCourse(toSemesterID: sem1.id, name: "Run 100m", code: "61PED1OMR", group: "", subGroup: "", mode: .standard, credits: 1, excludeFromCumulativeGPA: true))
+        setAllScores(pe1, score: 0.9)
+
+        // GPA học kỳ 1 vẫn tính các môn học lại (pop1, cal1) nhưng loại bỏ môn có cờ không tính GPA (pe1)
+        let refreshedSem1 = try #require(store.semester(for: sem1.id))
+        let sem1GPA = store.semesterGPASummary(for: refreshedSem1)
+        #expect(sem1GPA.gradedCredits == 6)
+        #expect(abs((sem1GPA.gpa4 ?? 0) - 1.0) < 0.001)
+
+        // HK2: Học lại 61FIT2POP (khác hoa/thường và khoảng trắng) đạt 5.8 (C = 2.0)
+        let pop2 = try #require(store.addCourse(toSemesterID: sem2.id, name: "OS", code: " 61fit2pop ", group: "", subGroup: "", mode: .standard, credits: 3))
+        setAllScores(pop2, score: 5.8)
+
+        // HK1 2026-2027: Đang học lại 61FIT2CAL nhưng chưa nhập đủ điểm (không hoàn tất) -> KHÔNG được loại bỏ cal1 (4.2)
+        let cal2 = try #require(store.addCourse(toSemesterID: sem3.id, name: "Calculus", code: "61FIT2CAL", group: "", subGroup: "", mode: .standard, credits: 3))
+        store.updateComponentScore(courseID: cal2.id, componentID: cal2.components[0].id, score: 9.0)
+
+        // HK1 2026-2027: Môn đã có điểm 10.0 nhưng được đánh dấu không tính vào TBTL
+        let cgr = try #require(store.addCourse(toSemesterID: sem3.id, name: "Graphics", code: "61FIT3CGR", group: "", subGroup: "", mode: .standard, credits: 3, excludeFromCumulativeGPA: true))
+        setAllScores(cgr, score: 10.0)
+
+        // GPA tích lũy chỉ tính: pop2 (3cr, 2.0) + cal1 (3cr, 1.0) = 6cr, TBTL = 1.5
+        let cumulative = store.cumulativeGPASummary()
+        #expect(cumulative.gradedCredits == 6)
+        #expect(cumulative.gradedCourseCount == 2)
+        #expect(abs((cumulative.gpa4 ?? 0) - 1.5) < 0.001)
+
+        // Bỏ cờ không tính TBTL qua updateCourseFromForm -> cgr (3cr, 4.0) được tính vào TBTL
+        store.updateCourseFromForm(
+            courseID: cgr.id,
+            payload: CourseFormPayload(
+                semesterID: sem3.id,
+                name: cgr.name,
+                code: cgr.code,
+                group: cgr.group,
+                subGroup: cgr.subGroup,
+                credits: cgr.credits,
+                hasLecture: cgr.hasLecture,
+                hasPractice: cgr.hasPractice,
+                lectureLecturer: cgr.lectureLecturer,
+                lectureRoom: cgr.lectureRoom,
+                practiceLecturer: cgr.practiceLecturer,
+                practiceRoom: cgr.practiceRoom,
+                mode: cgr.mode,
+                customComponents: nil,
+                excludeFromCumulativeGPA: false
+            )
+        )
+        let cumulativeAfter = store.cumulativeGPASummary()
+        #expect(cumulativeAfter.gradedCredits == 9)
+        #expect(abs((cumulativeAfter.gpa4 ?? 0) - (21.0 / 9.0)) < 0.001)
+
+        // Kiểm tra tương thích JSON cũ không có trường excludeFromCumulativeGPA
+        let legacyJSON = """
+        {
+          "id": "00000000-0000-0000-0000-000000000001",
+          "name": "Legacy",
+          "code": "LEG101"
+        }
+        """.data(using: .utf8)!
+        let decoded = try JSONDecoder().decode(Course.self, from: legacyJSON)
+        #expect(decoded.excludeFromCumulativeGPA == false)
+    }
 }

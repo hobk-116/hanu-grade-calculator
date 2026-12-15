@@ -95,7 +95,8 @@ public extension GradeStore {
         practiceRoom: String? = nil,
         mode: GradingMode,
         customComponents: [GradeComponent]? = nil,
-        credits: Int? = nil
+        credits: Int? = nil,
+        excludeFromCumulativeGPA: Bool = false
     ) -> Course? {
         guard let idx = data.semesters.firstIndex(where: { $0.id == semesterID }) else { return nil }
         recordUndoSnapshot(data)
@@ -137,7 +138,8 @@ public extension GradeStore {
             components: initialComponents,
             gamifyBaseXP: 0,
             gamifyItems: [],
-            credits: normalizedCredits
+            credits: normalizedCredits,
+            excludeFromCumulativeGPA: excludeFromCumulativeGPA
         )
 
         data.semesters[idx].courses.append(course)
@@ -162,7 +164,8 @@ public extension GradeStore {
         practiceRoom: String? = nil,
         mode: GradingMode,
         customComponents: [GradeComponent]? = nil,
-        credits: Int? = nil
+        credits: Int? = nil,
+        excludeFromCumulativeGPA: Bool? = nil
     ) {
         let snapshot = data
         applyCourseMetadata(
@@ -179,7 +182,8 @@ public extension GradeStore {
             lectureRoom: lectureRoom,
             practiceLecturer: practiceLecturer,
             practiceRoom: practiceRoom,
-            credits: credits
+            credits: credits,
+            excludeFromCumulativeGPA: excludeFromCumulativeGPA
         )
 
         if let existing = course(for: courseID), existing.mode != mode {
@@ -229,7 +233,8 @@ public extension GradeStore {
         lectureRoom: String? = nil,
         practiceLecturer: String? = nil,
         practiceRoom: String? = nil,
-        credits: Int? = nil
+        credits: Int? = nil,
+        excludeFromCumulativeGPA: Bool? = nil
     ) {
         mutateCourse(courseID) { course, _ in
             Self.writeMetadata(
@@ -246,7 +251,8 @@ public extension GradeStore {
                 lectureRoom: lectureRoom,
                 practiceLecturer: practiceLecturer,
                 practiceRoom: practiceRoom,
-                credits: credits
+                credits: credits,
+                excludeFromCumulativeGPA: excludeFromCumulativeGPA
             )
         }
     }
@@ -303,7 +309,8 @@ public extension GradeStore {
                     gamifyItems: copiedItems,
                     credits: original.credits,
                     lastGamifyXPDelta: nil,
-                    lastGamifyXPUpdatedAt: nil
+                    lastGamifyXPUpdatedAt: nil,
+                    excludeFromCumulativeGPA: original.excludeFromCumulativeGPA
                 )
                 data.semesters[sIdx].courses.insert(duplicate, at: cIdx + 1)
                 selectCourse(id: duplicate.id)
@@ -640,7 +647,8 @@ extension GradeStore {
         lectureRoom: String?,
         practiceLecturer: String?,
         practiceRoom: String?,
-        credits: Int?
+        credits: Int?,
+        excludeFromCumulativeGPA: Bool?
     ) {
         mutateCourseRaw(courseID) { course, _ in
             Self.writeMetadata(
@@ -657,7 +665,8 @@ extension GradeStore {
                 lectureRoom: lectureRoom,
                 practiceLecturer: practiceLecturer,
                 practiceRoom: practiceRoom,
-                credits: credits
+                credits: credits,
+                excludeFromCumulativeGPA: excludeFromCumulativeGPA
             )
         }
     }
@@ -676,7 +685,8 @@ extension GradeStore {
         lectureRoom: String?,
         practiceLecturer: String?,
         practiceRoom: String?,
-        credits: Int?
+        credits: Int?,
+        excludeFromCumulativeGPA: Bool?
     ) {
         let normalizedCredits = credits.flatMap { $0 > 0 ? min(20, max(1, $0)) : nil }
         course.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -684,6 +694,9 @@ extension GradeStore {
         course.group = group.trimmingCharacters(in: .whitespacesAndNewlines)
         course.subGroup = subGroup.trimmingCharacters(in: .whitespacesAndNewlines)
         course.credits = normalizedCredits
+        if let excludeFromCumulativeGPA {
+            course.excludeFromCumulativeGPA = excludeFromCumulativeGPA
+        }
 
         if let hasLecture { course.hasLecture = hasLecture }
         if let hasPractice { course.hasPractice = hasPractice }

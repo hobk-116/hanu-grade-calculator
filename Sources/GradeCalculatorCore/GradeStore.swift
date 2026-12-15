@@ -379,7 +379,8 @@ public final class GradeStore {
             courses: allCourses,
             standardPreset: data.standardPreset,
             gamifyPreset: data.gamifyPreset,
-            completedOnly: true
+            completedOnly: true,
+            isCumulative: true
         )
     }
 

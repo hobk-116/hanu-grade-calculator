@@ -4,6 +4,13 @@ Tài liệu này ghi nhận các thay đổi đáng chú ý của dự án theo 
 
 ## [Chưa phát hành]
 
+## [0.2.2] - 2026-12-16
+
+### Đã thêm
+
+- Hỗ trợ cơ chế học cải thiện/học lại khi tính GPA tích lũy: tự động loại bỏ các lần học thấp điểm hơn của môn học có cùng mã môn khỏi GPA tích lũy (vẫn giữ nguyên trong GPA học kỳ).
+- Bổ sung tùy chọn `Không tính vào GPA` trong biểu mẫu chỉnh sửa môn học trên cả macOS và iOS để loại trừ môn học khỏi cả GPA học kỳ và GPA tích lũy.
+
 ## [0.2.1] - 2026-12-15
 
 ### Đã thêm

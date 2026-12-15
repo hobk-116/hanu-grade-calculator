@@ -23,6 +23,7 @@ struct IOSCourseFormSheet: View {
     @State private var practiceLecturer = ""
     @State private var practiceRoom = ""
     @State private var mode: GradingMode = .standard
+    @State private var excludeFromCumulativeGPA = false
     @State private var customComponents: [GradeComponent] = []
     @State private var fieldErrors: [UUID: String] = [:]
 
@@ -103,6 +104,7 @@ struct IOSCourseFormSheet: View {
                         }
                     }
                     .pickerStyle(.segmented)
+                    Toggle(AppLocalization.pick("Không tính vào GPA", "Exclude from GPA"), isOn: $excludeFromCumulativeGPA)
                 }
 
                 if mode == .custom {
@@ -204,7 +206,8 @@ struct IOSCourseFormSheet: View {
                                 practiceLecturer: practiceLecturer,
                                 practiceRoom: practiceRoom,
                                 mode: mode,
-                                customComponents: mode == .custom ? customComponents : nil
+                                customComponents: mode == .custom ? customComponents : nil,
+                                excludeFromCumulativeGPA: excludeFromCumulativeGPA
                             )
                         )
                         dismiss()
@@ -226,6 +229,7 @@ struct IOSCourseFormSheet: View {
                     practiceLecturer = editingCourse.practiceLecturer
                     practiceRoom = editingCourse.practiceRoom
                     mode = editingCourse.mode
+                    excludeFromCumulativeGPA = editingCourse.excludeFromCumulativeGPA
                     customComponents = editingCourse.components.isEmpty
                         ? standardPreset.makeCustomComponents()
                         : editingCourse.components

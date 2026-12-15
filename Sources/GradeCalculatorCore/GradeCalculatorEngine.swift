@@ -309,7 +309,8 @@ public enum GradeCalculatorEngine {
         courses: [Course],
         standardPreset: StandardPreset = .defaultPreset,
         gamifyPreset: GamifyPreset = .defaultPreset,
-        completedOnly: Bool = false
+        completedOnly: Bool = false,
+        isCumulative: Bool = false
     ) -> GPASummary {
         var totalCredits = 0
         var gradedCredits = 0
@@ -320,7 +321,14 @@ public enum GradeCalculatorEngine {
         var weightedScore10Sum = 0.0
         var unweightedScore10Sum = 0.0
 
-        for course in courses {
+        struct EvaluatedCourse {
+            let course: Course
+            let score10: Double
+            let validCredits: Int?
+            let isEligible: Bool
+        }
+
+        let evaluated: [EvaluatedCourse] = courses.map { course in
             let hasGrade: Bool
             let score10: Double
             let isComplete: Bool
@@ -358,18 +366,51 @@ public enum GradeCalculatorEngine {
                 totalCredits += c
             }
 
-            let shouldIncludeInGPA = completedOnly ? isComplete : hasGrade
-            if shouldIncludeInGPA {
-                gradedCourseCount += 1
-                unweightedScore10Sum += score10
-                if let c = validCredits {
-                    let letter = LetterGradeResult.from(score: score10)
-                    weightedGPA4Sum += letter.gpa4 * Double(c)
-                    weightedScore10Sum += score10 * Double(c)
-                    gradedCredits += c
+            let baseEligible = completedOnly ? isComplete : hasGrade
+            let isEligible = baseEligible && !course.excludeFromCumulativeGPA
+            return EvaluatedCourse(
+                course: course,
+                score10: score10,
+                validCredits: validCredits,
+                isEligible: isEligible
+            )
+        }
+
+        var bestIndexByCode: [String: Int] = [:]
+        if isCumulative {
+            for (index, item) in evaluated.enumerated() where item.isEligible {
+                let normalizedCode = item.course.code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                guard !normalizedCode.isEmpty else { continue }
+                if let existingIndex = bestIndexByCode[normalizedCode] {
+                    let existing = evaluated[existingIndex]
+                    if item.score10 > existing.score10 ||
+                        (item.score10 == existing.score10 && (item.validCredits ?? 0) >= (existing.validCredits ?? 0)) {
+                        bestIndexByCode[normalizedCode] = index
+                    }
                 } else {
-                    coursesMissingCredits += 1
+                    bestIndexByCode[normalizedCode] = index
                 }
+            }
+        }
+
+        for (index, item) in evaluated.enumerated() {
+            guard item.isEligible else { continue }
+            if isCumulative {
+                let normalizedCode = item.course.code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                if !normalizedCode.isEmpty, bestIndexByCode[normalizedCode] != index {
+                    continue
+                }
+            }
+
+            gradedCourseCount += 1
+            unweightedScore10Sum += item.score10
+            if let c = item.validCredits {
+                let letter = LetterGradeResult.from(score: item.score10)
+                weightedGPA4Sum += letter.gpa4 * Double(c)
+                weightedScore10Sum += item.score10 * Double(c)
+                gradedCredits += c
+            } else {
+                coursesMissingCredits += 1
             }
         }
 

@@ -23,6 +23,7 @@ struct CourseFormSheet: View {
     @State private var practiceRoom: String = ""
     @State private var credits: Int? = nil
     @State private var mode: GradingMode = .standard
+    @State private var excludeFromCumulativeGPA: Bool = false
     @State private var customComponents: [GradeComponent] = []
     @State private var fieldErrors: [UUID: String] = [:]
     @FocusState private var nameFocused: Bool
@@ -140,6 +141,16 @@ struct CourseFormSheet: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                 }
+
+                GridRow {
+                    Color.clear
+                        .frame(width: 82, height: 1)
+                    HStack {
+                        Toggle(AppLocalization.pick("Không tính vào GPA", "Exclude from GPA"), isOn: $excludeFromCumulativeGPA)
+                            .toggleStyle(.checkbox)
+                        Spacer(minLength: 0)
+                    }
+                }
             }
             .textFieldStyle(.roundedBorder)
 
@@ -175,7 +186,8 @@ struct CourseFormSheet: View {
                             practiceLecturer: practiceLecturer,
                             practiceRoom: practiceRoom,
                             mode: mode,
-                            customComponents: customPayload
+                            customComponents: customPayload,
+                            excludeFromCumulativeGPA: excludeFromCumulativeGPA
                         )
                     )
                     dismiss()
@@ -201,6 +213,7 @@ struct CourseFormSheet: View {
                 practiceRoom = editingCourse.practiceRoom
                 credits = editingCourse.credits
                 mode = editingCourse.mode
+                excludeFromCumulativeGPA = editingCourse.excludeFromCumulativeGPA
                 customComponents = editingCourse.components.isEmpty
                     ? standardPreset.makeCustomComponents()
                     : editingCourse.components

@@ -18,6 +18,7 @@ struct CourseDetailView: View {
     @State private var practiceLecturerDraft = ""
     @State private var practiceRoomDraft = ""
     @State private var creditsDraft: Int? = nil
+    @State private var excludeFromCumulativeGPADraft = false
     @State private var showWhatIf = false
     @State private var simulatedScores: [UUID: Double] = [:]
     @State private var simulatedExtraXP: Double = 0
@@ -229,6 +230,18 @@ struct CourseDetailView: View {
                 .labelsHidden()
                 .frame(width: 250)
             }
+
+            Toggle(
+                store.L("Không tính vào GPA", "Exclude from GPA"),
+                isOn: Binding(
+                    get: { excludeFromCumulativeGPADraft },
+                    set: { newValue in
+                        excludeFromCumulativeGPADraft = newValue
+                        commitMetadataEdits()
+                    }
+                )
+            )
+            .toggleStyle(.checkbox)
         }
         .padding(14)
         .background(Color.primary.opacity(0.04))
@@ -276,6 +289,7 @@ struct CourseDetailView: View {
         practiceLecturerDraft = course.practiceLecturer
         practiceRoomDraft = course.practiceRoom
         creditsDraft = course.credits
+        excludeFromCumulativeGPADraft = course.excludeFromCumulativeGPA
     }
 
     private func commitMetadataEdits() {
@@ -297,7 +311,8 @@ struct CourseDetailView: View {
             practiceLecturer: practiceLecturerDraft,
             practiceRoom: practiceRoomDraft,
             mode: course.mode,
-            customComponents: nil)
+            customComponents: nil,
+            excludeFromCumulativeGPA: excludeFromCumulativeGPADraft)
         )
     }
 

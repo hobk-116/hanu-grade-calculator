@@ -77,6 +77,7 @@ public struct Course: Identifiable, Codable, Equatable, Sendable {
     public var lastGamifyXPUpdatedAt: Date?
     public var isGamifyCompleted: Bool
     public var didAutoCompleteGamify: Bool
+    public var excludeFromCumulativeGPA: Bool
 
     public init(
         id: UUID = UUID(),
@@ -100,7 +101,8 @@ public struct Course: Identifiable, Codable, Equatable, Sendable {
         lastGamifyXPDelta: Double? = nil,
         lastGamifyXPUpdatedAt: Date? = nil,
         isGamifyCompleted: Bool = false,
-        didAutoCompleteGamify: Bool = false
+        didAutoCompleteGamify: Bool = false,
+        excludeFromCumulativeGPA: Bool = false
     ) {
         let resolvedHasLecture = hasLecture ?? true
         let resolvedHasPractice = hasPractice ?? false
@@ -142,12 +144,14 @@ public struct Course: Identifiable, Codable, Equatable, Sendable {
         self.lastGamifyXPUpdatedAt = lastGamifyXPUpdatedAt
         self.isGamifyCompleted = isGamifyCompleted
         self.didAutoCompleteGamify = didAutoCompleteGamify
+        self.excludeFromCumulativeGPA = excludeFromCumulativeGPA
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, code, group, subGroup, lecturer, room, mode, components, gamifyBaseXP, gamifyItems
         case hasLecture, hasPractice, lectureLecturer, lectureRoom, practiceLecturer, practiceRoom
         case credits, lastGamifyXPDelta, lastGamifyXPUpdatedAt, isGamifyCompleted, didAutoCompleteGamify
+        case excludeFromCumulativeGPA
     }
 
     public init(from decoder: Decoder) throws {
@@ -189,6 +193,7 @@ public struct Course: Identifiable, Codable, Equatable, Sendable {
         lastGamifyXPUpdatedAt = try container.decodeIfPresent(Date.self, forKey: .lastGamifyXPUpdatedAt)
         isGamifyCompleted = try container.decodeIfPresent(Bool.self, forKey: .isGamifyCompleted) ?? false
         didAutoCompleteGamify = try container.decodeIfPresent(Bool.self, forKey: .didAutoCompleteGamify) ?? false
+        excludeFromCumulativeGPA = try container.decodeIfPresent(Bool.self, forKey: .excludeFromCumulativeGPA) ?? false
     }
 
     public static let maxXPValue: Double = 1_000_000

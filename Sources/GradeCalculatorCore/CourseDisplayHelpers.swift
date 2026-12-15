@@ -49,17 +49,20 @@ public struct CourseFormPayload: Sendable {
     public var practiceRoom: String
     public var mode: GradingMode
     public var customComponents: [GradeComponent]?
+    public var excludeFromCumulativeGPA: Bool
 
     public init(semesterID: UUID, name: String, code: String, group: String, subGroup: String,
                 credits: Int?, hasLecture: Bool, hasPractice: Bool, lectureLecturer: String,
                 lectureRoom: String, practiceLecturer: String, practiceRoom: String,
-                mode: GradingMode, customComponents: [GradeComponent]?) {
+                mode: GradingMode, customComponents: [GradeComponent]?,
+                excludeFromCumulativeGPA: Bool = false) {
         self.semesterID = semesterID; self.name = name; self.code = code
         self.group = group; self.subGroup = subGroup; self.credits = credits
         self.hasLecture = hasLecture; self.hasPractice = hasPractice
         self.lectureLecturer = lectureLecturer; self.lectureRoom = lectureRoom
         self.practiceLecturer = practiceLecturer; self.practiceRoom = practiceRoom
         self.mode = mode; self.customComponents = customComponents
+        self.excludeFromCumulativeGPA = excludeFromCumulativeGPA
     }
 }
 
@@ -119,7 +122,8 @@ public extension GradeStore {
                   hasPractice: payload.hasPractice, lectureLecturer: payload.lectureLecturer,
                   lectureRoom: payload.lectureRoom, practiceLecturer: payload.practiceLecturer,
                   practiceRoom: payload.practiceRoom, mode: payload.mode,
-                  customComponents: payload.customComponents, credits: payload.credits)
+                  customComponents: payload.customComponents, credits: payload.credits,
+                  excludeFromCumulativeGPA: payload.excludeFromCumulativeGPA)
     }
 
     func updateCourseFromForm(courseID: UUID, payload: CourseFormPayload) {
@@ -128,6 +132,7 @@ public extension GradeStore {
             hasPractice: payload.hasPractice, lectureLecturer: payload.lectureLecturer,
             lectureRoom: payload.lectureRoom, practiceLecturer: payload.practiceLecturer,
             practiceRoom: payload.practiceRoom, mode: payload.mode,
-            customComponents: payload.customComponents, credits: payload.credits)
+            customComponents: payload.customComponents, credits: payload.credits,
+            excludeFromCumulativeGPA: payload.excludeFromCumulativeGPA)
     }
 }
