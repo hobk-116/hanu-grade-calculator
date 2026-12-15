@@ -45,8 +45,12 @@ struct GamifyView: View {
                 let itemsTotal = (course.gamifyItems.reduce(0.0) { $0 + $1.xp } * 10).rounded() / 10.0
                 let baseText = GradeFormatter.formatScore(course.gamifyBaseXP, minFractionDigits: 0, maxFractionDigits: 1)
                 let itemsText = GradeFormatter.formatScore(itemsTotal, minFractionDigits: 0, maxFractionDigits: 1)
-                Text("Tổng XP bao gồm \(baseText) XP trực tiếp và \(itemsText) XP từ danh sách cộng dồn.")
+                Text(store.L(
+                    "Tổng XP bao gồm \(baseText) XP trực tiếp và \(itemsText) XP từ danh sách cộng dồn.",
+                    "Total XP includes \(baseText) direct XP and \(itemsText) XP from the item list."
+                ))
                     .font(.caption)
+                    .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
         }
@@ -54,7 +58,7 @@ struct GamifyView: View {
 
     private var xpDirectInputGroup: some View {
         HStack(alignment: .center, spacing: 10) {
-            Text("XP trực tiếp")
+            Text(store.L("XP trực tiếp", "Direct XP"))
                 .font(.body.weight(.medium))
 
             NumericDraftField(
@@ -63,7 +67,7 @@ struct GamifyView: View {
                 minValue: 0,
                 maxValue: Course.maxXPValue,
                 alignment: .trailing,
-                accessibilityLabel: "XP trực tiếp"
+                accessibilityLabel: store.L("XP trực tiếp", "Direct XP")
             ) { newXP in
                 store.setGamifyBaseXP(courseID: course.id, xp: newXP ?? 0)
             }
@@ -73,18 +77,18 @@ struct GamifyView: View {
 
     private var quickXPButtonsGroup: some View {
         HStack(spacing: 6) {
-            quickXPButton(delta: -5)
-            quickXPButton(delta: -1)
-            quickXPButton(delta: 0.5)
-            quickXPButton(delta: 1)
-            quickXPButton(delta: 5)
-            quickXPButton(delta: 10)
+            ForEach([-5.0, -1.0, 1.0, 2.0, 3.0, 5.0], id: \.self) { delta in
+                quickXPButton(delta: delta)
+            }
         }
     }
 
     private var totalXPSummaryView: some View {
         VStack(alignment: .trailing, spacing: 2) {
-            Text("Tổng XP: \(GradeFormatter.formatScore(course.totalXP, minFractionDigits: 0, maxFractionDigits: 1))")
+            Text(store.L(
+                "Tổng XP: \(GradeFormatter.formatScore(course.totalXP, minFractionDigits: 0, maxFractionDigits: 1))",
+                "Total XP: \(GradeFormatter.formatScore(course.totalXP, minFractionDigits: 0, maxFractionDigits: 1))"
+            ))
                 .font(.callout.weight(.semibold))
                 .monospacedDigit()
 
@@ -108,31 +112,34 @@ struct GamifyView: View {
         .buttonStyle(.bordered)
         .monospacedDigit()
         .disabled(delta < 0 ? course.gamifyBaseXP <= 0 : course.gamifyBaseXP >= Course.maxXPValue)
-        .accessibilityLabel("\(delta > 0 ? "Tăng" : "Giảm") \(absText) XP")
+        .accessibilityLabel(store.L(
+            "\(delta > 0 ? "Tăng" : "Giảm") \(absText) XP",
+            "\(delta > 0 ? "Increase" : "Decrease") \(absText) XP"
+        ))
     }
 
     private func recentDeltaText(deltaText: String, date: Date?) -> String {
         guard let date else {
-            return "Cập nhật gần nhất: \(deltaText)"
+            return store.L("Cập nhật gần nhất: \(deltaText)", "Latest update: \(deltaText)")
         }
         let formatter = RelativeDateTimeFormatter()
-        formatter.locale = Locale(identifier: "vi_VN")
+        formatter.locale = store.language.locale
         formatter.unitsStyle = .short
         let relative = formatter.localizedString(for: date, relativeTo: Date())
-        return "Gần nhất: \(deltaText) (\(relative))"
+        return store.L("Gần nhất: \(deltaText) (\(relative))", "Latest: \(deltaText) (\(relative))")
     }
 
     private var xpBreakdownSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .center, spacing: 10) {
-                    Text("Mục cộng dồn")
+                    Text(store.L("Mục cộng dồn", "Bonus Items"))
                         .font(.body.weight(.medium))
                     addGamifyItemControls
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Mục cộng dồn")
+                    Text(store.L("Mục cộng dồn", "Bonus Items"))
                         .font(.body.weight(.medium))
                     addGamifyItemControls
                 }
@@ -156,7 +163,7 @@ struct GamifyView: View {
 
     private var addGamifyItemControls: some View {
         HStack(spacing: 8) {
-            TextField("Tên mục (Lab, Bonus...)", text: $newItemTitle)
+            TextField(store.L("Tên mục (Lab, Bonus...)", "Item name (Lab, Bonus...)"), text: $newItemTitle)
                 .textFieldStyle(.roundedBorder)
 
             NumericDraftField(
@@ -165,16 +172,16 @@ struct GamifyView: View {
                 minValue: 0,
                 maxValue: Course.maxXPValue,
                 alignment: .trailing,
-                accessibilityLabel: "XP của mục mới"
+                accessibilityLabel: store.L("XP của mục mới", "New item XP")
             ) { xp in
                 newItemXP = xp ?? 0
             }
             .frame(width: 78)
             Text("XP").foregroundStyle(.secondary)
 
-            Button("Thêm") {
+            Button(store.L("Thêm", "Add")) {
                 let cleanTitle = newItemTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-                let finalTitle = cleanTitle.isEmpty ? "Mục XP #\(course.gamifyItems.count + 1)" : cleanTitle
+                let finalTitle = cleanTitle.isEmpty ? store.L("Mục XP #\(course.gamifyItems.count + 1)", "XP Item #\(course.gamifyItems.count + 1)") : cleanTitle
                 store.addGamifyItem(courseID: course.id, title: finalTitle, xp: newItemXP)
                 newItemTitle = ""
                 newItemXP = 10
@@ -186,10 +193,13 @@ struct GamifyView: View {
     private var rankReferenceTable: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Bảng quy đổi Rank")
+                Text(store.L("Bảng quy đổi Rank", "Rank Conversion Table"))
                     .font(.body.weight(.medium))
                 Spacer()
-                Text("Mốc qua môn: \(GradeFormatter.formatScore(store.data.gamifyPreset.passingXP, minFractionDigits: 0, maxFractionDigits: 1)) XP")
+                Text(store.L(
+                    "Mốc qua môn: \(GradeFormatter.formatScore(store.data.gamifyPreset.passingXP, minFractionDigits: 0, maxFractionDigits: 1)) XP",
+                    "Passing XP: \(GradeFormatter.formatScore(store.data.gamifyPreset.passingXP, minFractionDigits: 0, maxFractionDigits: 1)) XP"
+                ))
                     .font(.callout)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
@@ -197,11 +207,11 @@ struct GamifyView: View {
 
             VStack(spacing: 0) {
                 HStack(spacing: 12) {
-                    Text("Hạng")
+                    Text(store.L("Hạng", "Rank"))
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Text("Min - Max XP")
                         .frame(width: 130, alignment: .leading)
-                    Text("Điểm quy đổi")
+                    Text(store.L("Điểm quy đổi", "Grade Range"))
                         .frame(width: 110, alignment: .trailing)
                 }
                 .font(.callout.weight(.medium))
@@ -220,7 +230,7 @@ struct GamifyView: View {
                             Circle()
                                 .fill(color)
                                 .frame(width: 8, height: 8)
-                            Text(tier.title)
+                            Text(tier.localizedTitle(for: store.language))
                                 .fontWeight(isCurrent ? .semibold : .regular)
                                 .foregroundStyle(.primary)
                             if isCurrent {
@@ -252,10 +262,10 @@ struct GamifyView: View {
             }
             .background(Color(nsColor: .controlBackgroundColor).opacity(0.5))
             .clipShape(RoundedRectangle(cornerRadius: 8))
-            .overlay(
+            .overlay {
                 RoundedRectangle(cornerRadius: 8)
-                    .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
-            )
+                    .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
+            }
         }
     }
 }
@@ -270,13 +280,13 @@ private struct GamifyItemRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            TextField("Tên mục", text: Binding(get: { titleDraft }, set: {
-                titleDraft = $0
-                onChange($0, item.xp)
-            }))
+            TextField(AppLocalization.pick("Tên mục", "Item name"), text: $titleDraft)
                 .textFieldStyle(.roundedBorder)
                 .focused($isTitleFocused)
                 .onAppear { titleDraft = item.title }
+                .onChange(of: titleDraft) { _, newValue in
+                    if isTitleFocused { onChange(newValue, item.xp) }
+                }
                 .onChange(of: item.title) { _, newValue in
                     if !isTitleFocused { titleDraft = newValue }
                 }
@@ -287,7 +297,7 @@ private struct GamifyItemRow: View {
                 minValue: 0,
                 maxValue: Course.maxXPValue,
                 alignment: .trailing,
-                accessibilityLabel: "XP của \(item.title)"
+                accessibilityLabel: AppLocalization.pick("XP của \(item.title)", "XP for \(item.title)")
             ) { newXP in
                 onChange(titleDraft, newXP ?? 0)
             }
@@ -299,6 +309,7 @@ private struct GamifyItemRow: View {
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(AppLocalization.pick("Xóa \(item.title)", "Delete \(item.title)"))
             .frame(width: 24)
         }
     }

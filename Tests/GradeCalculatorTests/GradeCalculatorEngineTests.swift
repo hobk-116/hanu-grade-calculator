@@ -2,12 +2,13 @@ import Foundation
 import Testing
 @testable import GradeCalculatorCore
 
-@Suite("GradeCalculator Core Tests")
+@Suite("GradeCalculator Core Tests", .serialized)
 struct GradeCalculatorEngineTests {
+    init() {
+        AppLocalization.currentLanguage = .vietnamese
+    }
 
-    @Test("Gamify tính đúng các mốc khớp biểu đồ Exp chart và hỗ trợ >130 XP cũng như XP thập phân")
-    func gamifyChartInterpolation() {
-        let expectations: [(xp: Double, grade: Double, titlePrefix: String?)] = [
+    @Test("Gamify tính đúng các mốc khớp biểu đồ Exp chart và hỗ trợ >130 XP cũng như XP thập phân", arguments: [
             (0, 0.0, nil),
             (0.5, 0.1, "Plastic"),
             (1, 0.1, "Plastic"),
@@ -42,17 +43,37 @@ struct GradeCalculatorEngineTests {
             (130, 10.0, "Challenger"),
             (135.5, 10.0, "Challenger"),
             (250, 10.0, "Challenger")
-        ]
-
-        for item in expectations {
-            let result = GradeCalculatorEngine.calculateGamify(xp: item.xp)
-            #expect(abs(result.grade - item.grade) < 0.001, "XP \(item.xp) kỳ vọng \(item.grade), thực tế \(result.grade)")
-            if let prefix = item.titlePrefix {
-                #expect(result.tier?.title.hasPrefix(prefix) == true)
-            } else {
-                #expect(result.tier == nil)
-            }
+        ] as [(Double, Double, String?)])
+    func gamifyChartInterpolation(item: (Double, Double, String?)) {
+        let (xp, grade, titlePrefix) = item
+        let result = GradeCalculatorEngine.calculateGamify(xp: xp)
+        #expect(abs(result.grade - grade) < 0.001)
+        if let titlePrefix {
+            #expect(result.tier?.title.hasPrefix(titlePrefix) == true)
+        } else {
+            #expect(result.tier == nil)
         }
+    }
+
+    @Test(arguments: [
+        (9.0, "A+", 4.0, true), (8.5, "A", 3.7, true),
+        (8.0, "B+", 3.5, true), (7.0, "B", 3.0, true),
+        (6.0, "C+", 2.5, true), (5.5, "C", 2.0, true),
+        (5.0, "D+", 1.5, true), (4.5, "D", 1.0, false),
+        (3.9, "F", 0.0, false)
+    ])
+    func letterThreshold(item: (Double, String, Double, Bool)) {
+        let (score, letter, gpa, passing) = item
+        #expect(LetterGradeResult.from(score: score) == LetterGradeResult(letter: letter, gpa4: gpa, isPassing: passing))
+    }
+
+    @Test(arguments: [
+        ("Chuyên cần", "CC"), ("Giữa kỳ", "GK"), ("Cuối kỳ", "CK"),
+        ("Quiz", "Quiz"), ("Thực hành 1", "TH1")
+    ])
+    func shortLabel(item: (String, String)) {
+        let (name, expected) = item
+        #expect(GradeFormatter.shortComponentLabel(name) == expected)
     }
 
     @Test("Gamify luôn giữ Rank và chỉ ẩn dòng gợi ý qua môn từ 50 XP trở lên")
@@ -135,17 +156,6 @@ struct GradeCalculatorEngineTests {
         #expect(step3.combinedTargetHint == nil)
         #expect(step3.letterGrade == LetterGradeResult(letter: "B", isPassing: true))
 
-        // Kiểm tra đầy đủ các mốc bảng quy đổi thang điểm chữ và hệ 4
-        #expect(LetterGradeResult.from(score: 9.0) == LetterGradeResult(letter: "A+", gpa4: 4.0, isPassing: true))
-        #expect(LetterGradeResult.from(score: 8.5) == LetterGradeResult(letter: "A", gpa4: 3.7, isPassing: true))
-        #expect(LetterGradeResult.from(score: 8.0) == LetterGradeResult(letter: "B+", gpa4: 3.5, isPassing: true))
-        #expect(LetterGradeResult.from(score: 7.0) == LetterGradeResult(letter: "B", gpa4: 3.0, isPassing: true))
-        #expect(LetterGradeResult.from(score: 6.0) == LetterGradeResult(letter: "C+", gpa4: 2.5, isPassing: true))
-        #expect(LetterGradeResult.from(score: 5.5) == LetterGradeResult(letter: "C", gpa4: 2.0, isPassing: true))
-        #expect(LetterGradeResult.from(score: 5.0) == LetterGradeResult(letter: "D+", gpa4: 1.5, isPassing: true))
-        #expect(LetterGradeResult.from(score: 4.5) == LetterGradeResult(letter: "D", gpa4: 1.0, isPassing: false))
-        #expect(LetterGradeResult.from(score: 3.9) == LetterGradeResult(letter: "F", gpa4: 0.0, isPassing: false))
-
         // Làm tròn nửa lên đến 1 chữ số thập phân (< 0.05 xuống, >= 0.05 lên)
         #expect(GradeFormatter.roundToTenth(4.94) == 4.9)
         #expect(GradeFormatter.roundToTenth(4.95) == 5.0)
@@ -198,7 +208,11 @@ struct GradeCalculatorEngineTests {
             .appendingPathComponent("grade_store_test_\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: tempURL) }
 
-        let store = GradeStore(storageURL: tempURL)
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(AppLanguage.vietnamese.rawValue, forKey: AppLocalization.defaultDefaultsKey)
+        let store = GradeStore(storageURL: tempURL, bookmarkDefaults: defaults, enableBookmarkRestore: false)
         let customPreset = StandardPreset(
             components: [
                 PresetComponentTemplate(name: "Chuyên cần", weightPercent: 20),
@@ -286,9 +300,12 @@ struct GradeCalculatorEngineTests {
         defer { try? FileManager.default.removeItem(at: dir) }
 
         let storeURL = dir.appendingPathComponent("store.json")
-        try "{ invalid json".data(using: .utf8)!.write(to: storeURL)
+        try Data("{ invalid json".utf8).write(to: storeURL)
 
-        let recoveredStore = GradeStore(storageURL: storeURL)
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let recoveredStore = GradeStore(storageURL: storeURL, bookmarkDefaults: defaults, enableBookmarkRestore: false)
         #expect(recoveredStore.storageWarning != nil)
         let backups = try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.contains("store.corrupt-") }
         #expect(backups.count == 1)
@@ -310,7 +327,10 @@ struct GradeCalculatorEngineTests {
         recoveredStore.setGamifyBaseXP(courseID: crs.id, xp: 40.5)
         recoveredStore.addGamifyItem(courseID: crs.id, title: "Bonus", xp: 15.2)
 
-        let reloaded = GradeStore(storageURL: storeURL)
+        let reloadSuite = UUID().uuidString
+        let reloadDefaults = try #require(UserDefaults(suiteName: reloadSuite))
+        defer { reloadDefaults.removePersistentDomain(forName: reloadSuite) }
+        let reloaded = GradeStore(storageURL: storeURL, bookmarkDefaults: reloadDefaults, enableBookmarkRestore: false)
         let reloadedCourse = try #require(reloaded.course(for: crs.id))
         #expect(abs(reloadedCourse.totalXP - 55.7) < 0.001)
         #expect(reloaded.gamifySummary(for: reloadedCourse).hasPassed == true)
@@ -323,7 +343,11 @@ struct GradeCalculatorEngineTests {
             .appendingPathComponent("grade_regression_\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: tempURL) }
 
-        let store = GradeStore(storageURL: tempURL)
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(AppLanguage.vietnamese.rawValue, forKey: AppLocalization.defaultDefaultsKey)
+        let store = GradeStore(storageURL: tempURL, bookmarkDefaults: defaults, enableBookmarkRestore: false)
         let sem = store.addSemester(name: "Spring 2027", academicYear: "2026-2027")
         let course = try #require(
             store.addCourse(
@@ -377,13 +401,6 @@ struct GradeCalculatorEngineTests {
             passingXP: 50
         )
         #expect(gapPreset.validate() != nil)
-
-        // Rút gọn nhãn đầu điểm hiển thị gọn trên Sidebar
-        #expect(GradeFormatter.shortComponentLabel("Chuyên cần") == "CC")
-        #expect(GradeFormatter.shortComponentLabel("Giữa kỳ") == "GK")
-        #expect(GradeFormatter.shortComponentLabel("Cuối kỳ") == "CK")
-        #expect(GradeFormatter.shortComponentLabel("Quiz") == "Quiz")
-        #expect(GradeFormatter.shortComponentLabel("Thực hành 1") == "TH1")
 
         // Tạo & sửa lớp Custom kèm customComponents ngay từ hộp thoại
         let customComponents = [
@@ -458,7 +475,7 @@ struct GradeCalculatorEngineTests {
         #expect(gpa.totalCredits == 19)
 
         // 2. Decode JSON cũ thiếu credits / lastGamifyXPDelta / lastGamifyXPUpdatedAt
-        let legacyJSON = """
+        let legacyJSON = Data("""
         {
           "id": "\(UUID().uuidString)",
           "name": "Môn cũ",
@@ -472,7 +489,7 @@ struct GradeCalculatorEngineTests {
           "gamifyBaseXP": 55.5,
           "gamifyItems": []
         }
-        """.data(using: .utf8)!
+        """.utf8)
         let decodedLegacy = try JSONDecoder().decode(Course.self, from: legacyJSON)
         #expect(decodedLegacy.credits == nil)
         #expect(decodedLegacy.lastGamifyXPDelta == nil)
@@ -483,7 +500,11 @@ struct GradeCalculatorEngineTests {
             .appendingPathComponent("grade_features_\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: tempURL) }
 
-        let store = GradeStore(storageURL: tempURL)
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(AppLanguage.vietnamese.rawValue, forKey: AppLocalization.defaultDefaultsKey)
+        let store = GradeStore(storageURL: tempURL, bookmarkDefaults: defaults, enableBookmarkRestore: false)
         let sem1 = store.addSemester(name: "Fall 2026", academicYear: "2026-2027")
         let sem2 = store.addSemester(name: "Spring 2027", academicYear: "2026-2027")
 

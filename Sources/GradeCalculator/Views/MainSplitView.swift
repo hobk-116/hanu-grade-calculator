@@ -46,24 +46,24 @@ struct MainSplitView: View {
             ToolbarItemGroup(placement: .primaryAction) {
                 if updateChecker.hasUnignoredUpdate {
                     Button { showUpdateSheet = true } label: {
-                        Label("Có bản cập nhật", systemImage: "arrow.down.circle.fill")
+                        Label(store.L("Có bản cập nhật", "Update Available"), systemImage: "arrow.down.circle.fill")
                             .foregroundStyle(Color.accentColor)
                     }
-                    .help("Có bản cập nhật")
+                    .help(store.L("Có bản cập nhật", "Update Available"))
                 }
                 Button {
                     presentNewCourseSheet()
                 } label: {
-                    Label("Thêm lớp học", systemImage: "plus")
+                    Label(store.L("Thêm lớp học", "Add Course"), systemImage: "plus")
                 }
-                .help("Thêm lớp học mới (⌘N)")
+                .help(store.L("Thêm lớp học mới (⌘N)", "Add New Course (⌘N)"))
 
                 Button {
                     showPresetSettingsSheet = true
                 } label: {
-                    Label("Cài đặt", systemImage: store.storageMode.isSynced ? "icloud" : "slider.horizontal.3")
+                    Label(store.L("Cài đặt", "Settings"), systemImage: store.storageMode.isSynced ? "icloud" : "slider.horizontal.3")
                 }
-                .help("Cài đặt Preset điểm và đồng bộ iCloud Drive (⌘,)")
+                .help(store.L("Cài đặt Preset điểm và đồng bộ iCloud Drive (⌘,)", "Settings for Presets and Sync (⌘,)"))
             }
         }
         .sheet(isPresented: $showNewSemesterSheet) {
@@ -89,22 +89,7 @@ struct MainSplitView: View {
                     editingCourse: nil,
                     standardPreset: store.data.standardPreset
                 ) { payload in
-                    store.addCourse(
-                        toSemesterID: payload.semesterID,
-                        name: payload.name,
-                        code: payload.code,
-                        group: payload.group,
-                        subGroup: payload.subGroup,
-                        hasLecture: payload.hasLecture,
-                        hasPractice: payload.hasPractice,
-                        lectureLecturer: payload.lectureLecturer,
-                        lectureRoom: payload.lectureRoom,
-                        practiceLecturer: payload.practiceLecturer,
-                        practiceRoom: payload.practiceRoom,
-                        mode: payload.mode,
-                        customComponents: payload.customComponents,
-                        credits: payload.credits
-                    )
+                    store.addCourse(payload)
                 }
             }
         }
@@ -118,22 +103,19 @@ struct MainSplitView: View {
             presentNewCourseSheet()
         }
         .alert(
-            "Thông báo dữ liệu",
-            isPresented: Binding(
-                get: { store.storageWarning != nil },
-                set: { if !$0 { store.storageWarning = nil } }
-            )
+            store.L("Thông báo dữ liệu", "Data Notice"),
+            isPresented: Binding(isPresent: $store.storageWarning)
         ) {
             if store.isPersistenceLocked {
-                Button("Giữ bảo vệ (không ghi đè)", role: .cancel) {
+                Button(store.L("Giữ bảo vệ (không ghi đè)", "Keep Protected (Do Not Overwrite)"), role: .cancel) {
                     store.storageWarning = nil
                 }
-                Button("Ghi đè bằng dữ liệu mới", role: .destructive) {
+                Button(store.L("Ghi đè bằng dữ liệu mới", "Overwrite with New Data"), role: .destructive) {
                     store.unlockPersistenceAndSave()
                     store.storageWarning = nil
                 }
             } else {
-                Button("Đã hiểu", role: .cancel) {
+                Button(store.L("Đã hiểu", "OK"), role: .cancel) {
                     store.storageWarning = nil
                 }
             }
@@ -149,14 +131,17 @@ struct MainSplitView: View {
                 Image(systemName: "graduationcap")
                     .font(.system(size: 36, weight: .regular))
                     .foregroundStyle(.secondary)
-                Text("Chưa có kỳ học nào")
+                Text(store.L("Chưa có kỳ học nào", "No Semesters Yet"))
                     .font(.title3.weight(.semibold))
-                Text("Tạo kỳ học đầu tiên để bắt đầu theo dõi các lớp và tính điểm thành phần.")
+                Text(store.L(
+                    "Tạo kỳ học đầu tiên để bắt đầu theo dõi các lớp và tính điểm thành phần.",
+                    "Create your first semester to start tracking courses and grades."
+                ))
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 340)
-                Button("Tạo kỳ học mới") {
+                Button(store.L("Tạo kỳ học mới", "Create New Semester")) {
                     showNewSemesterSheet = true
                 }
                 .buttonStyle(.borderedProminent)
@@ -164,14 +149,17 @@ struct MainSplitView: View {
                 Image(systemName: "square.text.square")
                     .font(.system(size: 36, weight: .regular))
                     .foregroundStyle(.secondary)
-                Text("Chọn hoặc tạo một lớp học")
+                Text(store.L("Chọn hoặc tạo một lớp học", "Select or Create a Course"))
                     .font(.title3.weight(.semibold))
-                Text("Chọn lớp ở thanh bên trái hoặc thêm lớp mới vào kỳ học hiện có.")
+                Text(store.L(
+                    "Chọn lớp ở thanh bên trái hoặc thêm lớp mới vào kỳ học hiện có.",
+                    "Select a course from the sidebar or add a new course to the current semester."
+                ))
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 340)
-                Button("Thêm lớp học mới") {
+                Button(store.L("Thêm lớp học mới", "Add New Course")) {
                     presentNewCourseSheet()
                 }
                 .buttonStyle(.borderedProminent)

@@ -1,23 +1,6 @@
 import SwiftUI
 import GradeCalculatorCore
 
-struct CourseFormPayload {
-    let semesterID: UUID
-    let name: String
-    let code: String
-    let group: String
-    let subGroup: String
-    let credits: Int?
-    let hasLecture: Bool
-    let hasPractice: Bool
-    let lectureLecturer: String
-    let lectureRoom: String
-    let practiceLecturer: String
-    let practiceRoom: String
-    let mode: GradingMode
-    let customComponents: [GradeComponent]?
-}
-
 struct CourseFormSheet: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -65,15 +48,17 @@ struct CourseFormSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(editingCourse == nil ? "Lớp học mới" : "Sửa thông tin lớp")
+            Text(editingCourse == nil
+                 ? AppLocalization.pick("Lớp học mới", "New Course")
+                 : AppLocalization.pick("Sửa thông tin lớp", "Edit Course"))
                 .font(.title3.weight(.semibold))
 
             Grid(alignment: .trailing, horizontalSpacing: 10, verticalSpacing: 10) {
                 if editingCourse == nil && semesters.count > 1 {
                     GridRow {
-                        Text("Kỳ học")
+                        Text(AppLocalization.pick("Kỳ học", "Semester"))
                             .frame(width: 82, alignment: .trailing)
-                        Picker("Kỳ học", selection: $selectedSemesterID) {
+                        Picker(AppLocalization.pick("Kỳ học", "Semester"), selection: $selectedSemesterID) {
                             ForEach(semesters) { semester in
                                 Text(semester.name).tag(semester.id)
                             }
@@ -83,20 +68,20 @@ struct CourseFormSheet: View {
                 }
 
                 GridRow {
-                    Text("Môn học")
+                    Text(AppLocalization.pick("Môn học", "Course"))
                         .frame(width: 82, alignment: .trailing)
                     HStack(spacing: 8) {
-                        TextField("Tên môn học", text: $name, prompt: Text("Tên môn (bắt buộc)"))
+                        TextField(AppLocalization.pick("Tên môn học", "Course name"), text: $name, prompt: Text(AppLocalization.pick("Tên môn (bắt buộc)", "Course name (required)")))
                             .focused($nameFocused)
-                        TextField("Mã môn", text: $code, prompt: Text("Mã môn"))
+                        TextField(AppLocalization.pick("Mã môn", "Code"), text: $code, prompt: Text(AppLocalization.pick("Mã môn", "Code")))
                             .frame(width: 104)
                         OptionalIntDraftField(
-                            placeholder: "TC",
+                            placeholder: AppLocalization.pick("TC", "Cr"),
                             value: credits,
                             minValue: 1,
                             maxValue: 20,
                             alignment: .trailing,
-                            accessibilityLabel: "Số tín chỉ"
+                            accessibilityLabel: AppLocalization.pick("Số tín chỉ", "Credits")
                         ) { newCredits in
                             credits = newCredits
                         }
@@ -105,16 +90,16 @@ struct CourseFormSheet: View {
                 }
 
                 GridRow {
-                    Text("Lớp")
+                    Text(AppLocalization.pick("Lớp", "Class"))
                         .frame(width: 82, alignment: .trailing)
                     HStack(spacing: 8) {
-                        TextField("Nhóm", text: $group, prompt: Text("Nhóm"))
+                        TextField(AppLocalization.pick("Nhóm", "Group"), text: $group, prompt: Text(AppLocalization.pick("Nhóm", "Group")))
                             .frame(width: 86)
-                        TextField("Tổ", text: $subGroup, prompt: Text("Tổ"))
+                        TextField(AppLocalization.pick("Tổ", "Subgroup"), text: $subGroup, prompt: Text(AppLocalization.pick("Tổ", "Subgroup")))
                             .frame(width: 60)
-                        Toggle("Lí thuyết", isOn: $hasLecture.animation(.easeOut(duration: 0.16)))
+                        Toggle(AppLocalization.pick("Lí thuyết", "Lecture"), isOn: $hasLecture.animation(.easeOut(duration: 0.16)))
                             .toggleStyle(.checkbox)
-                        Toggle("Thực hành", isOn: $hasPractice.animation(.easeOut(duration: 0.16)))
+                        Toggle(AppLocalization.pick("Thực hành", "Practice"), isOn: $hasPractice.animation(.easeOut(duration: 0.16)))
                             .toggleStyle(.checkbox)
                         Spacer(minLength: 0)
                     }
@@ -122,11 +107,11 @@ struct CourseFormSheet: View {
 
                 if hasLecture {
                     GridRow {
-                        Text("Lí thuyết")
+                        Text(AppLocalization.pick("Lí thuyết", "Lecture"))
                             .frame(width: 82, alignment: .trailing)
                         HStack(spacing: 8) {
-                            TextField("GV lí thuyết", text: $lectureLecturer, prompt: Text("Giảng viên lí thuyết"))
-                            TextField("Phòng LT", text: $lectureRoom, prompt: Text("Phòng (C802)"))
+                            TextField(AppLocalization.pick("GV lí thuyết", "Lecture instructor"), text: $lectureLecturer, prompt: Text(AppLocalization.pick("Giảng viên lí thuyết", "Lecture instructor")))
+                            TextField(AppLocalization.pick("Phòng LT", "Lecture room"), text: $lectureRoom, prompt: Text(AppLocalization.pick("Phòng (C802)", "Room (C802)")))
                                 .frame(width: 110)
                         }
                     }
@@ -134,20 +119,20 @@ struct CourseFormSheet: View {
 
                 if hasPractice {
                     GridRow {
-                        Text("Thực hành")
+                        Text(AppLocalization.pick("Thực hành", "Practice"))
                             .frame(width: 82, alignment: .trailing)
                         HStack(spacing: 8) {
-                            TextField("GV thực hành", text: $practiceLecturer, prompt: Text("Giảng viên thực hành"))
-                            TextField("Phòng TH", text: $practiceRoom, prompt: Text("Phòng (C402)"))
+                            TextField(AppLocalization.pick("GV thực hành", "Practice instructor"), text: $practiceLecturer, prompt: Text(AppLocalization.pick("Giảng viên thực hành", "Practice instructor")))
+                            TextField(AppLocalization.pick("Phòng TH", "Practice room"), text: $practiceRoom, prompt: Text(AppLocalization.pick("Phòng (C402)", "Room (C402)")))
                                 .frame(width: 110)
                         }
                     }
                 }
 
                 GridRow {
-                    Text("Chế độ")
+                    Text(AppLocalization.pick("Chế độ", "Mode"))
                         .frame(width: 82, alignment: .trailing)
-                    Picker("Chế độ tính điểm", selection: $mode) {
+                    Picker(AppLocalization.pick("Chế độ tính điểm", "Grading Mode"), selection: $mode) {
                         ForEach(GradingMode.allCases) { item in
                             Text(item.displayName).tag(item)
                         }
@@ -166,12 +151,14 @@ struct CourseFormSheet: View {
 
             HStack {
                 Spacer()
-                Button("Hủy") {
+                Button(AppLocalization.pick("Hủy", "Cancel")) {
                     dismiss()
                 }
                 .keyboardShortcut(.cancelAction)
 
-                Button(editingCourse == nil ? "Thêm lớp" : "Lưu") {
+                Button(editingCourse == nil
+                       ? AppLocalization.pick("Thêm lớp", "Add Course")
+                       : AppLocalization.pick("Lưu", "Save")) {
                     let customPayload = mode == .custom ? customComponents : nil
                     onSave(
                         CourseFormPayload(
@@ -227,7 +214,7 @@ struct CourseFormSheet: View {
     private var customPresetEditor: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Đầu điểm Custom")
+                Text(AppLocalization.pick("Đầu điểm Custom", "Custom Components"))
                     .font(.callout.weight(.semibold))
                 Spacer()
                 customWeightBadge
@@ -247,6 +234,7 @@ struct CourseFormSheet: View {
                                         .font(.caption2)
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityLabel(AppLocalization.pick("Đưa \(item.name) lên trên", "Move \(item.name) up"))
                                 .foregroundStyle(idx > 0 ? .secondary : .quaternary)
                                 .disabled(idx == 0)
 
@@ -258,12 +246,13 @@ struct CourseFormSheet: View {
                                         .font(.caption2)
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityLabel(AppLocalization.pick("Đưa \(item.name) xuống dưới", "Move \(item.name) down"))
                                 .foregroundStyle(idx < customComponents.count - 1 ? .secondary : .quaternary)
                                 .disabled(idx >= customComponents.count - 1)
                             }
                             .frame(width: 16)
 
-                            TextField("Tên đầu điểm", text: $item.name)
+                            TextField(AppLocalization.pick("Tên đầu điểm", "Component name"), text: $item.name)
                                 .textFieldStyle(.roundedBorder)
 
                             NumericDraftField(
@@ -271,9 +260,12 @@ struct CourseFormSheet: View {
                                 value: item.weightPercent,
                                 minValue: 0,
                                 maxValue: 100,
-                                accessibilityLabel: "Trọng số phần trăm của \(item.name)",
+                                accessibilityLabel: AppLocalization.pick("Trọng số phần trăm của \(item.name)", "Weight percentage for \(item.name)"),
                                 rangeErrorMessage: { _ in
-                                    "Trọng số của \"\(item.name)\" phải từ 0% đến 100%."
+                                    AppLocalization.pick(
+                                        "Trọng số của \"\(item.name)\" phải từ 0% đến 100%.",
+                                        "Weight for \"\(item.name)\" must be from 0% to 100%."
+                                    )
                                 },
                                 onValidationChange: { error in
                                     if let error {
@@ -299,6 +291,7 @@ struct CourseFormSheet: View {
                                     .foregroundStyle(customComponents.count > 1 ? Color.secondary : Color.gray.opacity(0.35))
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel(AppLocalization.pick("Xóa \(item.name)", "Delete \(item.name)"))
                             .disabled(customComponents.count <= 1)
                             .frame(width: 24)
                         }
@@ -311,14 +304,14 @@ struct CourseFormSheet: View {
             Button {
                 customComponents.append(
                     GradeComponent(
-                        name: "Đầu điểm mới",
+                        name: AppLocalization.pick("Đầu điểm mới", "New Component"),
                         weightPercent: nil,
                         weightPlaceholder: "0",
                         score: nil
                     )
                 )
             } label: {
-                Label("Thêm đầu điểm", systemImage: "plus")
+                Label(AppLocalization.pick("Thêm đầu điểm", "Add Component"), systemImage: "plus")
                     .font(.callout)
             }
             .buttonStyle(.bordered)
@@ -339,17 +332,23 @@ struct CourseFormSheet: View {
     private var customWeightBadge: some View {
         let diff = 100.0 - customTotalWeight
         if abs(diff) < 0.001 {
-            Text("Tổng 100%")
+            Text(AppLocalization.pick("Tổng 100%", "Total 100%"))
                 .font(.caption.weight(.medium))
                 .monospacedDigit()
                 .foregroundStyle(.green)
         } else if diff > 0 {
-            Text("Tổng \(GradeFormatter.formatScore(customTotalWeight))% (thiếu \(GradeFormatter.formatScore(diff))%)")
+            Text(AppLocalization.pick(
+                "Tổng \(GradeFormatter.formatScore(customTotalWeight))% (thiếu \(GradeFormatter.formatScore(diff))%)",
+                "Total \(GradeFormatter.formatScore(customTotalWeight))% (short \(GradeFormatter.formatScore(diff))%)"
+            ))
                 .font(.caption.weight(.medium))
                 .monospacedDigit()
                 .foregroundStyle(.orange)
         } else {
-            Text("Tổng \(GradeFormatter.formatScore(customTotalWeight))% (vượt \(GradeFormatter.formatScore(abs(diff)))%)")
+            Text(AppLocalization.pick(
+                "Tổng \(GradeFormatter.formatScore(customTotalWeight))% (vượt \(GradeFormatter.formatScore(abs(diff)))%)",
+                "Total \(GradeFormatter.formatScore(customTotalWeight))% (over \(GradeFormatter.formatScore(abs(diff)))%)"
+            ))
                 .font(.caption.weight(.medium))
                 .monospacedDigit()
                 .foregroundStyle(.orange)

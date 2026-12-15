@@ -2,17 +2,18 @@ import Foundation
 import Observation
 
 public enum UpdateCheckError: LocalizedError, Sendable {
-    case offline, rateLimited, noReleaseFound, invalidResponse, invalidManifestVersion, disallowedURL
+    case offline, rateLimited, noReleaseFound, invalidResponse, disallowedURL
     case serverError(Int, String?)
     public var errorDescription: String? {
         switch self {
-        case .offline: return "Không thể kết nối mạng."
-        case .rateLimited: return "GitHub đang giới hạn số lần kiểm tra."
-        case .noReleaseFound: return "Không tìm thấy bản phát hành."
-        case .invalidResponse: return "Phản hồi cập nhật không hợp lệ."
-        case .invalidManifestVersion: return "Phiên bản tệp cập nhật không hợp lệ."
-        case .disallowedURL: return "Địa chỉ tải xuống không được phép."
-        case .serverError(let code, let message): return "Máy chủ báo lỗi \(code)\(message.map { ": \($0)" } ?? "")."
+        case .offline: return AppLocalization.pick("Không thể kết nối mạng.", "Unable to connect to the network.")
+        case .rateLimited: return AppLocalization.pick("GitHub đang giới hạn số lần kiểm tra.", "GitHub rate limit reached for update checks.")
+        case .noReleaseFound: return AppLocalization.pick("Không tìm thấy bản phát hành.", "No release found.")
+        case .invalidResponse: return AppLocalization.pick("Phản hồi cập nhật không hợp lệ.", "Invalid update response.")
+        case .disallowedURL: return AppLocalization.pick("Địa chỉ tải xuống không được phép.", "Download URL is not allowed.")
+        case .serverError(let code, let message):
+            let suffix = message.map { ": \($0)" } ?? ""
+            return AppLocalization.pick("Máy chủ báo lỗi \(code)\(suffix).", "Server returned error \(code)\(suffix).")
         }
     }
 }
@@ -75,7 +76,8 @@ public struct GitHubReleaseHTTPClient: UpdateRemoteClient {
             case 404: throw UpdateCheckError.noReleaseFound
             default: throw UpdateCheckError.serverError(response.statusCode, nil)
             }
-        } catch let error as UpdateCheckError { throw error }
+        } catch is CancellationError { throw CancellationError() }
+        catch let error as UpdateCheckError { throw error }
         catch { throw UpdateCheckError.offline }
     }
     public func fetchLatestRelease(etag: String? = nil) async throws -> RemoteReleaseFetchResult {
@@ -147,7 +149,9 @@ public enum UpdateCheckState: Equatable, Sendable {
         if case .updateAvailable(let release) = state { return release }
         return nil
     }
-    public var hasUnignoredUpdate: Bool { availableRelease.map { $0.version.shortString != skippedVersion } ?? false }
+    public var hasUnignoredUpdate: Bool {
+        availableRelease.map { $0.version.releaseString != skippedVersion && $0.version.shortString != skippedVersion } ?? false
+    }
     private let defaults: UserDefaults
     private let prefix: String
     private let client: any UpdateRemoteClient
@@ -164,7 +168,7 @@ public enum UpdateCheckState: Equatable, Sendable {
         self.lastCheckedAt = userDefaults.object(forKey: "\(prefix).lastCheckedAt") as? Date
     }
     public func checkForUpdates(manual: Bool) async {
-        if manual && manualInFlight { return }
+        if manualInFlight { return }
         if !manual && (!autoCheckEnabled || lastCheckedAt.map({ now().timeIntervalSince($0) < 21_600 }) == true) { return }
         checkGeneration += 1
         let generation = checkGeneration
@@ -198,11 +202,14 @@ public enum UpdateCheckState: Equatable, Sendable {
         }
     }
     public func preferredMacDelta(for release: ReleaseUpdateInfo) -> DeltaUpdateArtifact? {
-        release.macDeltas.first {
-            guard AppVersion(parsing: $0.fromVersion)?.shortString == currentVersion.shortString else { return false }
-            if let a = $0.fromBuild, let b = currentVersion.build { return a == b }
-            return true
+        let matchesVersion: (DeltaUpdateArtifact) -> Bool = {
+            $0.fromVersion == self.currentVersion.releaseString || $0.fromVersion == self.currentVersion.shortString
         }
+        if let build = currentVersion.build,
+           let exact = release.macDeltas.first(where: { matchesVersion($0) && $0.fromBuild == build }) {
+            return exact
+        }
+        return release.macDeltas.first { matchesVersion($0) && $0.fromBuild == nil }
     }
     public func skipVersion(_ version: String) {
         skippedVersion = version; defaults.set(version, forKey: key("skippedVersion"))

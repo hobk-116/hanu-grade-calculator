@@ -29,14 +29,14 @@ struct IOSCurrentSemesterView: View {
                     .id(semester.id)
                 } else {
                     ContentUnavailableView {
-                        Label("Chưa có kỳ học nào", systemImage: "calendar")
+                        Label(store.L("Chưa có kỳ học nào", "No Semesters Yet"), systemImage: "calendar")
                     } description: {
-                        Text("Tạo kỳ học đầu tiên để xem tổng quan học kỳ hiện tại.")
+                        Text(store.L("Tạo kỳ học đầu tiên để xem tổng quan học kỳ hiện tại.", "Create your first semester to view the current semester overview."))
                     } actions: {
-                        Button("Tạo kỳ học mới") { newSemester = true }
+                        Button(store.L("Tạo kỳ học mới", "Create New Semester")) { newSemester = true }
                             .buttonStyle(.borderedProminent)
                     }
-                    .navigationTitle("Học kỳ này")
+                    .navigationTitle(store.L("Học kỳ này", "Current"))
                 }
             }
             .navigationDestination(for: IOSRoute.self) { route in
@@ -60,9 +60,9 @@ struct IOSCurrentSemesterView: View {
                             pinnedSemesterID = nil
                         } label: {
                             if pinnedSemesterID == nil {
-                                Label("Tự động theo thời gian kỳ", systemImage: "checkmark")
+                                Label(store.L("Tự động theo thời gian kỳ", "Auto by Semester Dates"), systemImage: "checkmark")
                             } else {
-                                Text("Tự động theo thời gian kỳ")
+                                Text(store.L("Tự động theo thời gian kỳ", "Auto by Semester Dates"))
                             }
                         }
                         if !store.data.semesters.isEmpty {
@@ -83,24 +83,24 @@ struct IOSCurrentSemesterView: View {
                         Button {
                             newSemester = true
                         } label: {
-                            Label("Thêm kỳ học mới", systemImage: "folder.badge.plus")
+                            Label(store.L("Thêm kỳ học mới", "Add New Semester"), systemImage: "folder.badge.plus")
                         }
                         if let semester {
                             Button {
                                 editingSemester = semester
                             } label: {
-                                Label("Sửa kỳ học này", systemImage: "pencil")
+                                Label(store.L("Sửa kỳ học này", "Edit This Semester"), systemImage: "pencil")
                             }
                             Button(role: .destructive) {
                                 deletingSemester = semester
                             } label: {
-                                Label("Xóa kỳ học này", systemImage: "trash")
+                                Label(store.L("Xóa kỳ học này", "Delete This Semester"), systemImage: "trash")
                             }
                         }
                     } label: {
                         Image(systemName: "calendar")
                     }
-                    .accessibilityLabel("Chọn hoặc quản lý học kỳ")
+                    .accessibilityLabel(store.L("Chọn hoặc quản lý học kỳ", "Select or manage semester"))
                 }
 
                 if store.canUndo {
@@ -110,7 +110,7 @@ struct IOSCurrentSemesterView: View {
                         } label: {
                             Image(systemName: "arrow.uturn.backward")
                         }
-                        .accessibilityLabel("Hoàn tác")
+                        .accessibilityLabel(store.L("Hoàn tác", "Undo"))
                     }
                 }
             }
@@ -132,40 +132,28 @@ struct IOSCurrentSemesterView: View {
                         editingCourse: nil,
                         standardPreset: store.data.standardPreset
                     ) { payload in
-                        if let created = store.addCourse(
-                            toSemesterID: payload.semesterID,
-                            name: payload.name,
-                            code: payload.code,
-                            group: payload.group,
-                            subGroup: payload.subGroup,
-                            hasLecture: payload.hasLecture,
-                            hasPractice: payload.hasPractice,
-                            lectureLecturer: payload.lectureLecturer,
-                            lectureRoom: payload.lectureRoom,
-                            practiceLecturer: payload.practiceLecturer,
-                            practiceRoom: payload.practiceRoom,
-                            mode: payload.mode,
-                            customComponents: payload.customComponents,
-                            credits: payload.credits
-                        ) {
+                        if let created = store.addCourse(payload) {
                             navigationPath.append(.courseDetail(created.id))
                         }
                     }
                 }
             }
             .confirmationDialog(
-                "Xóa kỳ học?",
-                isPresented: Binding(get: { deletingSemester != nil }, set: { if !$0 { deletingSemester = nil } }),
+                store.L("Xóa kỳ học?", "Delete Semester?"),
+                isPresented: Binding(isPresent: $deletingSemester),
                 titleVisibility: .visible
             ) {
-                Button("Xóa", role: .destructive) {
+                Button(store.L("Xóa", "Delete"), role: .destructive) {
                     if let item = deletingSemester { store.deleteSemester(id: item.id) }
                     deletingSemester = nil
                 }
-                Button("Hủy", role: .cancel) { deletingSemester = nil }
+                Button(store.L("Hủy", "Cancel"), role: .cancel) { deletingSemester = nil }
             } message: {
                 if let item = deletingSemester {
-                    Text("Toàn bộ \(item.courses.count) lớp học trong \"\(item.name)\" sẽ bị xóa.")
+                    Text(store.L(
+                        "Toàn bộ \(item.courses.count) lớp học trong \"\(item.name)\" sẽ bị xóa.",
+                        "All \(item.courses.count) courses in \"\(item.name)\" will be deleted."
+                    ))
                 }
             }
         }

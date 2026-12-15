@@ -14,13 +14,21 @@
 		AA0000050000000000000001 /* IOSSemesterListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000050000000000000001 /* IOSSemesterListView.swift */; };
 		AA0000060000000000000001 /* IOSSemesterOverviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000060000000000000001 /* IOSSemesterOverviewView.swift */; };
 		AA0000070000000000000001 /* IOSCourseDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000070000000000000001 /* IOSCourseDetailView.swift */; };
-		AA0000080000000000000001 /* IOSSheetsAndSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000080000000000000001 /* IOSSheetsAndSettingsView.swift */; };
 		AA0000090000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BB0000090000000000000001 /* Assets.xcassets */; };
 		AA00000A0000000000000001 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = BB00000A0000000000000001 /* AppIcon.icon */; };
 		AA00000B0000000000000001 /* GradeCalculatorCore in Frameworks */ = {isa = PBXBuildFile; productRef = EE0000010000000000000001 /* GradeCalculatorCore */; };
 		AA00000C0000000000000001 /* IOSRootTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00000C0000000000000001 /* IOSRootTabView.swift */; };
 		AA00000D0000000000000001 /* IOSCurrentSemesterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00000D0000000000000001 /* IOSCurrentSemesterView.swift */; };
 		AA00000E0000000000000001 /* IOSUpdateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00000E0000000000000001 /* IOSUpdateView.swift */; };
+		AA00000F0000000000000001 /* IOSSemesterFormSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00000F0000000000000001 /* IOSSemesterFormSheet.swift */; };
+		AA0000100000000000000001 /* IOSCourseFormSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000100000000000000001 /* IOSCourseFormSheet.swift */; };
+		AA0000110000000000000001 /* IOSSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000110000000000000001 /* IOSSettingsView.swift */; };
+		AA0000120000000000000001 /* IOSDocumentPickerPresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000120000000000000001 /* IOSDocumentPickerPresenter.swift */; };
+		AA0000130000000000000001 /* IOSWeightedComponentsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000130000000000000001 /* IOSWeightedComponentsSection.swift */; };
+		AA0000140000000000000001 /* IOSGamifySection.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000140000000000000001 /* IOSGamifySection.swift */; };
+		AA0000150000000000000001 /* IOSWhatIfSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000150000000000000001 /* IOSWhatIfSection.swift */; };
+		AA0000160000000000000001 /* IOSCourseListRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000160000000000000001 /* IOSCourseListRow.swift */; };
+		AA0000170000000000000001 /* IOSCourseOverviewCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000170000000000000001 /* IOSCourseOverviewCard.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -32,13 +40,21 @@
 		BB0000050000000000000001 /* IOSSemesterListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/GradeCalculatorIOS/Views/IOSSemesterListView.swift; sourceTree = "<group>"; };
 		BB0000060000000000000001 /* IOSSemesterOverviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/GradeCalculatorIOS/Views/IOSSemesterOverviewView.swift; sourceTree = "<group>"; };
 		BB0000070000000000000001 /* IOSCourseDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/GradeCalculatorIOS/Views/IOSCourseDetailView.swift; sourceTree = "<group>"; };
-		BB0000080000000000000001 /* IOSSheetsAndSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/GradeCalculatorIOS/Views/IOSSheetsAndSettingsView.swift; sourceTree = "<group>"; };
 		BB0000090000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Sources/GradeCalculatorIOS/Resources/Assets.xcassets; sourceTree = "<group>"; };
 		BB00000A0000000000000001 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = Resources/AppIcon.icon; sourceTree = "<group>"; };
 		BB00000B0000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Sources/GradeCalculatorIOS/Resources/Info.plist; sourceTree = "<group>"; };
 		BB00000C0000000000000001 /* IOSRootTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/GradeCalculatorIOS/Views/IOSRootTabView.swift; sourceTree = "<group>"; };
 		BB00000D0000000000000001 /* IOSCurrentSemesterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/GradeCalculatorIOS/Views/IOSCurrentSemesterView.swift; sourceTree = "<group>"; };
 		BB00000E0000000000000001 /* IOSUpdateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/GradeCalculatorIOS/Views/IOSUpdateView.swift; sourceTree = "<group>"; };
+		BB00000F0000000000000001 /* IOSSemesterFormSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/GradeCalculatorIOS/Views/IOSSemesterFormSheet.swift; sourceTree = "<group>"; };
+		BB0000100000000000000001 /* IOSCourseFormSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/GradeCalculatorIOS/Views/IOSCourseFormSheet.swift; sourceTree = "<group>"; };
+		BB0000110000000000000001 /* IOSSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/GradeCalculatorIOS/Views/IOSSettingsView.swift; sourceTree = "<group>"; };
+		BB0000120000000000000001 /* IOSDocumentPickerPresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/GradeCalculatorIOS/Views/IOSDocumentPickerPresenter.swift; sourceTree = "<group>"; };
+		BB0000130000000000000001 /* IOSWeightedComponentsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/GradeCalculatorIOS/Views/IOSWeightedComponentsSection.swift; sourceTree = "<group>"; };
+		BB0000140000000000000001 /* IOSGamifySection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/GradeCalculatorIOS/Views/IOSGamifySection.swift; sourceTree = "<group>"; };
+		BB0000150000000000000001 /* IOSWhatIfSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/GradeCalculatorIOS/Views/IOSWhatIfSection.swift; sourceTree = "<group>"; };
+		BB0000160000000000000001 /* IOSCourseListRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/GradeCalculatorIOS/Views/IOSCourseListRow.swift; sourceTree = "<group>"; };
+		BB0000170000000000000001 /* IOSCourseOverviewCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/GradeCalculatorIOS/Views/IOSCourseOverviewCard.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -79,10 +95,18 @@
 				BB0000050000000000000001 /* IOSSemesterListView.swift */,
 				BB0000060000000000000001 /* IOSSemesterOverviewView.swift */,
 				BB0000070000000000000001 /* IOSCourseDetailView.swift */,
-				BB0000080000000000000001 /* IOSSheetsAndSettingsView.swift */,
 				BB00000C0000000000000001 /* IOSRootTabView.swift */,
 				BB00000D0000000000000001 /* IOSCurrentSemesterView.swift */,
 				BB00000E0000000000000001 /* IOSUpdateView.swift */,
+				BB00000F0000000000000001 /* IOSSemesterFormSheet.swift */,
+				BB0000100000000000000001 /* IOSCourseFormSheet.swift */,
+				BB0000110000000000000001 /* IOSSettingsView.swift */,
+				BB0000120000000000000001 /* IOSDocumentPickerPresenter.swift */,
+				BB0000130000000000000001 /* IOSWeightedComponentsSection.swift */,
+				BB0000140000000000000001 /* IOSGamifySection.swift */,
+				BB0000150000000000000001 /* IOSWhatIfSection.swift */,
+				BB0000160000000000000001 /* IOSCourseListRow.swift */,
+				BB0000170000000000000001 /* IOSCourseOverviewCard.swift */,
 				BB0000090000000000000001 /* Assets.xcassets */,
 				BB00000A0000000000000001 /* AppIcon.icon */,
 				BB00000B0000000000000001 /* Info.plist */,
@@ -177,10 +201,18 @@
 				AA0000050000000000000001 /* IOSSemesterListView.swift in Sources */,
 				AA0000060000000000000001 /* IOSSemesterOverviewView.swift in Sources */,
 				AA0000070000000000000001 /* IOSCourseDetailView.swift in Sources */,
-				AA0000080000000000000001 /* IOSSheetsAndSettingsView.swift in Sources */,
 				AA00000C0000000000000001 /* IOSRootTabView.swift in Sources */,
 				AA00000D0000000000000001 /* IOSCurrentSemesterView.swift in Sources */,
 				AA00000E0000000000000001 /* IOSUpdateView.swift in Sources */,
+				AA00000F0000000000000001 /* IOSSemesterFormSheet.swift in Sources */,
+				AA0000100000000000000001 /* IOSCourseFormSheet.swift in Sources */,
+				AA0000110000000000000001 /* IOSSettingsView.swift in Sources */,
+				AA0000120000000000000001 /* IOSDocumentPickerPresenter.swift in Sources */,
+				AA0000130000000000000001 /* IOSWeightedComponentsSection.swift in Sources */,
+				AA0000140000000000000001 /* IOSGamifySection.swift in Sources */,
+				AA0000150000000000000001 /* IOSWhatIfSection.swift in Sources */,
+				AA0000160000000000000001 /* IOSCourseListRow.swift in Sources */,
+				AA0000170000000000000001 /* IOSCourseOverviewCard.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -222,10 +254,11 @@
 		220000030000000000000001 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				APP_RELEASE_VERSION = "0.2.0";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Sources/GradeCalculatorIOS/Resources/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -233,7 +266,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1.2;
+				MARKETING_VERSION = 0.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.local.gradecalculator.ios;
 				PRODUCT_MODULE_NAME = GradeCalculatorIOS;
 				PRODUCT_NAME = "Grade Calculator";
@@ -246,10 +279,11 @@
 		220000040000000000000001 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				APP_RELEASE_VERSION = "0.2.0";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Sources/GradeCalculatorIOS/Resources/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -257,7 +291,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1.2;
+				MARKETING_VERSION = 0.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.local.gradecalculator.ios;
 				PRODUCT_MODULE_NAME = GradeCalculatorIOS;
 				PRODUCT_NAME = "Grade Calculator";

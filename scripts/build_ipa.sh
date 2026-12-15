@@ -6,12 +6,9 @@ PROJECT_PATH="$ROOT_DIR/GradeCalculatorIOS.xcodeproj"
 SCHEME_NAME="GradeCalculatorIOS"
 DERIVED_DIR="$ROOT_DIR/build/DerivedDataIOS"
 STAGE_DIR="$ROOT_DIR/build/ipa_stage"
-VERSION="$(grep -m1 'MARKETING_VERSION =' "$PROJECT_PATH/project.pbxproj" | sed -E 's/.*= ([^;]+);/\1/' | tr -d '[:space:]')"
-VERSION="${VERSION:-0.1.1}"
-OUTPUT_IPA="$ROOT_DIR/build/GradeCalculator-${VERSION}-unsigned.ipa"
 
 cd "$ROOT_DIR"
-rm -rf "$STAGE_DIR" "$OUTPUT_IPA"
+rm -rf "$STAGE_DIR"
 
 xcodebuild \
     -project "$PROJECT_PATH" \
@@ -30,6 +27,10 @@ if [[ ! -d "$APP_PATH" ]]; then
     echo "Không tìm thấy gói ứng dụng iOS tại $APP_PATH" >&2
     exit 1
 fi
+
+RELEASE_VERSION="$(plutil -extract AppReleaseVersion raw "$APP_PATH/Info.plist" 2>/dev/null || plutil -extract CFBundleShortVersionString raw "$APP_PATH/Info.plist" 2>/dev/null || echo "0.2.0")"
+OUTPUT_IPA="$ROOT_DIR/build/GradeCalculator-${RELEASE_VERSION}-unsigned.ipa"
+rm -f "$OUTPUT_IPA"
 
 mkdir -p "$STAGE_DIR/Payload"
 cp -R "$APP_PATH" "$STAGE_DIR/Payload/"

@@ -58,7 +58,7 @@ struct SidebarView: View {
                                     Button {
                                         onAddCourse(semester)
                                     } label: {
-                                        Label("Thêm lớp đầu tiên", systemImage: "plus.circle")
+                                        Label(store.L("Thêm lớp đầu tiên", "Add First Course"), systemImage: "plus.circle")
                                             .font(.callout)
                                             .foregroundStyle(.secondary)
                                     }
@@ -79,11 +79,11 @@ struct SidebarView: View {
                                         .tag(SidebarSelection.course(course.id))
                                             .draggable(course.id.uuidString)
                                             .contextMenu {
-                                                Button("Nhân bản lớp") {
+                                                Button(store.L("Nhân bản lớp", "Duplicate Course")) {
                                                     _ = store.duplicateCourse(id: course.id)
                                                 }
                                                 if store.data.semesters.count > 1 {
-                                                    Menu("Chuyển sang kỳ khác") {
+                                                    Menu(store.L("Chuyển sang kỳ khác", "Move to Semester")) {
                                                         ForEach(store.data.semesters) { targetSemester in
                                                             if targetSemester.id != semester.id {
                                                                 Button(targetSemester.name) {
@@ -94,7 +94,7 @@ struct SidebarView: View {
                                                     }
                                                 }
                                                 Divider()
-                                                Button("Xóa lớp học", role: .destructive) {
+                                                Button(store.L("Xóa lớp học", "Delete Course"), role: .destructive) {
                                                     coursePendingDelete = course
                                                 }
                                             }
@@ -114,7 +114,7 @@ struct SidebarView: View {
                 text: $searchText,
                 isPresented: $isSearchPresented,
                 placement: .sidebar,
-                prompt: "Tìm môn học"
+                prompt: store.L("Tìm môn học", "Search courses")
             )
             .onReceive(NotificationCenter.default.publisher(for: .requestSearchCourses)) { _ in
                 isSearchPresented = true
@@ -125,7 +125,7 @@ struct SidebarView: View {
             .safeAreaInset(edge: .bottom) {
                 HStack {
                     Button(action: onAddSemester) {
-                        Label("Kỳ học mới", systemImage: "folder.badge.plus")
+                        Label(store.L("Kỳ học mới", "New Semester"), systemImage: "folder.badge.plus")
                             .font(.callout)
                     }
                     .buttonStyle(.plain)
@@ -138,47 +138,44 @@ struct SidebarView: View {
                 .background(.bar)
             }
         .confirmationDialog(
-            "Xóa kỳ học?",
-            isPresented: Binding(
-                get: { semesterPendingDelete != nil },
-                set: { if !$0 { semesterPendingDelete = nil } }
-            ),
+            store.L("Xóa kỳ học?", "Delete Semester?"),
+            isPresented: Binding(isPresent: $semesterPendingDelete),
             titleVisibility: .visible
         ) {
-            Button("Xóa", role: .destructive) {
+            Button(store.L("Xóa", "Delete"), role: .destructive) {
                 if let semester = semesterPendingDelete {
                     store.deleteSemester(id: semester.id)
                 }
                 semesterPendingDelete = nil
             }
-            Button("Hủy", role: .cancel) {
+            Button(store.L("Hủy", "Cancel"), role: .cancel) {
                 semesterPendingDelete = nil
             }
         } message: {
             if let semester = semesterPendingDelete {
-                Text("Toàn bộ \(semester.courses.count) lớp học trong \"\(semester.name)\" sẽ bị xóa.")
+                Text(store.L(
+                    "Toàn bộ \(semester.courses.count) lớp học trong \"\(semester.name)\" sẽ bị xóa.",
+                    "All \(semester.courses.count) courses in \"\(semester.name)\" will be deleted."
+                ))
             }
         }
         .confirmationDialog(
-            "Xóa lớp học?",
-            isPresented: Binding(
-                get: { coursePendingDelete != nil },
-                set: { if !$0 { coursePendingDelete = nil } }
-            ),
+            store.L("Xóa lớp học?", "Delete Course?"),
+            isPresented: Binding(isPresent: $coursePendingDelete),
             titleVisibility: .visible
         ) {
-            Button("Xóa", role: .destructive) {
+            Button(store.L("Xóa", "Delete"), role: .destructive) {
                 if let course = coursePendingDelete {
                     store.deleteCourse(id: course.id)
                 }
                 coursePendingDelete = nil
             }
-            Button("Hủy", role: .cancel) {
+            Button(store.L("Hủy", "Cancel"), role: .cancel) {
                 coursePendingDelete = nil
             }
         } message: {
             if let course = coursePendingDelete {
-                Text("Bạn có chắc muốn xóa lớp \"\(course.name)\"?")
+                Text(store.L("Bạn có chắc muốn xóa lớp \"\(course.name)\"?", "Are you sure you want to delete \"\(course.name)\"?"))
             }
         }
     }
@@ -217,8 +214,8 @@ struct SidebarView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(isCollapsed ? "Mở rộng \(semester.name)" : "Thu gọn \(semester.name)")
-            .accessibilityLabel(isCollapsed ? "Mở rộng \(semester.name)" : "Thu gọn \(semester.name)")
+            .help(isCollapsed ? store.L("Mở rộng \(semester.name)", "Expand \(semester.name)") : store.L("Thu gọn \(semester.name)", "Collapse \(semester.name)"))
+            .accessibilityLabel(isCollapsed ? store.L("Mở rộng \(semester.name)", "Expand \(semester.name)") : store.L("Thu gọn \(semester.name)", "Collapse \(semester.name)"))
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(semester.name)
@@ -252,7 +249,7 @@ struct SidebarView: View {
                 .fill(isDropTarget ? Color.accentColor.opacity(0.18) : Color.clear)
         )
         .contentShape(Rectangle())
-        .help("Xem tổng quan \(semester.name)")
+        .help(store.L("Xem tổng quan \(semester.name)", "View overview for \(semester.name)"))
         .dropDestination(for: String.self) { items, _ in
             dropTargetSemesterID = nil
             guard let raw = items.first, let courseID = UUID(uuidString: raw) else {
@@ -264,20 +261,20 @@ struct SidebarView: View {
             dropTargetSemesterID = targeted ? semester.id : (dropTargetSemesterID == semester.id ? nil : dropTargetSemesterID)
         }
         .contextMenu {
-            Button(isCollapsed ? "Mở rộng danh sách" : "Thu gọn danh sách") {
+            Button(isCollapsed ? store.L("Mở rộng danh sách", "Expand List") : store.L("Thu gọn danh sách", "Collapse List")) {
                 toggleSemesterExpanded(semester.id)
             }
-            Button("Xem tổng quan kỳ") {
+            Button(store.L("Xem tổng quan kỳ", "Semester Overview")) {
                 store.selectSemester(id: semester.id)
             }
-            Button("Thêm lớp học") {
+            Button(store.L("Thêm lớp học", "Add Course")) {
                 onAddCourse(semester)
             }
-            Button("Sửa kỳ học") {
+            Button(store.L("Sửa kỳ học", "Edit Semester")) {
                 onEditSemester(semester)
             }
             Divider()
-            Button("Xóa kỳ học", role: .destructive) {
+            Button(store.L("Xóa kỳ học", "Delete Semester"), role: .destructive) {
                 semesterPendingDelete = semester
             }
         }
@@ -339,13 +336,13 @@ private struct SidebarCourseRow: View {
                         .foregroundStyle(isSelected ? Color.primary.opacity(0.9) : Color.secondary)
 
                     if let tier = summary.tier {
-                        Text(tier.title)
+                        Text(tier.localizedTitle(for: store.language))
                             .font(.caption)
                             .lineLimit(1)
                             .foregroundStyle(isSelected ? Color.primary.opacity(0.85) : Color.secondary)
                     }
                 } else {
-                    Text(componentSummaryLine)
+                    Text(GradeFormatter.componentSummaryLine(for: course))
                         .font(.caption)
                         .monospacedDigit()
                         .lineLimit(1)
@@ -365,14 +362,4 @@ private struct SidebarCourseRow: View {
         .padding(.vertical, 3)
     }
 
-    private var componentSummaryLine: String {
-        course.components.map { item in
-            let label = GradeFormatter.shortComponentLabel(item.name)
-            if let score = item.score {
-                return "\(label) \(GradeFormatter.formatScore(score, minFractionDigits: 0, maxFractionDigits: 2))"
-            }
-            return "\(label) -"
-        }
-        .joined(separator: "  ")
-    }
 }

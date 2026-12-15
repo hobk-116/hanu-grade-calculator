@@ -8,16 +8,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
-        DispatchQueue.main.async {
+        Task { @MainActor in
             NSApp.activate(ignoringOtherApps: true)
             NSApp.windows.first?.makeKeyAndOrderFront(nil)
         }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        _ = store?.reloadFromDiskIfChanged()
-        if let store, store.isGistSyncConfigured {
-            Task { @MainActor in
+        guard let store else { return }
+        Task { @MainActor in
+            _ = await store.reloadFromDiskIfChangedAsync()
+            await store.refreshGistTokenStatus()
+            if store.isGistSyncConfigured {
                 _ = await store.syncWithGistNow()
             }
         }
@@ -54,8 +56,9 @@ struct GradeCalculatorApp: App {
             .onAppear {
                 appDelegate.store = store
                 Task { await updateChecker.checkForUpdates(manual: false) }
-                if store.isGistSyncConfigured {
-                    Task {
+                Task {
+                    await store.refreshGistTokenStatus()
+                    if store.isGistSyncConfigured {
                         _ = await store.syncWithGistNow()
                     }
                 }
@@ -64,24 +67,24 @@ struct GradeCalculatorApp: App {
         .defaultSize(width: 980, height: 660)
         .commands {
             CommandGroup(after: .appInfo) {
-                Button("Kiểm tra cập nhật…") {
+                Button(store.L("Kiểm tra cập nhật…", "Check for Updates…")) {
                     showUpdateSheet = true
                     Task { await updateChecker.checkForUpdates(manual: true) }
                 }
             }
             CommandGroup(replacing: .newItem) {
-                Button("Lớp học mới") {
+                Button(store.L("Lớp học mới", "New Course")) {
                     NotificationCenter.default.post(name: .requestNewCourse, object: nil)
                 }
                 .keyboardShortcut("n", modifiers: .command)
 
-                Button("Kỳ học mới") {
+                Button(store.L("Kỳ học mới", "New Semester")) {
                     showNewSemesterSheet = true
                 }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
             }
             CommandGroup(replacing: .undoRedo) {
-                Button("Hoàn tác") {
+                Button(store.L("Hoàn tác", "Undo")) {
                     if let textView = NSApp.keyWindow?.firstResponder as? NSTextView,
                        let textUndo = textView.undoManager,
                        textUndo.canUndo {
@@ -94,20 +97,20 @@ struct GradeCalculatorApp: App {
                 .disabled(!store.canUndo)
             }
             CommandGroup(after: .textEditing) {
-                Button("Tìm kiếm môn học") {
+                Button(store.L("Tìm kiếm môn học", "Search Courses")) {
                     NotificationCenter.default.post(name: .requestSearchCourses, object: nil)
                 }
                 .keyboardShortcut("f", modifiers: .command)
             }
-            CommandMenu("Lớp học") {
-                Button("Chỉnh sửa lớp đang xem") {
+            CommandMenu(store.L("Lớp học", "Course")) {
+                Button(store.L("Chỉnh sửa lớp đang xem", "Edit Current Course")) {
                     NotificationCenter.default.post(name: .requestToggleEditCourse, object: nil)
                 }
                 .keyboardShortcut("e", modifiers: .command)
                 .disabled(store.selectedCourseID == nil)
             }
             CommandGroup(replacing: .appSettings) {
-                Button("Cài đặt…") { showPresetSettingsSheet = true }
+                Button(store.L("Cài đặt…", "Settings…")) { showPresetSettingsSheet = true }
                     .keyboardShortcut(",", modifiers: .command)
             }
         }

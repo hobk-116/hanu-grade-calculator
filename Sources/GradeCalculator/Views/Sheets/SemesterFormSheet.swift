@@ -17,41 +17,45 @@ struct SemesterFormSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text(semester == nil ? "Kỳ học mới" : "Sửa kỳ học")
+            Text(semester == nil
+                 ? AppLocalization.pick("Kỳ học mới", "New Semester")
+                 : AppLocalization.pick("Sửa kỳ học", "Edit Semester"))
                 .font(.title3.weight(.semibold))
 
             Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 12) {
                 GridRow {
-                    Text("Tên kỳ học").frame(width: 115, alignment: .trailing)
-                    TextField("Tên kỳ học", text: $name, prompt: Text("Ví dụ: Spring 2027"))
+                    Text(AppLocalization.pick("Tên kỳ học", "Semester Name")).frame(width: 115, alignment: .trailing)
+                    TextField(AppLocalization.pick("Tên kỳ học", "Semester Name"), text: $name, prompt: Text(AppLocalization.pick("Ví dụ: Spring 2027", "e.g. Spring 2027")))
                         .labelsHidden().focused($nameFocused)
                 }
                 GridRow {
-                    Text("Năm học")
-                    TextField("Năm học", text: $academicYear, prompt: Text("Ví dụ: 2026-2027"))
+                    Text(AppLocalization.pick("Năm học", "Academic Year"))
+                    TextField(AppLocalization.pick("Năm học", "Academic Year"), text: $academicYear, prompt: Text(AppLocalization.pick("Ví dụ: 2026-2027", "e.g. 2026-2027")))
                         .labelsHidden()
                 }
             }
             .textFieldStyle(.roundedBorder)
 
-            Toggle("Có ngày bắt đầu", isOn: $hasStartDate)
+            Toggle(AppLocalization.pick("Có ngày bắt đầu", "Has start date"), isOn: $hasStartDate)
             if hasStartDate {
-                DatePicker("Ngày bắt đầu", selection: $startDate, displayedComponents: .date)
+                DatePicker(AppLocalization.pick("Ngày bắt đầu", "Start date"), selection: $startDate, displayedComponents: .date)
             }
-            Toggle("Có ngày kết thúc", isOn: $hasEndDate)
+            Toggle(AppLocalization.pick("Có ngày kết thúc", "Has end date"), isOn: $hasEndDate)
             if hasEndDate {
-                DatePicker("Ngày kết thúc", selection: $endDate, in: (hasStartDate ? startDate : .distantPast)..., displayedComponents: .date)
+                DatePicker(AppLocalization.pick("Ngày kết thúc", "End date"), selection: $endDate, in: (hasStartDate ? startDate : .distantPast)..., displayedComponents: .date)
             }
 
             Divider()
             HStack {
                 Spacer()
-                Button("Hủy") {
+                Button(AppLocalization.pick("Hủy", "Cancel")) {
                     dismiss()
                 }
                 .keyboardShortcut(.cancelAction)
 
-                Button(semester == nil ? "Tạo kỳ học" : "Lưu") {
+                Button(semester == nil
+                       ? AppLocalization.pick("Tạo kỳ học", "Create Semester")
+                       : AppLocalization.pick("Lưu", "Save")) {
                     onSave(name, academicYear, hasStartDate ? startDate : nil, hasEndDate ? endDate : nil)
                     dismiss()
                 }

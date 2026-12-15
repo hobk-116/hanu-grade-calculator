@@ -1,0 +1,243 @@
+import SwiftUI
+import GradeCalculatorCore
+
+struct CourseOverviewCard: View {
+    let store: GradeStore
+    let course: Course
+    let onOpen: () -> Void
+    let onEdit: () -> Void
+    let onDuplicate: () -> Void
+    let onDelete: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: onOpen) {
+            VStack(alignment: .leading, spacing: DesignTokens.spaceSM) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .top, spacing: DesignTokens.spaceS) {
+                        Text(course.name)
+                            .font(.headline)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+
+                        Spacer(minLength: 6)
+
+                        Text(course.mode.displayName)
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, DesignTokens.spaceS)
+                            .padding(.vertical, 3)
+                            .background(Color.primary.opacity(0.06))
+                            .clipShape(Capsule())
+                    }
+
+                    if let metaLine {
+                        Text(metaLine)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    } else {
+                        Text(store.L("Chưa có mã môn", "No course code"))
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                    }
+                }
+
+                scoreBlock
+                    .frame(minHeight: 42, alignment: .center)
+
+                Divider()
+
+                statusLine
+                    .frame(minHeight: 28, alignment: .center)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, minHeight: 158, alignment: .topLeading)
+            .background(Color.primary.opacity(isHovered ? 0.065 : 0.035))
+            .clipShape(RoundedRectangle(cornerRadius: DesignTokens.radiusL))
+            .overlay {
+                RoundedRectangle(cornerRadius: DesignTokens.radiusL)
+                    .strokeBorder(
+                        isHovered ? Color.accentColor.opacity(0.5) : Color(nsColor: .separatorColor).opacity(0.6),
+                        lineWidth: 1
+                    )
+            }
+            .contentShape(RoundedRectangle(cornerRadius: DesignTokens.radiusL))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            isHovered = hovering
+        }
+        .contextMenu {
+            Button(store.L("Mở chi tiết", "Open Details"), action: onOpen)
+            Button(store.L("Sửa thông tin lớp", "Edit Course"), action: onEdit)
+            Button(store.L("Nhân bản lớp", "Duplicate Course"), action: onDuplicate)
+            Divider()
+            Button(store.L("Xóa lớp học", "Delete Course"), role: .destructive, action: onDelete)
+        }
+    }
+
+    private var metaLine: String? {
+        var parts: [String] = []
+        if !course.code.isEmpty {
+            parts.append(course.code)
+        }
+        if let credits = course.credits, credits > 0 {
+            parts.append("\(credits) TC")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    }
+
+    @ViewBuilder
+    private var scoreBlock: some View {
+        if course.mode == .gamify {
+            let summary = store.gamifySummary(for: course)
+            HStack(alignment: .center, spacing: DesignTokens.spaceS) {
+                Text(GradeFormatter.formatScore(summary.grade, minFractionDigits: 1, maxFractionDigits: 1))
+                    .font(.title.weight(.bold))
+                    .monospacedDigit()
+
+                Spacer()
+
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("\(GradeFormatter.formatScore(course.totalXP, minFractionDigits: 0, maxFractionDigits: 1)) XP")
+                        .font(.caption.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                    if let tier = summary.tier {
+                        HStack(spacing: DesignTokens.spaceXS) {
+                            Circle()
+                                .fill(Color(hex: tier.colorHex))
+                                .frame(width: 7, height: 7)
+                            Text(tier.localizedTitle(for: store.language))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+            }
+        } else {
+            let summary = store.weightedSummary(for: course)
+            HStack(alignment: .center, spacing: DesignTokens.spaceS) {
+                Text(GradeFormatter.formatScore(summary.accumulatedScore, minFractionDigits: 1, maxFractionDigits: 1))
+                    .font(.title.weight(.bold))
+                    .monospacedDigit()
+
+                Spacer()
+
+                if summary.enteredCount > 0 {
+                    Text(GradeFormatter.componentSummaryLine(for: course))
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                } else {
+                    Text(store.L("Chưa có điểm", "No grades yet"))
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+        }
+    }
+
+    private func letterPill(_ letter: LetterGradeResult) -> some View {
+        let gpaText = GradeFormatter.formatScore(letter.gpa4, minFractionDigits: 1, maxFractionDigits: 1)
+        let tint = Color(hex: letter.colorHex)
+        return Text("\(letter.letter), \(gpaText)/4")
+            .font(.caption.weight(.semibold))
+            .monospacedDigit()
+            .foregroundStyle(tint)
+            .padding(.horizontal, DesignTokens.spaceS)
+            .padding(.vertical, 3)
+            .background(tint.opacity(0.16))
+            .clipShape(Capsule())
+    }
+
+    private var isSemesterEnded: Bool {
+        store.semester(containingCourseID: course.id)?.hasEnded() ?? false
+    }
+
+    @ViewBuilder
+    private var statusLine: some View {
+        if course.mode == .gamify {
+            let summary = store.gamifySummary(for: course)
+            let reachedA = summary.grade + 0.0001 >= store.data.standardPreset.gradeATargetScore
+            if reachedA || isSemesterEnded {
+                let finalLetter = summary.letterGrade ?? LetterGradeResult.from(score: summary.grade)
+                HStack(alignment: .center, spacing: DesignTokens.spaceS) {
+                    Label(
+                        finalLetter.isPassing ? store.L("Đã hoàn tất", "Completed") : store.L("Chưa đạt", "Failed"),
+                        systemImage: finalLetter.isPassing ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
+                    )
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(finalLetter.isPassing ? Color.green : Color.orange)
+
+                    Spacer(minLength: DesignTokens.spaceS)
+
+                    letterPill(finalLetter)
+                }
+            } else if let hint = summary.combinedTargetHint {
+                Text(hint)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else if let aHint = summary.gradeAHint {
+                Text(aHint)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else if summary.hasPassed {
+                Label(store.L("Đã qua môn", "Passed"), systemImage: "checkmark.circle.fill")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.green)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text(store.L("Chưa nhập XP", "No XP entered"))
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } else {
+            let summary = store.weightedSummary(for: course)
+            if let letter = summary.letterGrade, summary.allComponentsEntered {
+                HStack(alignment: .center, spacing: DesignTokens.spaceS) {
+                    Label(
+                        letter.isPassing ? store.L("Đã hoàn tất", "Completed") : store.L("Chưa đạt", "Failed"),
+                        systemImage: letter.isPassing ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
+                    )
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(letter.isPassing ? Color.green : Color.orange)
+
+                    Spacer(minLength: DesignTokens.spaceS)
+
+                    letterPill(letter)
+                }
+            } else if let hint = summary.combinedTargetHint {
+                Text(hint)
+                    .font(.caption)
+                    .foregroundStyle(summary.isPassingImpossible ? Color.orange : Color.secondary)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else if summary.enteredCount > 0 {
+                Text(store.L(
+                    "Đã nhập \(summary.enteredCount)/\(course.components.count) đầu điểm",
+                    "Entered \(summary.enteredCount)/\(course.components.count) components"
+                ))
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text(store.L("Chưa nhập điểm thành phần", "No component grades yet"))
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+}

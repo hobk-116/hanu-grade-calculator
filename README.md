@@ -48,7 +48,7 @@ Mọi đầu điểm thành phần, điểm tổng kết môn (cả Mặc địn
 
 ## Yêu cầu môi trường
 
-- macOS 27 trở lên (cho bản Mac) và iOS 17 trở lên (cho bản iPhone).
+- macOS 14 trở lên (cho bản Mac) và iOS 17 trở lên (cho bản iPhone).
 - Xcode 27 và Swift 6.4 trở lên khi biên dịch từ mã nguồn.
 
 ## Chạy kiểm thử và đóng gói
@@ -59,13 +59,13 @@ Chạy toàn bộ kiểm thử phần lõi và logic đồng bộ:
 swift test
 ```
 
-Đóng gói ứng dụng macOS `build/Grade Calculator.app` và tệp nén `build/GradeCalculator-0.1.2-macOS.zip`:
+Đóng gói ứng dụng macOS `build/Grade Calculator.app` và tệp nén `build/GradeCalculator-0.2.0-macOS.zip`:
 
 ```bash
 ./scripts/build_app.sh
 ```
 
-Đóng gói tệp iOS chưa ký `build/GradeCalculator-0.1.2-unsigned.ipa`:
+Đóng gói tệp iOS chưa ký `build/GradeCalculator-0.2.0-unsigned.ipa`:
 
 ```bash
 ./scripts/build_ipa.sh
@@ -80,9 +80,9 @@ Sau khi đóng gói, tạo gói Delta từ bản macOS cũ và mới, rồi tạ
 
 ## Ký và cài đặt tệp `.ipa` lên iPhone
 
-Tệp xuất ra tại `build/GradeCalculator-0.1.2-unsigned.ipa` chưa ký mã để bạn tự ký bằng chứng chỉ sẵn có:
+Tệp xuất ra tại `build/GradeCalculator-0.2.0-unsigned.ipa` chưa ký mã để bạn tự ký bằng chứng chỉ sẵn có:
 
-1. Ký trực tiếp bằng công cụ trên iPhone hoặc máy tính như Feather, ESign, Sideloadly, SideStore hoặc AltStore bằng cách nạp tệp `build/GradeCalculator-0.1.2-unsigned.ipa`, chọn chứng chỉ `.p12` cùng `.mobileprovision` (hoặc tài khoản Apple ID) rồi cài đặt.
+1. Ký trực tiếp bằng công cụ trên iPhone hoặc máy tính như Feather, ESign, Sideloadly, SideStore hoặc AltStore bằng cách nạp tệp `build/GradeCalculator-0.2.0-unsigned.ipa`, chọn chứng chỉ `.p12` cùng `.mobileprovision` (hoặc tài khoản Apple ID) rồi cài đặt.
 2. Ký bằng Xcode: mở `GradeCalculatorIOS.xcodeproj`, chọn target `GradeCalculatorIOS`, vào mục Signing & Capabilities để chọn Team của bạn, cắm iPhone rồi nhấn Run.
 3. Ký bằng dòng lệnh trên Mac (khi đã nhập chứng chỉ vào Keychain và có tệp `embedded.mobileprovision`): giải nén `.ipa`, chép hồ sơ vào `Payload/Grade Calculator.app/embedded.mobileprovision`, chạy `codesign -f -s "<Tên chứng chỉ>" --entitlements entitlements.plist "Payload/Grade Calculator.app"` rồi nén lại thư mục `Payload` thành tệp `.ipa` đã ký.
 

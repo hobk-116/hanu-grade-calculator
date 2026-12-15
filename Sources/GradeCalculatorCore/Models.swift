@@ -8,8 +8,12 @@ public enum GradingMode: String, Codable, CaseIterable, Identifiable, Sendable {
     public var id: String { rawValue }
 
     public var displayName: String {
+        displayName(for: AppLocalization.currentLanguage)
+    }
+
+    public func displayName(for language: AppLanguage) -> String {
         switch self {
-        case .standard: return "Mặc định"
+        case .standard: return language.pick("Mặc định", "Default")
         case .gamify: return "Gamify"
         case .custom: return "Custom"
         }
@@ -188,7 +192,7 @@ public struct Course: Identifiable, Codable, Equatable, Sendable {
             return min(Self.maxXPValue, partial + safeItem)
         }
         let sum = min(Self.maxXPValue, safeBase + itemsSum)
-        return (sum * 10).rounded() / 10.0
+        return GradeFormatter.roundToTenth(sum)
     }
 }
 
@@ -243,14 +247,21 @@ public struct Semester: Identifiable, Codable, Equatable, Sendable {
         return true
     }
 
+    public func hasEnded(referenceDate: Date = .now, calendar: Calendar = .current) -> Bool {
+        guard let endDate else { return false }
+        return calendar.startOfDay(for: referenceDate) > calendar.startOfDay(for: endDate)
+    }
+
     public var formattedDateRange: String? {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "vi_VN")
-        formatter.dateFormat = "dd/MM/yyyy"
+        formattedDateRange(for: AppLocalization.currentLanguage)
+    }
+
+    public func formattedDateRange(for language: AppLanguage) -> String? {
+        let style = Date.FormatStyle(date: .numeric, time: .omitted).locale(language.locale)
         switch (startDate, endDate) {
-        case let (start?, end?): return "\(formatter.string(from: start)) - \(formatter.string(from: end))"
-        case let (start?, nil): return "Từ \(formatter.string(from: start))"
-        case let (nil, end?): return "Đến \(formatter.string(from: end))"
+        case let (start?, end?): return "\(start.formatted(style)) - \(end.formatted(style))"
+        case let (start?, nil): return language.pick("Từ \(start.formatted(style))", "From \(start.formatted(style))")
+        case let (nil, end?): return language.pick("Đến \(end.formatted(style))", "Until \(end.formatted(style))")
         case (nil, nil): return nil
         }
     }
@@ -412,6 +423,27 @@ public struct GamifyTierConfig: Identifiable, Codable, Equatable, Sendable {
         }
         return "\(GradeFormatter.formatScore(minGrade, minFractionDigits: 1)) - \(GradeFormatter.formatScore(maxGrade, minFractionDigits: 1))"
     }
+
+    /// Tách tên các bậc Rank mặc định thành 2 ngôn ngữ độc lập; giữ nguyên tên tùy chỉnh của người dùng.
+    public func localizedTitle(for language: AppLanguage = AppLocalization.currentLanguage) -> String {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch trimmed.lowercased() {
+        case "plastic - nhựa", "plastic", "nhựa":
+            return language.pick("Nhựa", "Plastic")
+        case "bronze - đồng", "bronze", "đồng":
+            return language.pick("Đồng", "Bronze")
+        case "gold - vàng", "gold", "vàng":
+            return language.pick("Vàng", "Gold")
+        case "diamond - kim cương", "diamond", "kim cương":
+            return language.pick("Kim cương", "Diamond")
+        case "elite - tinh anh", "elite", "tinh anh":
+            return language.pick("Tinh anh", "Elite")
+        case "challenger - thách đấu", "challenger", "thách đấu":
+            return language.pick("Thách đấu", "Challenger")
+        default:
+            return title
+        }
+    }
 }
 
 public struct GamifyPreset: Codable, Equatable, Sendable {
@@ -421,6 +453,22 @@ public struct GamifyPreset: Codable, Equatable, Sendable {
     public init(tiers: [GamifyTierConfig], passingXP: Double = 50) {
         self.tiers = tiers
         self.passingXP = passingXP
+    }
+
+    public mutating func appendNewTier() {
+        let newTierTitle = AppLocalization.pick("Bậc mới", "New Tier")
+        var sorted = tiers.sorted { $0.minXP < $1.minXP }
+        if var last = sorted.popLast() {
+            let cap = last.maxXP ?? min(Course.maxXPValue - 1, last.minXP + 19)
+            last.maxXP = cap
+            sorted.append(last)
+            sorted.append(GamifyTierConfig(title: newTierTitle, minXP: min(Course.maxXPValue, cap + 1),
+                maxXP: nil, minGrade: min(10, last.maxGrade), maxGrade: 10, colorHex: "#6366F1"))
+            tiers = sorted
+        } else {
+            tiers = [GamifyTierConfig(title: newTierTitle, minXP: 1, maxXP: nil,
+                minGrade: 0.1, maxGrade: 10, colorHex: "#6366F1")]
+        }
     }
 
     public static let defaultPreset = GamifyPreset(
@@ -484,10 +532,10 @@ public struct GamifyPreset: Codable, Equatable, Sendable {
     /// Kiểm tra danh sách bậc Rank tăng dần nghiêm ngặt, không chồng chéo và ngưỡng điểm hợp lệ.
     public func validate() -> String? {
         guard !tiers.isEmpty else {
-            return "Cần ít nhất 1 bậc Rank Gamify."
+            return AppLocalization.pick("Cần ít nhất 1 bậc Rank Gamify.", "At least 1 Gamify Rank tier is required.")
         }
         guard passingXP.isFinite && passingXP > 0 else {
-            return "Ngưỡng XP qua môn phải lớn hơn 0."
+            return AppLocalization.pick("Ngưỡng XP qua môn phải lớn hơn 0.", "Passing XP threshold must be greater than 0.")
         }
 
         let ordered = tiers.sorted { $0.minXP < $1.minXP }
@@ -496,39 +544,69 @@ public struct GamifyPreset: Codable, Equatable, Sendable {
 
         for (index, tier) in ordered.enumerated() {
             if tier.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return "Tên bậc Rank không được để trống."
+                return AppLocalization.pick("Tên bậc Rank không được để trống.", "Rank tier name cannot be empty.")
             }
+            let tierName = tier.localizedTitle()
             if !tier.minXP.isFinite || tier.minXP < 0 || tier.minXP > Course.maxXPValue {
-                return "Min XP của \"\(tier.title)\" phải nằm trong 0 đến \(Int(Course.maxXPValue))."
+                return AppLocalization.pick(
+                    "Min XP của \"\(tierName)\" phải nằm trong 0 đến \(Int(Course.maxXPValue)).",
+                    "Min XP of \"\(tierName)\" must be between 0 and \(Int(Course.maxXPValue))."
+                )
             }
             if let maxXP = tier.maxXP {
                 if !maxXP.isFinite || maxXP < tier.minXP {
-                    return "Max XP của \"\(tier.title)\" phải lớn hơn hoặc bằng Min XP."
+                    return AppLocalization.pick(
+                        "Max XP của \"\(tierName)\" phải lớn hơn hoặc bằng Min XP.",
+                        "Max XP of \"\(tierName)\" must be greater than or equal to Min XP."
+                    )
                 }
                 if maxXP > Course.maxXPValue {
-                    return "Max XP của \"\(tier.title)\" không được vượt quá \(Int(Course.maxXPValue))."
+                    return AppLocalization.pick(
+                        "Max XP của \"\(tierName)\" không được vượt quá \(Int(Course.maxXPValue)).",
+                        "Max XP of \"\(tierName)\" cannot exceed \(Int(Course.maxXPValue))."
+                    )
                 }
             }
             if tier.maxXP == nil && index < ordered.count - 1 {
-                return "Chỉ bậc cao nhất mới được để trống Max XP."
+                return AppLocalization.pick(
+                    "Chỉ bậc cao nhất mới được để trống Max XP.",
+                    "Only the highest tier can have an empty Max XP."
+                )
             }
             if let prevMax = previousMaxXP {
                 if tier.minXP <= prevMax {
-                    return "Khoảng XP của \"\(tier.title)\" bị trùng hoặc chồng chéo với bậc trước."
+                    return AppLocalization.pick(
+                        "Khoảng XP của \"\(tierName)\" bị trùng hoặc chồng chéo với bậc trước.",
+                        "XP range of \"\(tierName)\" overlaps with the previous tier."
+                    )
                 }
                 if tier.minXP > prevMax + 1.0001 {
-                    return "Khoảng XP giữa bậc trước (\(GradeFormatter.formatScore(prevMax, maxFractionDigits: 1))) và \"\(tier.title)\" (\(GradeFormatter.formatScore(tier.minXP, maxFractionDigits: 1))) không được có khoảng trống."
+                    let prevText = GradeFormatter.formatScore(prevMax, maxFractionDigits: 1)
+                    let minText = GradeFormatter.formatScore(tier.minXP, maxFractionDigits: 1)
+                    return AppLocalization.pick(
+                        "Khoảng XP giữa bậc trước (\(prevText)) và \"\(tierName)\" (\(minText)) không được có khoảng trống.",
+                        "There cannot be a gap between the previous tier (\(prevText)) and \"\(tierName)\" (\(minText))."
+                    )
                 }
             }
             if index > 0, ordered[index - 1].minXP == tier.minXP {
-                return "Các bậc không được trùng Min XP."
+                return AppLocalization.pick(
+                    "Các bậc không được trùng Min XP.",
+                    "Tiers cannot have duplicate Min XP."
+                )
             }
             if !tier.minGrade.isFinite || !tier.maxGrade.isFinite ||
                 tier.minGrade < 0 || tier.maxGrade > 10 || tier.minGrade > tier.maxGrade {
-                return "Khoảng điểm của \"\(tier.title)\" phải nằm trong 0 đến 10 và Min <= Max."
+                return AppLocalization.pick(
+                    "Khoảng điểm của \"\(tierName)\" phải nằm trong 0 đến 10 và Min <= Max.",
+                    "Grade range of \"\(tierName)\" must be within 0 to 10 with Min <= Max."
+                )
             }
             if let prevGrade = previousMaxGrade, tier.minGrade < prevGrade {
-                return "Điểm tối thiểu của \"\(tier.title)\" phải lớn hơn hoặc bằng điểm tối đa bậc trước."
+                return AppLocalization.pick(
+                    "Điểm tối thiểu của \"\(tierName)\" phải lớn hơn hoặc bằng điểm tối đa bậc trước.",
+                    "Min grade of \"\(tierName)\" must be greater than or equal to the previous tier's max grade."
+                )
             }
             previousMaxXP = tier.maxXP
             previousMaxGrade = tier.maxGrade
@@ -564,16 +642,15 @@ public enum GradeFormatter {
         }
     }
 
-    public static func formatScore(_ value: Double, minFractionDigits: Int = 0, maxFractionDigits: Int = 2) -> String {
-        let rounded = (value * 100).rounded() / 100.0
-        let formatter = NumberFormatter()
-        formatter.locale = Locale(identifier: "vi_VN")
-        formatter.usesGroupingSeparator = false
-        formatter.decimalSeparator = ","
-        formatter.numberStyle = .decimal
-        formatter.minimumFractionDigits = minFractionDigits
-        formatter.maximumFractionDigits = maxFractionDigits
-        return formatter.string(from: NSNumber(value: rounded)) ?? String(format: "%.2f", rounded).replacingOccurrences(of: ".", with: ",")
+    public static func formatScore(
+        _ value: Double,
+        minFractionDigits: Int = 0,
+        maxFractionDigits: Int = 2,
+        locale: Locale = AppLocalization.currentLanguage.locale
+    ) -> String {
+        value.formatted(.number.locale(locale)
+            .grouping(.never)
+            .precision(.fractionLength(minFractionDigits...maxFractionDigits)))
     }
 
     /// Hỗ trợ phân tích số thập phân dùng cả dấu '.' và dấu ',' khi người dùng gõ.
@@ -588,7 +665,7 @@ public enum GradeFormatter {
     /// Rút gọn tên đầu điểm hiển thị gọn trên Sidebar (vd: "Chuyên cần" -> "CC", "Thực hành 1" -> "TH1").
     public static func shortComponentLabel(_ name: String) -> String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return "ĐĐ" }
+        guard !trimmed.isEmpty else { return AppLocalization.pick("ĐĐ", "Comp") }
         if trimmed.count <= 4 {
             return trimmed
         }
@@ -602,7 +679,7 @@ public enum GradeFormatter {
                 if first.isNumber {
                     result.append(contentsOf: word)
                 } else {
-                    let upper = String(first).uppercased(with: Locale(identifier: "vi_VN"))
+                    let upper = String(first).uppercased(with: AppLocalization.currentLanguage.locale)
                     result.append(upper)
                 }
             }
@@ -625,7 +702,10 @@ public struct LetterGradeResult: Equatable, Sendable {
 
     public var displayText: String {
         let gpaText = GradeFormatter.formatScore(gpa4, minFractionDigits: 1, maxFractionDigits: 1)
-        return "Xếp loại: \(letter) (\(gpaText)/4, \(isPassing ? "Đạt" : "Không đạt"))"
+        return AppLocalization.pick(
+            "Xếp loại: \(letter) (\(gpaText)/4, \(isPassing ? "Đạt" : "Không đạt"))",
+            "Grade: \(letter) (\(gpaText)/4, \(isPassing ? "Pass" : "Fail"))"
+        )
     }
 
     /// Màu chuyển dần theo nhóm: Đỏ (F, D) -> Vàng (D+, C, C+, B) -> Xanh (B+, A, A+).
@@ -679,15 +759,5 @@ public struct LetterGradeResult: Equatable, Sendable {
         default:
             return LetterGradeResult(letter: "F", gpa4: 0.0, isPassing: false)
         }
-    }
-}
-
-public extension Int {
-    func saturatingAdd(_ other: Int) -> Int {
-        let (result, overflow) = self.addingReportingOverflow(other)
-        if overflow {
-            return other >= 0 ? Int.max : Int.min
-        }
-        return result
     }
 }

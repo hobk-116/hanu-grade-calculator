@@ -14,24 +14,33 @@ public enum GistSyncError: LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .missingToken:
-            return "Chưa có GitHub Token để đồng bộ."
+            return AppLocalization.pick("Chưa có GitHub Token để đồng bộ.", "Missing GitHub Token for sync.")
         case .invalidGistID:
-            return "Gist ID không hợp lệ."
+            return AppLocalization.pick("Gist ID không hợp lệ.", "Invalid Gist ID.")
         case .unauthorized:
-            return "GitHub Token không hợp lệ hoặc đã hết hạn. Hãy kiểm tra hoặc tạo token mới."
+            return AppLocalization.pick(
+                "GitHub Token không hợp lệ hoặc đã hết hạn. Hãy kiểm tra hoặc tạo token mới.",
+                "GitHub Token is invalid or expired. Please check or generate a new token."
+            )
         case .forbiddenMissingScope:
-            return "GitHub Token thiếu quyền gist. Hãy cấp quyền gist khi tạo token."
+            return AppLocalization.pick(
+                "GitHub Token thiếu quyền gist. Hãy cấp quyền gist khi tạo token.",
+                "GitHub Token is missing the 'gist' scope. Please grant gist permission when creating the token."
+            )
         case .gistNotFound:
-            return "Không tìm thấy Gist theo ID đã nhập hoặc token không có quyền truy cập Gist này."
+            return AppLocalization.pick(
+                "Không tìm thấy Gist theo ID đã nhập hoặc token không có quyền truy cập Gist này.",
+                "Gist not found for the entered ID, or token lacks access."
+            )
         case .missingStoreFileInGist:
-            return "Gist đã chọn không chứa tệp store.json."
+            return AppLocalization.pick("Gist đã chọn không chứa tệp store.json.", "Selected Gist does not contain store.json.")
         case .invalidResponse:
-            return "Phản hồi từ GitHub không hợp lệ."
+            return AppLocalization.pick("Phản hồi từ GitHub không hợp lệ.", "Invalid response from GitHub.")
         case .serverError(let statusCode, let message):
             if let message, !message.isEmpty {
-                return "Lỗi GitHub (\(statusCode)): \(message)"
+                return AppLocalization.pick("Lỗi GitHub (\(statusCode)): \(message)", "GitHub error (\(statusCode)): \(message)")
             }
-            return "Lỗi kết nối GitHub (mã \(statusCode))."
+            return AppLocalization.pick("Lỗi kết nối GitHub (mã \(statusCode)).", "GitHub connection error (code \(statusCode)).")
         }
     }
 }
@@ -56,13 +65,21 @@ public enum GistFetchResult: Sendable, Equatable {
 }
 
 public protocol GistTokenStorage: Sendable {
-    func saveToken(_ token: String) throws
-    func loadToken() -> String?
-    func deleteToken()
+    func saveToken(_ token: String) async throws
+    func loadToken() async throws -> String?
+    func deleteToken() async throws
+}
+
+public struct KeychainError: LocalizedError, Sendable {
+    public let status: OSStatus
+    public init(status: OSStatus) { self.status = status }
+    public var errorDescription: String? {
+        "Lỗi Keychain (mã \(status)): \(SecCopyErrorMessageString(status, nil) as String? ?? "Không xác định")"
+    }
 }
 
 /// Lưu GitHub Personal Access Token trong Apple Keychain (tách biệt khỏi UserDefaults và tệp store.json).
-public struct KeychainGistTokenStorage: GistTokenStorage {
+public actor KeychainGistTokenStorage: GistTokenStorage {
     private let service: String
     private let account: String
 
@@ -86,23 +103,23 @@ public struct KeychainGistTokenStorage: GistTokenStorage {
             kSecAttrAccount as String: account
         ]
 
-        SecItemDelete(query as CFDictionary)
-
         var attributes = query
         attributes[kSecValueData as String] = data
-        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-
-        let status = SecItemAdd(attributes as CFDictionary, nil)
+        var update: [String: Any] = [kSecValueData as String: data]
+        #if os(iOS)
+        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        update[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        #endif
+        let addStatus = SecItemAdd(attributes as CFDictionary, nil)
+        let status = addStatus == errSecDuplicateItem
+            ? SecItemUpdate(query as CFDictionary, update as CFDictionary)
+            : addStatus
         guard status == errSecSuccess else {
-            throw NSError(
-                domain: NSOSStatusErrorDomain,
-                code: Int(status),
-                userInfo: [NSLocalizedDescriptionKey: "Không thể lưu token vào Keychain (mã \(status))."]
-            )
+            throw KeychainError(status: status)
         }
     }
 
-    public func loadToken() -> String? {
+    public func loadToken() throws -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -113,22 +130,26 @@ public struct KeychainGistTokenStorage: GistTokenStorage {
 
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
-        guard status == errSecSuccess,
-              let data = item as? Data,
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess else { throw KeychainError(status: status) }
+        guard let data = item as? Data,
               let token = String(data: data, encoding: .utf8),
               !token.isEmpty else {
-            return nil
+            throw KeychainError(status: errSecDecode)
         }
         return token
     }
 
-    public func deleteToken() {
+    public func deleteToken() throws {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account
         ]
-        SecItemDelete(query as CFDictionary)
+        let status = SecItemDelete(query as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw KeychainError(status: status)
+        }
     }
 }
 
@@ -137,6 +158,21 @@ public protocol GistRemoteClient: Sendable {
     func createSecretGist(storeJSON: Data, token: String) async throws -> GistSnapshot
     func fetchGist(gistID: String, token: String, ifNoneMatch: String?) async throws -> GistFetchResult
     func updateGist(gistID: String, storeJSON: Data, token: String) async throws -> GistSnapshot
+}
+
+private final class GistRedirectDelegate: NSObject, URLSessionTaskDelegate, Sendable {
+    static func isTrusted(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == "https"
+            && url.user == nil && url.password == nil
+            && (url.port == nil || url.port == 443)
+            && ["gist.githubusercontent.com", "api.github.com"].contains(url.host?.lowercased() ?? "")
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(request.url.map(Self.isTrusted) == true ? request : nil)
+    }
 }
 
 public struct GitHubGistHTTPClient: GistRemoteClient {
@@ -192,21 +228,11 @@ public struct GitHubGistHTTPClient: GistRemoteClient {
         let (data, http) = try await perform(request)
         try validateStatus(http, data: data)
 
-        let dto = try JSONDecoder().decode(GistDetailDTO.self, from: data)
-        let contentData = try await extractStoreData(from: dto, token: token)
-        return GistSnapshot(
-            gistID: dto.id,
-            contentData: contentData,
-            etag: http.value(forHTTPHeaderField: "ETag"),
-            updatedAt: dto.updatedAt
-        )
+        return try await snapshot(from: data, response: http, token: token)
     }
 
     public func fetchGist(gistID: String, token: String, ifNoneMatch: String?) async throws -> GistFetchResult {
-        let cleanID = gistID.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanID.isEmpty, cleanID.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil else {
-            throw GistSyncError.invalidGistID
-        }
+        let cleanID = try Self.validatedID(gistID)
 
         let url = baseURL.appendingPathComponent("gists").appendingPathComponent(cleanID)
         var request = makeRequest(url: url, method: "GET", token: token)
@@ -220,23 +246,11 @@ public struct GitHubGistHTTPClient: GistRemoteClient {
         }
         try validateStatus(http, data: data)
 
-        let dto = try JSONDecoder().decode(GistDetailDTO.self, from: data)
-        let contentData = try await extractStoreData(from: dto, token: token)
-        return .updated(
-            GistSnapshot(
-                gistID: dto.id,
-                contentData: contentData,
-                etag: http.value(forHTTPHeaderField: "ETag"),
-                updatedAt: dto.updatedAt
-            )
-        )
+        return .updated(try await snapshot(from: data, response: http, token: token))
     }
 
     public func updateGist(gistID: String, storeJSON: Data, token: String) async throws -> GistSnapshot {
-        let cleanID = gistID.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanID.isEmpty, cleanID.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil else {
-            throw GistSyncError.invalidGistID
-        }
+        let cleanID = try Self.validatedID(gistID)
         guard let contentString = String(data: storeJSON, encoding: .utf8) else {
             throw GistSyncError.invalidResponse
         }
@@ -252,14 +266,21 @@ public struct GitHubGistHTTPClient: GistRemoteClient {
         let (data, http) = try await perform(request)
         try validateStatus(http, data: data)
 
+        return try await snapshot(from: data, response: http, token: token)
+    }
+
+    private static func validatedID(_ id: String) throws -> String {
+        let clean = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard clean.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil else {
+            throw GistSyncError.invalidGistID
+        }
+        return clean
+    }
+
+    private func snapshot(from data: Data, response: HTTPURLResponse, token: String) async throws -> GistSnapshot {
         let dto = try JSONDecoder().decode(GistDetailDTO.self, from: data)
-        let contentData = try await extractStoreData(from: dto, token: token)
-        return GistSnapshot(
-            gistID: dto.id,
-            contentData: contentData,
-            etag: http.value(forHTTPHeaderField: "ETag"),
-            updatedAt: dto.updatedAt
-        )
+        return GistSnapshot(gistID: dto.id, contentData: try await extractStoreData(from: dto, token: token),
+                            etag: response.value(forHTTPHeaderField: "ETag"), updatedAt: dto.updatedAt)
     }
 
     private func makeRequest(url: URL, method: String, token: String) -> URLRequest {
@@ -303,8 +324,13 @@ public struct GitHubGistHTTPClient: GistRemoteClient {
             throw GistSyncError.missingStoreFileInGist
         }
         if file.truncated == true, let rawURLString = file.rawURL, let rawURL = URL(string: rawURLString) {
+            guard GistRedirectDelegate.isTrusted(rawURL) else { throw GistSyncError.invalidResponse }
             let req = makeRequest(url: rawURL, method: "GET", token: token)
-            let (rawData, http) = try await perform(req)
+            let (rawData, response) = try await session.data(for: req, delegate: GistRedirectDelegate())
+            guard let http = response as? HTTPURLResponse,
+                  let finalURL = http.url, GistRedirectDelegate.isTrusted(finalURL) else {
+                throw GistSyncError.invalidResponse
+            }
             try validateStatus(http, data: rawData)
             return rawData
         }

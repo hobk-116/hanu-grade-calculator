@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 public enum StorageLocationMode: Equatable, Sendable {
     case localDefault
@@ -12,7 +13,7 @@ public enum StorageLocationMode: Equatable, Sendable {
     public var displayName: String {
         switch self {
         case .localDefault:
-            return "Lưu cục bộ trên thiết bị"
+            return AppLocalization.pick("Lưu cục bộ trên thiết bị", "Saved locally on device")
         case .syncedFolder(let name, _):
             return name
         }
@@ -66,7 +67,10 @@ public extension AppData {
     }
 
     var briefSummary: String {
-        "\(semesters.count) kỳ học, \(totalCourseCount) môn học"
+        AppLocalization.pick(
+            "\(semesters.count) kỳ học, \(totalCourseCount) môn học",
+            "\(semesters.count) semesters, \(totalCourseCount) courses"
+        )
     }
 }
 
@@ -231,7 +235,10 @@ public enum CoordinatedFileIO {
                         domain: "GradeCalculator.Sync",
                         code: 1001,
                         userInfo: [
-                            NSLocalizedDescriptionKey: "Tệp store.json trên iCloud Drive chưa tải xong về thiết bị. Hãy chờ tải xong rồi thử lại."
+                            NSLocalizedDescriptionKey: AppLocalization.pick(
+                                "Tệp store.json trên iCloud Drive chưa tải xong về thiết bị. Hãy chờ tải xong rồi thử lại.",
+                                "store.json on iCloud Drive has not finished downloading. Please wait and try again."
+                            )
                         ]
                     )
                 } else {
@@ -298,7 +305,10 @@ public enum CoordinatedFileIO {
                         domain: "GradeCalculator.Sync",
                         code: 1002,
                         userInfo: [
-                            NSLocalizedDescriptionKey: "Tệp store.json trên iCloud Drive chưa tải xong nên tạm dừng ghi để tránh mất dữ liệu."
+                            NSLocalizedDescriptionKey: AppLocalization.pick(
+                                "Tệp store.json trên iCloud Drive chưa tải xong nên tạm dừng ghi để tránh mất dữ liệu.",
+                                "store.json on iCloud Drive has not finished downloading; writing paused to prevent data loss."
+                            )
                         ]
                     )
                 } else {
@@ -382,8 +392,12 @@ final class StoreFilePresenter: NSObject, NSFilePresenter, @unchecked Sendable {
 final class SyncResourceLease: @unchecked Sendable {
     let folderURL: URL
     private let didStartSecurityScope: Bool
-    private(set) var presenter: StoreFilePresenter?
-    private var isStopped = false
+    private struct State {
+        var presenter: StoreFilePresenter?
+        var isStopped = false
+    }
+    private let state = OSAllocatedUnfairLock(initialState: State())
+    var presenter: StoreFilePresenter? { state.withLock { $0.presenter } }
 
     init(folderURL: URL, didStartSecurityScope: Bool) {
         self.folderURL = folderURL
@@ -391,24 +405,34 @@ final class SyncResourceLease: @unchecked Sendable {
     }
 
     func attachPresenter(_ presenter: StoreFilePresenter) {
-        detachPresenter()
-        self.presenter = presenter
-        NSFileCoordinator.addFilePresenter(presenter)
+        state.withLock { state in
+            guard !state.isStopped else { return }
+            if let previous = state.presenter { NSFileCoordinator.removeFilePresenter(previous) }
+            state.presenter = presenter
+            NSFileCoordinator.addFilePresenter(presenter)
+        }
     }
 
     func detachPresenter() {
-        if let presenter {
-            NSFileCoordinator.removeFilePresenter(presenter)
-            self.presenter = nil
+        state.withLock { state in
+            if let presenter = state.presenter {
+                NSFileCoordinator.removeFilePresenter(presenter)
+                state.presenter = nil
+            }
         }
     }
 
     func release() {
-        guard !isStopped else { return }
-        isStopped = true
-        detachPresenter()
-        if didStartSecurityScope {
-            folderURL.stopAccessingSecurityScopedResource()
+        state.withLock { state in
+            guard !state.isStopped else { return }
+            state.isStopped = true
+            if let presenter = state.presenter {
+                NSFileCoordinator.removeFilePresenter(presenter)
+                state.presenter = nil
+            }
+            if didStartSecurityScope {
+                folderURL.stopAccessingSecurityScopedResource()
+            }
         }
     }
 
@@ -466,11 +490,13 @@ public enum AppDataMerger {
     private static func pickRicherCourse(local: Course, remote: Course) -> Course {
         if local == remote { return local }
 
-        if let localDate = local.lastGamifyXPUpdatedAt, let remoteDate = remote.lastGamifyXPUpdatedAt {
-            if remoteDate > localDate { return remote }
-            if localDate > remoteDate { return local }
-        } else if remote.lastGamifyXPUpdatedAt != nil && local.lastGamifyXPUpdatedAt == nil {
-            return remote
+        if local.mode == .gamify && remote.mode == .gamify {
+            if let localDate = local.lastGamifyXPUpdatedAt, let remoteDate = remote.lastGamifyXPUpdatedAt {
+                if remoteDate > localDate { return remote }
+                if localDate > remoteDate { return local }
+            } else if remote.lastGamifyXPUpdatedAt != nil && local.lastGamifyXPUpdatedAt == nil {
+                return remote
+            }
         }
 
         let localScoreCount = local.components.filter { $0.score != nil }.count

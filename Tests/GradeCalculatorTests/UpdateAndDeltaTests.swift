@@ -2,25 +2,34 @@ import Foundation
 import Testing
 @testable import GradeCalculatorCore
 
+@Suite struct UpdateAndDeltaTests {
 @Test func updateVersionAndSecurity() throws {
     #expect(try #require(AppVersion(parsing: "0.1.9")) < #require(AppVersion(parsing: "0.1.10")))
     #expect(AppVersion(parsing: "v0.1.2", build: 7)?.displayString == "0.1.2 (Build 7)")
+    #expect(AppVersion(parsing: "0.2.0-beta.1", build: 8)?.releaseString == "0.2.0-beta.1")
+    #expect(AppVersion(parsing: "0.2.0-beta.1", build: 8)?.shortString == "0.2.0")
+    #expect(AppVersion(parsing: "0.2.0-beta.1", build: 8)?.displayString == "0.2.0-beta.1 (Build 8)")
     #expect(try #require(AppVersion(parsing: "0.1.2-beta")) < #require(AppVersion(parsing: "0.1.2")))
     #expect(AppVersion(parsing: "0.1.2+abc")?.shortString == "0.1.2")
     #expect(try #require(AppVersion(parsing: "0.1.2-rc.2+abc")) < #require(AppVersion(parsing: "0.1.2-rc.10")))
     #expect(try #require(AppVersion(parsing: "0.1.2-rc.10")) < #require(AppVersion(parsing: "0.1.2")))
     #expect(try #require(AppVersion(parsing: "0.1.2", build: 6)) < #require(AppVersion(parsing: "0.1.2", build: 7)))
-    #expect(UpdateSecurityPolicy.isAllowedDownloadURL(URL(string: "https://github.com/file")!))
-    #expect(!UpdateSecurityPolicy.isAllowedDownloadURL(URL(string: "https://github.com.example.org/file")!))
-    #expect(!UpdateSecurityPolicy.isSafeRelativePath("../evil"))
+    #expect(UpdateSecurityPolicy.isAllowedDownloadURL(try #require(URL(string: "https://github.com/file"))))
+    #expect(UpdateSecurityPolicy.isAllowedDownloadURL(try #require(URL(string: "https://github.com.example.org/file"))) == false)
+    #expect(UpdateSecurityPolicy.isSafeRelativePath("../evil") == false)
     #expect(UpdateCrypto.sha256Hex(of: Data("abc".utf8)) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
 }
 
-@Test @MainActor func currentSemesterSelection() {
+@Test @MainActor func currentSemesterSelection() throws {
     let start = Date(timeIntervalSince1970: 1_800_000_000)
     let old = Semester(name: "Cũ", academicYear: "2026", startDate: start.addingTimeInterval(-500_000), endDate: start.addingTimeInterval(500_000))
     let recent = Semester(name: "Mới", academicYear: "2026", startDate: start.addingTimeInterval(-100_000), endDate: start.addingTimeInterval(500_000))
-    let store = GradeStore(storageURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+    let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: tempURL) }
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let store = GradeStore(storageURL: tempURL, bookmarkDefaults: defaults, enableBookmarkRestore: false)
     store.data.semesters = [old, recent]
     #expect(store.currentSemester(referenceDate: start)?.id == recent.id)
     #expect(store.currentSemester(referenceDate: start, preferredID: old.id)?.id == old.id)
@@ -45,8 +54,8 @@ private struct FailingUpdateClient: UpdateRemoteClient {
     }
 }
 
-@Test @MainActor func manualUpdateFailuresAreNotUpToDate() async throws {
-    for error in [UpdateCheckError.rateLimited, .offline] {
+@Test(arguments: [UpdateCheckError.rateLimited, .offline])
+@MainActor func manualUpdateFailuresAreNotUpToDate(error: UpdateCheckError) async throws {
         let suite = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -54,10 +63,9 @@ private struct FailingUpdateClient: UpdateRemoteClient {
         await checker.checkForUpdates(manual: true)
         guard case .failed(let message) = checker.state else {
             Issue.record("Kiểm tra thủ công phải báo lỗi.")
-            continue
+            return
         }
         #expect(message == error.localizedDescription)
-    }
 }
 
 @Test @MainActor func updateCheckerRetriesAndThrottles() async throws {
@@ -71,7 +79,7 @@ private struct FailingUpdateClient: UpdateRemoteClient {
     await checker.checkForUpdates(manual: true)
     #expect(checker.hasUnignoredUpdate)
     checker.skipVersion("0.1.3")
-    #expect(!checker.hasUnignoredUpdate)
+    #expect(checker.hasUnignoredUpdate == false)
     await checker.checkForUpdates(manual: false)
     #expect(await client.calls.count == 2)
     await checker.checkForUpdates(manual: true)
@@ -103,7 +111,11 @@ private final class ReleaseURLProtocol: URLProtocol, @unchecked Sendable {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
-        let url = request.url!
+        guard let url = request.url,
+              let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["ETag": "abc"]) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
         Self.lock.lock()
         let isManifest = url.lastPathComponent == "update-manifest.json"
         let data = isManifest ? Self.manifestData : Self.releaseData
@@ -114,7 +126,7 @@ private final class ReleaseURLProtocol: URLProtocol, @unchecked Sendable {
             client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
             return
         }
-        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["ETag": "abc"])!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: data)
         client?.urlProtocolDidFinishLoading(self)
     }
@@ -264,7 +276,7 @@ private final class ReleaseURLProtocol: URLProtocol, @unchecked Sendable {
     }
     let attributes = try fm.attributesOfItem(atPath: staged.appendingPathComponent("Contents/MacOS/GradeCalculator").path)
     #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o755)
-    #expect(!fm.fileExists(atPath: staged.appendingPathComponent("Contents/Resources/removed").path))
+    #expect(fm.fileExists(atPath: staged.appendingPathComponent("Contents/Resources/removed").path) == false)
     var invalid = entries
     invalid[0].sourceSHA256 = String(repeating: "0", count: 64)
     do { _ = try apply(invalid, stage: "source.app"); Issue.record("Thiếu lỗi sourceHashMismatch") }
@@ -277,12 +289,10 @@ private final class ReleaseURLProtocol: URLProtocol, @unchecked Sendable {
     invalid[0].relativePath = "../evil"
     do { _ = try apply(invalid, stage: "unsafe.app"); Issue.record("Thiếu lỗi unsafePath") }
     catch DeltaPatchError.unsafePath("../evil") {} catch { Issue.record("Sai lỗi: \(error)") }
-    if !useBsdiff {
-        try write(Data("patch".utf8), "binary.patch", in: delta)
-        invalid = [DeltaEntry(relativePath: "Contents/MacOS/GradeCalculator", op: .bspatch, patchPath: "binary.patch", sourceSHA256: hash(oldBinary), targetSHA256: hash(newBinary))]
-        do { _ = try apply(invalid, stage: "missing-bspatch.app", bspatchPath: "/no/such/bspatch"); Issue.record("Thiếu lỗi bspatchUnavailable") }
-        catch DeltaPatchError.bspatchUnavailable {} catch { Issue.record("Sai lỗi: \(error)") }
-    }
+    try write(Data("patch".utf8), "binary.patch", in: delta)
+    invalid = [DeltaEntry(relativePath: "Contents/MacOS/GradeCalculator", op: .bspatch, patchPath: "binary.patch", sourceSHA256: hash(oldBinary), targetSHA256: hash(newBinary))]
+    do { _ = try apply(invalid, stage: "missing-bspatch.app", bspatchPath: "/no/such/bspatch"); Issue.record("Thiếu lỗi bspatchUnavailable") }
+    catch DeltaPatchError.bspatchUnavailable {} catch { Issue.record("Sai lỗi: \(error)") }
 }
 
 @Test func zipRejectsSymlinkBeforeExtraction() throws {
@@ -307,6 +317,7 @@ private final class ReleaseURLProtocol: URLProtocol, @unchecked Sendable {
     } catch {
         Issue.record("Sai lỗi: \(error)")
     }
-    #expect(!fm.fileExists(atPath: destination.path))
+    #expect(fm.fileExists(atPath: destination.path) == false)
 }
 #endif
+}

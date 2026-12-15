@@ -12,9 +12,9 @@ struct SyncAndStorageTests {
         return dir
     }
 
-    private func makeIsolatedDefaults() -> (defaults: UserDefaults, suiteName: String) {
+    private func makeIsolatedDefaults() throws -> (defaults: UserDefaults, suiteName: String) {
         let suite = "com.local.gradecalculator.tests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
+        let defaults = try #require(UserDefaults(suiteName: suite))
         return (defaults, suite)
     }
 
@@ -29,8 +29,8 @@ struct SyncAndStorageTests {
         let sharedFolder = root.appendingPathComponent("iCloudDrive/GradeCalculator", isDirectory: true)
         try FileManager.default.createDirectory(at: sharedFolder, withIntermediateDirectories: true)
 
-        let (macDefaults, macSuite) = makeIsolatedDefaults()
-        let (iosDefaults, iosSuite) = makeIsolatedDefaults()
+        let (macDefaults, macSuite) = try makeIsolatedDefaults()
+        let (iosDefaults, iosSuite) = try makeIsolatedDefaults()
         defer {
             macDefaults.removePersistentDomain(forName: macSuite)
             iosDefaults.removePersistentDomain(forName: iosSuite)
@@ -204,7 +204,7 @@ struct SyncAndStorageTests {
         let sharedFolder = root.appendingPathComponent("GradeSyncVault", isDirectory: true)
         try FileManager.default.createDirectory(at: sharedFolder, withIntermediateDirectories: true)
 
-        let (defaults, suite) = makeIsolatedDefaults()
+        let (defaults, suite) = try makeIsolatedDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
 
         let firstLaunch = GradeStore(
@@ -276,7 +276,7 @@ struct SyncAndStorageTests {
         let err = await iosStore.connectSyncedFolderAsync(sharedFolder, persistBookmark: false)
         #expect(err != nil)
         #expect(iosStore.storageMode == .localDefault)
-        #expect(!FileManager.default.fileExists(atPath: CoordinatedFileIO.storeURL(in: sharedFolder).path))
+        #expect(FileManager.default.fileExists(atPath: CoordinatedFileIO.storeURL(in: sharedFolder).path) == false)
     }
 
     @Test("Đồng bộ hai chiều qua GitHub Secret Gist: tự tạo, tự tìm Gist, gộp xung đột và giữ kín token")
@@ -288,8 +288,8 @@ struct SyncAndStorageTests {
         let remoteServer = InMemoryGistClient()
         let macTokens = InMemoryGistTokenStorage()
         let iosTokens = InMemoryGistTokenStorage()
-        let (macDefaults, macSuite) = makeIsolatedDefaults()
-        let (iosDefaults, iosSuite) = makeIsolatedDefaults()
+        let (macDefaults, macSuite) = try makeIsolatedDefaults()
+        let (iosDefaults, iosSuite) = try makeIsolatedDefaults()
         defer {
             macDefaults.removePersistentDomain(forName: macSuite)
             iosDefaults.removePersistentDomain(forName: iosSuite)
@@ -314,11 +314,11 @@ struct SyncAndStorageTests {
         let secretToken = "ghp_test_secret_token_123456"
         #expect(await macStore.configureAndSyncGist(token: secretToken, gistID: nil) == nil)
         #expect(macStore.isGistSyncConfigured == true)
-        #expect(!macStore.gistID.isEmpty)
+        #expect(macStore.gistID.isEmpty == false)
 
         // Xác nhận token không bao giờ bị ghi vào store.json hay UserDefaults
         let savedJSON = try String(contentsOf: macURL, encoding: .utf8)
-        #expect(!savedJSON.contains(secretToken))
+        #expect(savedJSON.contains(secretToken) == false)
         #expect(macDefaults.dictionaryRepresentation().values.contains { "\($0)".contains(secretToken) } == false)
 
         // iPhone kết nối chỉ với cùng token (không nhập Gist ID) -> tự tìm đúng Secret Gist và tải dữ liệu về
@@ -354,32 +354,25 @@ struct SyncAndStorageTests {
         #expect(iosStore.data.totalCourseCount == 3)
 
         // Ngắt kết nối Gist -> xóa token khỏi storage nhưng giữ nguyên dữ liệu trên máy
-        iosStore.disconnectGistSync()
+        #expect(await iosStore.disconnectGistSyncAsync() == nil)
         #expect(iosStore.isGistSyncConfigured == false)
-        #expect(iosTokens.loadToken() == nil)
+        #expect(await iosTokens.loadToken() == nil)
         #expect(iosStore.data.totalCourseCount == 3)
     }
 }
 
-private final class InMemoryGistTokenStorage: GistTokenStorage, @unchecked Sendable {
-    private let lock = NSLock()
+private actor InMemoryGistTokenStorage: GistTokenStorage {
     private var token: String?
 
     func saveToken(_ token: String) throws {
-        lock.lock()
-        defer { lock.unlock() }
         self.token = token
     }
 
     func loadToken() -> String? {
-        lock.lock()
-        defer { lock.unlock() }
         return token
     }
 
     func deleteToken() {
-        lock.lock()
-        defer { lock.unlock() }
         token = nil
     }
 }

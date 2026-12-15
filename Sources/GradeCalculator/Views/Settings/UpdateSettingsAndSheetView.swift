@@ -14,21 +14,24 @@ struct UpdateSettingsTab: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Label("Phiên bản \(updateChecker.currentVersion.displayString)", systemImage: "app.badge")
+                Label(store.L("Phiên bản \(updateChecker.currentVersion.displayString)", "Version \(updateChecker.currentVersion.displayString)"), systemImage: "app.badge")
                     .font(.headline)
                     .monospacedDigit()
-                Toggle("Tự động kiểm tra cập nhật khi mở ứng dụng", isOn: $updateChecker.autoCheckEnabled)
+                Toggle(store.L("Tự động kiểm tra cập nhật khi mở ứng dụng", "Automatically check for updates on launch"), isOn: $updateChecker.autoCheckEnabled)
                 if let date = updateChecker.lastCheckedAt {
-                    Text("Kiểm tra gần nhất: \(date.formatted(date: .numeric, time: .shortened))")
+                    Text(store.L(
+                        "Kiểm tra gần nhất: \(date.formatted(Date.FormatStyle(date: .numeric, time: .shortened).locale(store.language.locale)))",
+                        "Last checked: \(date.formatted(Date.FormatStyle(date: .numeric, time: .shortened).locale(store.language.locale)))"
+                    ))
                         .font(.caption).foregroundStyle(.secondary).monospacedDigit()
                 }
                 HStack {
-                    Button("Kiểm tra cập nhật ngay") {
+                    Button(store.L("Kiểm tra cập nhật ngay", "Check for Updates Now")) {
                         Task { await updateChecker.checkForUpdates(manual: true) }
                     }
                     if case .checking = updateChecker.state { ProgressView().controlSize(.small) }
                     if case .upToDate = updateChecker.state {
-                        Text("Ứng dụng đã cập nhật.").foregroundStyle(.secondary)
+                        Text(store.L("Ứng dụng đã cập nhật.", "You're up to date.")).foregroundStyle(.secondary)
                     }
                 }
                 if case let .failed(message) = updateChecker.state {
@@ -45,10 +48,13 @@ struct UpdateSettingsTab: View {
 
     private func releaseDetails(_ release: ReleaseUpdateInfo) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Phiên bản mới: \(release.version.displayString)")
+            Text(store.L("Phiên bản mới: \(release.version.displayString)", "New version: \(release.version.displayString)"))
                 .font(.headline).monospacedDigit()
             if let date = release.publishedAt {
-                Text("Phát hành: \(date.formatted(date: .numeric, time: .omitted))")
+                Text(store.L(
+                    "Phát hành: \(date.formatted(Date.FormatStyle(date: .numeric, time: .omitted).locale(store.language.locale)))",
+                    "Released: \(date.formatted(Date.FormatStyle(date: .numeric, time: .omitted).locale(store.language.locale)))"
+                ))
                     .foregroundStyle(.secondary).monospacedDigit()
             }
             if !release.notes.isEmpty {
@@ -58,10 +64,11 @@ struct UpdateSettingsTab: View {
                 .frame(maxHeight: 110)
             }
             if let delta = updateChecker.preferredMacDelta(for: release) {
-                Text("Bản vá: \(size(delta.size))" + (release.macFullArchive.map { " | Bản đầy đủ: \(size($0.size))" } ?? ""))
+                Text(store.L("Bản vá: \(size(delta.size))", "Delta patch: \(size(delta.size))")
+                     + (release.macFullArchive.map { store.L(" | Bản đầy đủ: \(size($0.size))", " | Full package: \(size($0.size))") } ?? ""))
                     .font(.caption).foregroundStyle(.secondary).monospacedDigit()
             } else if let full = release.macFullArchive {
-                Text("Bản đầy đủ: \(size(full.size))").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                Text(store.L("Bản đầy đủ: \(size(full.size))", "Full package: \(size(full.size))")).font(.caption).foregroundStyle(.secondary).monospacedDigit()
             }
             if case let .ineligible(reason) = updateCoordinator.eligibility {
                 Label(reason, systemImage: "info.circle").foregroundStyle(.secondary)
@@ -69,9 +76,9 @@ struct UpdateSettingsTab: View {
                 installControls(release)
             }
             HStack {
-                Link("Mở trang Release", destination: release.releasePageURL)
+                Link(store.L("Mở trang Release", "Open Release Page"), destination: release.releasePageURL)
                 Spacer()
-                Button("Bỏ qua bản này") { updateChecker.skipVersion(release.version.shortString) }
+                Button(store.L("Bỏ qua bản này", "Skip This Version")) { updateChecker.skipVersion(release.version.releaseString) }
             }
         }
         .padding(16)
@@ -82,7 +89,7 @@ struct UpdateSettingsTab: View {
     private func installControls(_ release: ReleaseUpdateInfo) -> some View {
         switch updateCoordinator.phase {
         case .idle, .failed:
-            Button("Tải & Cập nhật ngay") {
+            Button(store.L("Tải & Cập nhật ngay", "Download & Update")) {
                 Task {
                     await updateCoordinator.downloadAndPrepare(release: release, preferredDelta: updateChecker.preferredMacDelta(for: release))
                 }
@@ -92,30 +99,30 @@ struct UpdateSettingsTab: View {
                 Text(message).foregroundStyle(.red)
             }
         case let .downloading(progress, isDelta, downloaded, total):
-            Text(isDelta ? "Đang tải bản vá" : "Đang tải bản đầy đủ")
+            Text(isDelta ? store.L("Đang tải bản vá", "Downloading delta patch") : store.L("Đang tải bản đầy đủ", "Downloading full package"))
             ProgressView(value: progress)
-            Text("\(size(downloaded)) / \(total > 0 ? size(total) : "chưa rõ")")
+            Text("\(size(downloaded)) / \(total > 0 ? size(total) : store.L("chưa rõ", "unknown"))")
                 .font(.caption).foregroundStyle(.secondary).monospacedDigit()
-            Button("Hủy") { updateCoordinator.cancelDownload() }
+            Button(store.L("Hủy", "Cancel")) { updateCoordinator.cancelDownload() }
         case let .verifying(isDelta):
-            Label(isDelta ? "Đang kiểm tra bản vá" : "Đang kiểm tra bản đầy đủ", systemImage: "checkmark.shield")
+            Label(isDelta ? store.L("Đang kiểm tra bản vá", "Verifying delta patch") : store.L("Đang kiểm tra bản đầy đủ", "Verifying full package"), systemImage: "checkmark.shield")
             ProgressView()
-            Button("Hủy") { updateCoordinator.cancelDownload() }
+            Button(store.L("Hủy", "Cancel")) { updateCoordinator.cancelDownload() }
         case .patchingDelta, .extractingFull:
-            Text(updateCoordinator.phase == .patchingDelta ? "Đang áp dụng bản vá" : "Đang giải nén bản đầy đủ")
+            Text(updateCoordinator.phase == .patchingDelta ? store.L("Đang áp dụng bản vá", "Applying delta patch") : store.L("Đang giải nén bản đầy đủ", "Extracting full package"))
             ProgressView()
-            Button("Hủy") { updateCoordinator.cancelDownload() }
+            Button(store.L("Hủy", "Cancel")) { updateCoordinator.cancelDownload() }
         case let .readyToInstall(_, _, usedDelta, reason):
             if !usedDelta, let reason {
-                Text("Đã chuyển sang bản đầy đủ: \(reason)").font(.caption).foregroundStyle(.secondary)
+                Text(store.L("Đã chuyển sang bản đầy đủ: \(reason)", "Switched to full package: \(reason)")).font(.caption).foregroundStyle(.secondary)
             }
-            Button("Khởi động lại để hoàn tất cập nhật") {
+            Button(store.L("Khởi động lại để hoàn tất cập nhật", "Restart to Finish Update")) {
                 do { try updateCoordinator.installPreparedUpdateAndRelaunch(store: store) }
                 catch { installError = error.localizedDescription }
             }.buttonStyle(.borderedProminent)
             if let installError { Text(installError).foregroundStyle(.red) }
         case .installing:
-            Text("Đang cài đặt cập nhật…")
+            Text(store.L("Đang cài đặt cập nhật…", "Installing update…"))
         }
     }
 }
@@ -129,9 +136,9 @@ struct UpdateAvailableSheet: View {
     var body: some View {
         VStack(spacing: 8) {
             HStack {
-                Text("Cập nhật ứng dụng").font(.headline)
+                Text(store.L("Cập nhật ứng dụng", "Software Update")).font(.headline)
                 Spacer()
-                Button("Đóng") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(store.L("Đóng", "Close")) { dismiss() }.keyboardShortcut(.cancelAction)
             }
             .padding([.horizontal, .top], 16)
             UpdateSettingsTab(store: store, updateChecker: updateChecker, updateCoordinator: updateCoordinator)

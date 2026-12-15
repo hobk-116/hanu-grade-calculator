@@ -30,11 +30,16 @@ struct GradeCalculatorIOSApp: App {
                     if let testPath = ProcessInfo.processInfo.environment["GRADE_CALCULATOR_TEST_SYNC_DIR"],
                        !testPath.isEmpty {
                         let folderURL = URL(fileURLWithPath: testPath, isDirectory: true)
-                        _ = store.connectSyncedFolder(folderURL, persistBookmark: false)
+                        Task {
+                            _ = await store.connectSyncedFolderAsync(folderURL, persistBookmark: false)
+                        }
                     } else {
                         Task { await updateChecker.checkForUpdates(manual: false) }
-                        if store.isGistSyncConfigured {
-                            Task { _ = await store.syncWithGistNow() }
+                        Task {
+                            await store.refreshGistTokenStatus()
+                            if store.isGistSyncConfigured {
+                                _ = await store.syncWithGistNow()
+                            }
                         }
                     }
                 }

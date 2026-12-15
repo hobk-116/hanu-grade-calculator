@@ -38,7 +38,8 @@ def app(path, temp):
 def info(bundle):
     with (bundle / "Contents/Info.plist").open("rb") as f:
         data = plistlib.load(f)
-    return str(data["CFBundleShortVersionString"]), int(data["CFBundleVersion"])
+    version = str(data.get("AppReleaseVersion") or data["CFBundleShortVersionString"])
+    return version, int(data["CFBundleVersion"])
 
 def digest(path):
     h = hashlib.sha256()

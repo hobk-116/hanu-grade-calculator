@@ -40,7 +40,7 @@ struct WeightedComponentsView: View {
                         .font(.callout)
                         .foregroundStyle(.orange)
                     Spacer()
-                    Button("Chỉnh trọng số") {
+                    Button(store.L("Chỉnh trọng số", "Edit Weights")) {
                         withAnimation(.easeOut(duration: 0.16)) {
                             isEditing = true
                         }
@@ -56,11 +56,11 @@ struct WeightedComponentsView: View {
 
             VStack(spacing: 0) {
                 HStack(spacing: 12) {
-                    Text("Đầu điểm")
+                    Text(store.L("Đầu điểm", "Component"))
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Text("Tỷ lệ")
+                    Text(store.L("Tỷ lệ", "Weight"))
                         .frame(width: 72, alignment: .trailing)
-                    Text("Điểm (0-10)")
+                    Text(store.L("Điểm (0-10)", "Score (0-10)"))
                         .frame(width: 96, alignment: .trailing)
                 }
                 .font(.caption.weight(.medium))
@@ -72,7 +72,7 @@ struct WeightedComponentsView: View {
 
                 ForEach(course.components) { component in
                     HStack(spacing: 12) {
-                        Text(component.name.isEmpty ? "Đầu điểm" : component.name)
+                        Text(component.name.isEmpty ? store.L("Đầu điểm", "Component") : component.name)
                             .font(.body)
                             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -83,13 +83,13 @@ struct WeightedComponentsView: View {
                             .frame(width: 72, alignment: .trailing)
 
                         NumericDraftField(
-                            placeholder: "Chưa có",
+                            placeholder: store.L("Chưa có", "Empty"),
                             value: component.score,
                             minValue: 0,
                             maxValue: 10,
-                            accessibilityLabel: "Điểm của \(component.name)",
+                            accessibilityLabel: store.L("Điểm của \(component.name)", "Score for \(component.name)"),
                             rangeErrorMessage: { _ in
-                                "Điểm của \"\(component.name)\" phải từ 0 đến 10."
+                                store.L("Điểm của \"\(component.name)\" phải từ 0 đến 10.", "Score for \"\(component.name)\" must be from 0 to 10.")
                             },
                             onValidationChange: { error in
                                 updateFieldError(key: "score-\(component.id)", error: error)
@@ -114,10 +114,10 @@ struct WeightedComponentsView: View {
             }
             .background(Color.primary.opacity(0.03))
             .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(Color(nsColor: .separatorColor).opacity(0.7), lineWidth: 1)
-            )
+            .overlay {
+                RoundedRectangle(cornerRadius: DesignTokens.radiusL)
+                    .strokeBorder(Color(nsColor: .separatorColor).opacity(0.7), lineWidth: 1)
+            }
 
             if let error = activeValidationError {
                 validationErrorBanner(error)
@@ -132,15 +132,15 @@ struct WeightedComponentsView: View {
             HStack(spacing: 12) {
                 Color.clear
                     .frame(width: 20, height: 1)
-                Text("Đầu điểm")
+                Text(store.L("Đầu điểm", "Component"))
                     .font(.callout.weight(.medium))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text("Trọng số (%)")
+                Text(store.L("Trọng số (%)", "Weight (%)"))
                     .font(.callout.weight(.medium))
                     .foregroundStyle(.secondary)
                     .frame(width: 88, alignment: .trailing)
-                Text("Điểm (0-10)")
+                Text(store.L("Điểm (0-10)", "Score (0-10)"))
                     .font(.callout.weight(.medium))
                     .foregroundStyle(.secondary)
                     .frame(width: 88, alignment: .trailing)
@@ -175,11 +175,11 @@ struct WeightedComponentsView: View {
                         }
                     )
                     .contextMenu {
-                        Button("Di chuyển lên") { move(component, to: index - 1) }.disabled(index == 0)
-                        Button("Di chuyển xuống") { move(component, to: index + 1) }.disabled(index == course.components.count - 1)
+                        Button(store.L("Di chuyển lên", "Move Up")) { move(component, to: index - 1) }.disabled(index == 0)
+                        Button(store.L("Di chuyển xuống", "Move Down")) { move(component, to: index + 1) }.disabled(index == course.components.count - 1)
                     }
-                    .accessibilityAction(named: "Di chuyển lên") { if index > 0 { move(component, to: index - 1) } }
-                    .accessibilityAction(named: "Di chuyển xuống") { if index < course.components.count - 1 { move(component, to: index + 1) } }
+                    .accessibilityAction(named: store.L("Di chuyển lên", "Move Up")) { if index > 0 { move(component, to: index - 1) } }
+                    .accessibilityAction(named: store.L("Di chuyển xuống", "Move Down")) { if index < course.components.count - 1 { move(component, to: index + 1) } }
                     .dropDestination(for: String.self) { items, _ in
                         dropTargetComponentID = nil
                         guard let raw = items.first,
@@ -263,9 +263,15 @@ struct WeightedComponentsView: View {
         let total = summary.totalWeight
         let diff = 100.0 - total
         if diff > 0 {
-            return "Tổng trọng số hiện tại là \(GradeFormatter.formatScore(total))% (còn thiếu \(GradeFormatter.formatScore(diff))%)"
+            return store.L(
+                "Tổng trọng số hiện tại là \(GradeFormatter.formatScore(total))% (còn thiếu \(GradeFormatter.formatScore(diff))%)",
+                "Current total weight is \(GradeFormatter.formatScore(total))% (\(GradeFormatter.formatScore(diff))% remaining)"
+            )
         }
-        return "Tổng trọng số hiện tại là \(GradeFormatter.formatScore(total))% (vượt \(GradeFormatter.formatScore(abs(diff)))%)"
+        return store.L(
+            "Tổng trọng số hiện tại là \(GradeFormatter.formatScore(total))% (vượt \(GradeFormatter.formatScore(abs(diff)))%)",
+            "Current total weight is \(GradeFormatter.formatScore(total))% (\(GradeFormatter.formatScore(abs(diff)))% over)"
+        )
     }
 
     private var addButton: some View {
@@ -274,7 +280,7 @@ struct WeightedComponentsView: View {
                 store.addComponent(toCourseID: course.id)
             }
         } label: {
-            Label("Thêm đầu điểm", systemImage: "plus")
+            Label(store.L("Thêm đầu điểm", "Add Component"), systemImage: "plus")
         }
         .buttonStyle(.bordered)
     }
@@ -303,15 +309,21 @@ struct WeightedComponentsView: View {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(.green)
                     .font(.callout)
-                Text("Tổng 100%")
+                Text(store.L("Tổng 100%", "Total 100%"))
                     .font(.callout)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
         } else {
             let statusText: String = diff > 0
-                ? "Tổng \(GradeFormatter.formatScore(total))% (thiếu \(GradeFormatter.formatScore(diff))%)"
-                : "Tổng \(GradeFormatter.formatScore(total))% (vượt \(GradeFormatter.formatScore(abs(diff)))%)"
+                ? store.L(
+                    "Tổng \(GradeFormatter.formatScore(total))% (thiếu \(GradeFormatter.formatScore(diff))%)",
+                    "Total \(GradeFormatter.formatScore(total))% (short \(GradeFormatter.formatScore(diff))%)"
+                )
+                : store.L(
+                    "Tổng \(GradeFormatter.formatScore(total))% (vượt \(GradeFormatter.formatScore(abs(diff)))%)",
+                    "Total \(GradeFormatter.formatScore(total))% (over \(GradeFormatter.formatScore(abs(diff)))%)"
+                )
             HStack(spacing: 6) {
                 Image(systemName: "exclamationmark.circle.fill")
                     .foregroundStyle(.orange)
@@ -345,23 +357,23 @@ private struct ComponentRow: View {
                 .foregroundStyle(.secondary)
                 .frame(width: 20, height: 24)
                 .contentShape(Rectangle())
-                .help("Kéo để đổi thứ tự")
+                .help(AppLocalization.pick("Kéo để đổi thứ tự", "Drag to reorder"))
                 .draggable(component.id.uuidString) {
-                    Text(component.name.isEmpty ? "Đầu điểm" : component.name)
+                    Text(component.name.isEmpty ? AppLocalization.pick("Đầu điểm", "Component") : component.name)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                         .background(Color(nsColor: .controlBackgroundColor))
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                 }
 
-            TextField("Tên đầu điểm", text: Binding(get: { nameDraft }, set: {
-                nameDraft = $0
-                onNameChange($0)
-            }))
+            TextField(AppLocalization.pick("Tên đầu điểm", "Component name"), text: $nameDraft)
                 .textFieldStyle(.roundedBorder)
                 .focused($isNameFocused)
                 .onAppear {
                     nameDraft = component.name
+                }
+                .onChange(of: nameDraft) { _, newValue in
+                    if isNameFocused { onNameChange(newValue) }
                 }
                 .onChange(of: component.name) { _, newValue in
                     if !isNameFocused {
@@ -374,9 +386,12 @@ private struct ComponentRow: View {
                 value: component.weightPercent,
                 minValue: 0,
                 maxValue: 100,
-                accessibilityLabel: "Trọng số của \(component.name)",
+                accessibilityLabel: AppLocalization.pick("Trọng số của \(component.name)", "Weight for \(component.name)"),
                 rangeErrorMessage: { _ in
-                    "Trọng số của \"\(component.name)\" phải từ 0% đến 100%."
+                    AppLocalization.pick(
+                        "Trọng số của \"\(component.name)\" phải từ 0% đến 100%.",
+                        "Weight for \"\(component.name)\" must be from 0% to 100%."
+                    )
                 },
                 onValidationChange: { error in
                     onValidationChange("weight-\(component.id)", error)
@@ -387,13 +402,16 @@ private struct ComponentRow: View {
             .frame(width: 88)
 
             NumericDraftField(
-                placeholder: "Chưa có",
+                placeholder: AppLocalization.pick("Chưa có", "Empty"),
                 value: component.score,
                 minValue: 0,
                 maxValue: 10,
-                accessibilityLabel: "Điểm của \(component.name)",
+                accessibilityLabel: AppLocalization.pick("Điểm của \(component.name)", "Score for \(component.name)"),
                 rangeErrorMessage: { _ in
-                    "Điểm của \"\(component.name)\" phải từ 0 đến 10."
+                    AppLocalization.pick(
+                        "Điểm của \"\(component.name)\" phải từ 0 đến 10.",
+                        "Score for \"\(component.name)\" must be from 0 to 10."
+                    )
                 },
                 onValidationChange: { error in
                     onValidationChange("score-\(component.id)", error)
@@ -409,8 +427,9 @@ private struct ComponentRow: View {
             }
             .buttonStyle(.plain)
             .disabled(!canDelete)
+            .accessibilityLabel(AppLocalization.pick("Xóa \(component.name)", "Delete \(component.name)"))
             .frame(width: 28, height: 24)
-            .help("Xóa đầu điểm")
+            .help(AppLocalization.pick("Xóa đầu điểm", "Delete component"))
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)

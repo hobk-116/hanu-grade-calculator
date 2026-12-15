@@ -96,7 +96,7 @@ struct CourseDetailView: View {
             Spacer(minLength: DesignTokens.spaceS)
 
             if isEditing {
-                Button("Xong") {
+                Button(store.L("Xong", "Done")) {
                     commitMetadataEdits()
                     withAnimation(.easeOut(duration: 0.16)) {
                         isEditing = false
@@ -106,7 +106,7 @@ struct CourseDetailView: View {
                 .disabled(nameDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .fixedSize()
             } else {
-                Button("Chỉnh sửa") {
+                Button(store.L("Chỉnh sửa", "Edit")) {
                     syncDraftsFromCourse()
                     withAnimation(.easeOut(duration: 0.16)) {
                         isEditing = true
@@ -121,11 +121,11 @@ struct CourseDetailView: View {
     private var courseEditPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                editField("Tên môn học", text: $nameDraft, placeholder: "Bắt buộc")
-                editField("Mã môn học", text: $codeDraft, placeholder: "INT3306")
+                editField(store.L("Tên môn học", "Course Name"), text: $nameDraft, placeholder: store.L("Bắt buộc", "Required"))
+                editField(store.L("Mã môn học", "Course Code"), text: $codeDraft, placeholder: "INT3306")
                     .frame(width: 140)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Tín chỉ")
+                    Text(store.L("Tín chỉ", "Credits"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     OptionalIntDraftField(
@@ -134,7 +134,7 @@ struct CourseDetailView: View {
                         minValue: 1,
                         maxValue: 20,
                         alignment: .trailing,
-                        accessibilityLabel: "Số tín chỉ"
+                        accessibilityLabel: store.L("Số tín chỉ", "Credits")
                     ) { newCredits in
                         creditsDraft = newCredits
                         commitMetadataEdits()
@@ -144,18 +144,18 @@ struct CourseDetailView: View {
             }
 
             HStack(spacing: 10) {
-                editField("Nhóm", text: $groupDraft, placeholder: "01.2025")
+                editField(store.L("Nhóm", "Group"), text: $groupDraft, placeholder: "01.2025")
                     .frame(width: 100)
-                editField("Tổ", text: $subGroupDraft, placeholder: "02")
+                editField(store.L("Tổ", "Subgroup"), text: $subGroupDraft, placeholder: "02")
                     .frame(width: 72)
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Hình thức lớp")
+                    Text(store.L("Hình thức lớp", "Class Format"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     HStack(spacing: 14) {
                         Toggle(
-                            "Lí thuyết",
+                            store.L("Lí thuyết", "Lecture"),
                             isOn: Binding(
                                 get: { hasLectureDraft },
                                 set: { newValue in
@@ -169,7 +169,7 @@ struct CourseDetailView: View {
                         .toggleStyle(.checkbox)
 
                         Toggle(
-                            "Thực hành",
+                            store.L("Thực hành", "Practice"),
                             isOn: Binding(
                                 get: { hasPracticeDraft },
                                 set: { newValue in
@@ -208,21 +208,21 @@ struct CourseDetailView: View {
             Divider()
 
             HStack(spacing: DesignTokens.spaceM) {
-                Text("Chế độ tính điểm")
+                Text(store.L("Chế độ tính điểm", "Grading Mode"))
                     .font(.callout.weight(.medium))
                     .foregroundStyle(.secondary)
 
                 Spacer()
 
                 Picker(
-                    "Chế độ tính điểm",
+                    store.L("Chế độ tính điểm", "Grading Mode"),
                     selection: Binding(
                         get: { course.mode },
                         set: { store.setCourseMode(courseID: course.id, mode: $0) }
                     )
                 ) {
                     ForEach(GradingMode.allCases) { mode in
-                        Text(mode.displayName).tag(mode)
+                        Text(mode.displayName(for: store.language)).tag(mode)
                     }
                 }
                 .pickerStyle(.segmented)
@@ -250,16 +250,16 @@ struct CourseDetailView: View {
 
     private func lectureFieldsRow(roomWidth: CGFloat) -> some View {
         HStack(spacing: 8) {
-            editField("GV lí thuyết", text: $lectureLecturerDraft, placeholder: "Tùy chọn")
-            editField("Phòng LT", text: $lectureRoomDraft, placeholder: "C802")
+            editField(store.L("GV lí thuyết", "Lecture Instructor"), text: $lectureLecturerDraft, placeholder: store.L("Tùy chọn", "Optional"))
+            editField(store.L("Phòng LT", "Lecture Room"), text: $lectureRoomDraft, placeholder: "C802")
                 .frame(width: roomWidth)
         }
     }
 
     private func practiceFieldsRow(roomWidth: CGFloat) -> some View {
         HStack(spacing: 8) {
-            editField("GV thực hành", text: $practiceLecturerDraft, placeholder: "Tùy chọn")
-            editField("Phòng TH", text: $practiceRoomDraft, placeholder: "C402")
+            editField(store.L("GV thực hành", "Practice Instructor"), text: $practiceLecturerDraft, placeholder: store.L("Tùy chọn", "Optional"))
+            editField(store.L("Phòng TH", "Practice Room"), text: $practiceRoomDraft, placeholder: "C402")
                 .frame(width: roomWidth)
         }
     }
@@ -281,19 +281,23 @@ struct CourseDetailView: View {
     private func commitMetadataEdits() {
         let trimmedName = nameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else { return }
-        store.updateCourseMetadata(
+        store.updateCourseFromForm(
             courseID: course.id,
+            payload: CourseFormPayload(
+            semesterID: semester.id,
             name: trimmedName,
             code: codeDraft,
             group: groupDraft,
             subGroup: subGroupDraft,
+            credits: creditsDraft,
             hasLecture: hasLectureDraft,
             hasPractice: hasPracticeDraft,
             lectureLecturer: lectureLecturerDraft,
             lectureRoom: lectureRoomDraft,
             practiceLecturer: practiceLecturerDraft,
             practiceRoom: practiceRoomDraft,
-            credits: creditsDraft
+            mode: course.mode,
+            customComponents: nil)
         )
     }
 
@@ -353,11 +357,11 @@ struct CourseDetailView: View {
                         Circle()
                             .fill(Color(hex: tier.colorHex))
                             .frame(width: 8, height: 8)
-                        Text(tier.title)
+                        Text(tier.localizedTitle(for: store.language))
                             .font(.callout.weight(.medium))
                             .foregroundStyle(.primary)
                     } else {
-                        Text("Chưa có hạng")
+                        Text(store.L("Chưa có hạng", "No Rank"))
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
@@ -387,7 +391,7 @@ struct CourseDetailView: View {
         } else {
             let summary = store.weightedSummary(for: course)
             VStack(alignment: alignment, spacing: 4) {
-                Text("Điểm tích lũy hiện tại")
+                Text(store.L("Điểm tích lũy hiện tại", "Current Accumulated Score"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
 
@@ -406,37 +410,22 @@ struct CourseDetailView: View {
 
     private func metadataItems() -> [(label: String, value: String)] {
         var items: [(String, String)] = []
-        if let credits = course.credits, credits > 0 { items.append(("Tín chỉ", "\(credits)")) }
-        if !course.group.isEmpty { items.append(("Nhóm", course.group)) }
-        if !course.subGroup.isEmpty { items.append(("Tổ", course.subGroup)) }
+        if let credits = course.credits, credits > 0 { items.append((store.L("Tín chỉ", "Credits"), "\(credits)")) }
+        if !course.group.isEmpty { items.append((store.L("Nhóm", "Group"), course.group)) }
+        if !course.subGroup.isEmpty { items.append((store.L("Tổ", "Subgroup"), course.subGroup)) }
         if course.hasLecture {
-            items.append(("Lí thuyết", formatClassSummary(lecturer: course.lectureLecturer, room: course.lectureRoom)))
+            items.append((store.L("Lí thuyết", "Lecture"), GradeFormatter.formatClassSummary(lecturer: course.lectureLecturer, room: course.lectureRoom) ?? store.L("Chưa xếp", "Unassigned")))
         }
         if course.hasPractice {
-            items.append(("Thực hành", formatClassSummary(lecturer: course.practiceLecturer, room: course.practiceRoom)))
+            items.append((store.L("Thực hành", "Practice"), GradeFormatter.formatClassSummary(lecturer: course.practiceLecturer, room: course.practiceRoom) ?? store.L("Chưa xếp", "Unassigned")))
         }
         return items
     }
 
-    private func formatClassSummary(lecturer: String, room: String) -> String {
-        let cleanLecturer = lecturer.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cleanRoom = room.trimmingCharacters(in: .whitespacesAndNewlines)
-        switch (cleanLecturer.isEmpty, cleanRoom.isEmpty) {
-        case (false, false):
-            return "\(cleanLecturer) (\(cleanRoom))"
-        case (false, true):
-            return cleanLecturer
-        case (true, false):
-            return cleanRoom
-        case (true, true):
-            return "Chưa xếp"
-        }
-    }
-
     private var whatIfSimulationSection: some View {
-        DisclosureGroup("Thử kịch bản điểm", isExpanded: $showWhatIf) {
+        DisclosureGroup(store.L("Thử kịch bản điểm", "What-If Scenario"), isExpanded: $showWhatIf) {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Chỉ dùng để xem thử, không làm thay đổi điểm thật.")
+                Text(store.L("Chỉ dùng để xem thử, không làm thay đổi điểm thật.", "For preview only; does not change your actual grades."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
@@ -451,10 +440,10 @@ struct CourseDetailView: View {
         .padding(14)
         .background(Color.primary.opacity(0.03))
         .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 1)
-        )
+        .overlay {
+            RoundedRectangle(cornerRadius: DesignTokens.radiusL)
+                .strokeBorder(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 1)
+        }
     }
 
     @ViewBuilder
@@ -478,7 +467,7 @@ struct CourseDetailView: View {
                 let activeValue = simulatedScores[component.id] ?? component.score ?? 0
                 let isOverridden = simulatedScores[component.id] != nil
                 HStack(spacing: 12) {
-                    Text(component.name.isEmpty ? "Đầu điểm" : component.name)
+                    Text(component.name.isEmpty ? store.L("Đầu điểm", "Component") : component.name)
                         .font(.callout)
                         .frame(width: 120, alignment: .leading)
                         .lineLimit(1)
@@ -506,7 +495,10 @@ struct CourseDetailView: View {
 
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Tổng kết dự kiến: \(GradeFormatter.formatScore(simSummary.accumulatedScore, minFractionDigits: 1, maxFractionDigits: 1)) / 10")
+                    Text(store.L(
+                        "Tổng kết dự kiến: \(GradeFormatter.formatScore(simSummary.accumulatedScore, minFractionDigits: 1, maxFractionDigits: 1)) / 10",
+                        "Projected Final: \(GradeFormatter.formatScore(simSummary.accumulatedScore, minFractionDigits: 1, maxFractionDigits: 1)) / 10"
+                    ))
                         .font(.callout.weight(.semibold))
                         .monospacedDigit()
                     Text(simLetter.displayText)
@@ -517,7 +509,7 @@ struct CourseDetailView: View {
                 Spacer()
 
                 if !simulatedScores.isEmpty {
-                    Button("Đặt lại") {
+                    Button(store.L("Đặt lại", "Reset")) {
                         simulatedScores.removeAll()
                     }
                     .buttonStyle(.bordered)
@@ -539,7 +531,7 @@ struct CourseDetailView: View {
 
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                Text("Cộng thêm XP")
+                Text(store.L("Cộng thêm XP", "Add Extra XP"))
                     .font(.callout)
                     .frame(width: 110, alignment: .leading)
 
@@ -563,7 +555,7 @@ struct CourseDetailView: View {
                 Spacer()
 
                 if simulatedExtraXP > 0 {
-                    Button("Đặt lại") {
+                    Button(store.L("Đặt lại", "Reset")) {
                         simulatedExtraXP = 0
                     }
                     .buttonStyle(.bordered)
@@ -575,7 +567,10 @@ struct CourseDetailView: View {
 
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Dự kiến: \(GradeFormatter.formatScore(previewXP, minFractionDigits: 0, maxFractionDigits: 1)) XP, điểm \(GradeFormatter.formatScore(simSummary.grade, minFractionDigits: 1, maxFractionDigits: 1)) / 10")
+                    Text(store.L(
+                        "Dự kiến: \(GradeFormatter.formatScore(previewXP, minFractionDigits: 0, maxFractionDigits: 1)) XP, điểm \(GradeFormatter.formatScore(simSummary.grade, minFractionDigits: 1, maxFractionDigits: 1)) / 10",
+                        "Projected: \(GradeFormatter.formatScore(previewXP, minFractionDigits: 0, maxFractionDigits: 1)) XP, grade \(GradeFormatter.formatScore(simSummary.grade, minFractionDigits: 1, maxFractionDigits: 1)) / 10"
+                    ))
                         .font(.callout.weight(.semibold))
                         .monospacedDigit()
                     Text(simLetter.displayText)
@@ -590,73 +585,11 @@ struct CourseDetailView: View {
                         Circle()
                             .fill(Color(hex: tier.colorHex))
                             .frame(width: 8, height: 8)
-                        Text(tier.title)
+                        Text(tier.localizedTitle(for: store.language))
                             .font(.caption.weight(.medium))
                     }
                 }
             }
-        }
-    }
-}
-
-private struct MetadataStrip: View {
-    let items: [(label: String, value: String)]
-
-    var body: some View {
-        MetadataFlowLayout(horizontalSpacing: 16, verticalSpacing: 4) {
-            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                HStack(spacing: 4) {
-                    Text(item.label)
-                        .foregroundStyle(.secondary)
-                    Text(item.value)
-                        .foregroundStyle(.primary)
-                }
-                .font(.callout)
-            }
-        }
-    }
-}
-
-private struct MetadataFlowLayout: Layout {
-    var horizontalSpacing: CGFloat = 16
-    var verticalSpacing: CGFloat = 4
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let maxWidth = proposal.width ?? .infinity
-        var currentX: CGFloat = 0
-        var currentY: CGFloat = 0
-        var rowHeight: CGFloat = 0
-        var totalWidth: CGFloat = 0
-
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if currentX > 0 && currentX + size.width > maxWidth {
-                currentX = 0
-                currentY += rowHeight + verticalSpacing
-                rowHeight = 0
-            }
-            totalWidth = max(totalWidth, currentX + size.width)
-            currentX += size.width + horizontalSpacing
-            rowHeight = max(rowHeight, size.height)
-        }
-        return CGSize(width: totalWidth, height: currentY + rowHeight)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var currentX = bounds.minX
-        var currentY = bounds.minY
-        var rowHeight: CGFloat = 0
-
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if currentX > bounds.minX && currentX + size.width > bounds.maxX {
-                currentX = bounds.minX
-                currentY += rowHeight + verticalSpacing
-                rowHeight = 0
-            }
-            subview.place(at: CGPoint(x: currentX, y: currentY), proposal: ProposedViewSize(size))
-            currentX += size.width + horizontalSpacing
-            rowHeight = max(rowHeight, size.height)
         }
     }
 }

@@ -3,8 +3,8 @@ import Foundation
 public enum AppReleaseConfig {
     public static let owner = "hobk-116"
     public static let repo = "hanu-grade-calculator"
-    public static let fallbackVersion = "0.1.2"
-    public static let fallbackBuild = 7
+    public static let fallbackVersion = "0.2.0"
+    public static let fallbackBuild = 8
     public static let macBundleIdentifier = "com.local.gradecalculator"
     public static let releasesPageURL = URL(string: "https://github.com/hobk-116/hanu-grade-calculator/releases")!
     public static let latestReleaseAPIURL = URL(string: "https://api.github.com/repos/hobk-116/hanu-grade-calculator/releases/latest")!
@@ -17,6 +17,14 @@ public struct AppVersion: Sendable, Equatable, Comparable, Codable, Hashable {
     public let build: Int?
     public let prereleaseIdentifiers: [String]
     public var isPrerelease: Bool { !prereleaseIdentifiers.isEmpty }
+
+    public init(major: Int, minor: Int, patch: Int, build: Int? = nil, prereleaseIdentifiers: [String] = []) {
+        self.major = major
+        self.minor = minor
+        self.patch = patch
+        self.build = build
+        self.prereleaseIdentifiers = prereleaseIdentifiers
+    }
 
     public init?(parsing raw: String, build: Int? = nil) {
         var text = raw
@@ -64,12 +72,16 @@ public struct AppVersion: Sendable, Equatable, Comparable, Codable, Hashable {
         return false
     }
     public var shortString: String { "\(major).\(minor).\(patch)" }
-    public var displayString: String { build.map { "\(shortString) (Build \($0))" } ?? shortString }
+    public var releaseString: String {
+        isPrerelease ? "\(shortString)-\(prereleaseIdentifiers.joined(separator: "."))" : shortString
+    }
+    public var displayString: String { build.map { "\(releaseString) (Build \($0))" } ?? releaseString }
     public static func current(from bundle: Bundle = .main) -> Self {
-        let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        let version = bundle.object(forInfoDictionaryKey: "AppReleaseVersion") as? String
+            ?? bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
         let build = (bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String).flatMap(Int.init)
         return Self(parsing: version ?? AppReleaseConfig.fallbackVersion, build: build ?? AppReleaseConfig.fallbackBuild)
-            ?? Self(parsing: AppReleaseConfig.fallbackVersion, build: AppReleaseConfig.fallbackBuild)!
+            ?? Self(major: 0, minor: 2, patch: 0, build: AppReleaseConfig.fallbackBuild, prereleaseIdentifiers: ["beta", "1"])
     }
 }
 

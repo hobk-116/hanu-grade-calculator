@@ -20,7 +20,7 @@ parser.add_argument("--output", type=Path, default=Path("build/update-manifest.j
 args = parser.parse_args()
 with (args.build_dir / "Grade Calculator.app/Contents/Info.plist").open("rb") as f:
     info = plistlib.load(f)
-version = str(info["CFBundleShortVersionString"])
+version = str(info.get("AppReleaseVersion") or info["CFBundleShortVersionString"])
 build = int(info["CFBundleVersion"])
 base = f"https://github.com/hobk-116/hanu-grade-calculator/releases"
 download = f"{base}/download/v{quote(version, safe='')}"

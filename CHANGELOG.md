@@ -4,21 +4,32 @@ Tài liệu này ghi nhận các thay đổi đáng chú ý của dự án theo 
 
 ## [Chưa phát hành]
 
+## [0.2.0] - 2026-12-15
+
 ### Đã thêm
 
+- Hỗ trợ song ngữ **Tiếng Việt** và **English** trên cả macOS và iOS: mặc định nhận diện theo ngôn ngữ hệ thống, cho phép chuyển đổi trực tiếp trong Cài đặt mà không thay đổi dữ liệu học kỳ/môn học, đồng thời tách riêng tên 6 bậc hạng Gamify theo từng ngôn ngữ.
+- Hỗ trợ chạy trên macOS 14 (Sonoma) trở lên song song với iOS 17 trở lên, kèm biểu tượng ứng dụng tương thích cả các bản macOS cũ hơn và mới hơn.
 - Hiển thị điểm chữ theo dải màu chuyển dần từ Đỏ (`F`, `D`) qua Vàng (`D+` đến `B`) đến Xanh (`B+` đến `A+`) cho các môn đã hoàn thành đủ đầu điểm trên cả macOS và iPhone (riêng Gamify giữ màu Rank).
 - Hiển thị pill điểm chữ và trạng thái đạt/chưa đạt cho môn Gamify khi đạt điểm A hoặc khi hết kỳ học.
 
 ### Đã thay đổi
 
-- Thống nhất một bộ khung cố định cho các thẻ môn học trong Tổng quan kỳ / Học kỳ này (đưa pill điểm chữ/hệ 4 xuống dòng dưới đường kẻ ngang, bỏ đóng mở ngoặc điểm chữ).
+- Thống nhất một bộ khung cố định cho các thẻ môn học trong Tổng quan kỳ / Học kỳ này (đưa pill điểm chữ/hệ 4 xuống dòng dưới đường kẻ ngang, bỏ đóng mở ngoặc điểm chữ) và thống nhất nhãn bộ lọc `Chưa nhập xong` giữa Mac và iPhone.
 - Bổ sung nút Hủy và đặt cặp nút Hủy/Xong gọn gàng cho cả Mặc định và Gamify trên iPhone (ẩn thanh tab dưới khi vào chi tiết môn để tránh đè nút).
 - Chuyển đổi vị trí đầu điểm trên iPhone sang kéo thả trực tiếp như trên macOS, bỏ nút mũi tên lên/xuống.
-
 - Cập nhật bảng màu mặc định của 6 bậc hạng Gamify theo bảng màu hiện tại (`#E0EEDF`, `#B59600`, `#FFDE00`, `#2CF5F7`, `#38F942`, `#EC3D30`).
 - Giữ nguyên giá trị người dùng nhập tại ô điểm (ví dụ `5,56` không bị sửa lại khi nhập), và thực hiện làm tròn 1 chữ số thập phân ở tầng tính toán khi nhân hệ số và cộng điểm tổng kết.
-- Gợi ý điểm cần đạt (qua môn, đạt A) tính dựa trên tổng kết sau khi làm tròn 1 chữ số thập phân và suy ra mức điểm gần nhất.
-- Dùng dấu phẩy `,` làm dấu thập phân mặc định khi hiển thị số điểm, đồng thời vẫn cho phép nhập cả `,` và `.`.
+- Gợi ý điểm cần đạt (qua môn, đạt A) tính dựa trên tổng kết sau khi làm tròn 1 chữ số thập phân và suy ra mức điểm gần nhất; tối ưu thuật toán tìm XP mục tiêu để phản hồi tức thì ngay cả với ngưỡng XP lớn.
+- Cập nhật các nút cộng trừ XP trực tiếp nhanh thành `-5`, `-1`, `+1`, `+2`, `+3`, `+5` trên cả macOS và iPhone.
+- Dùng dấu phẩy `,` (Tiếng Việt) hoặc dấu chấm `.` (English) theo ngôn ngữ hiển thị khi định dạng số điểm, đồng thời vẫn cho phép nhập cả `,` và `.`.
+- Cải thiện trợ năng và độ mượt giao diện: mở rộng vùng chạm tối thiểu `44×44pt` cho nút xóa trong chi tiết môn trên iPhone, bổ sung nhãn đọc VoiceOver cho các nút biểu tượng, chuyển dòng đóng/mở kỳ học trên iPhone sang nút bấm chuẩn và tiết chế cập nhật tiến độ khi tải bản cập nhật macOS.
+
+### Đã sửa
+
+- Chuyển thao tác Keychain và đọc/ghi đồng bộ sang luồng nền để tránh khựng giao diện lúc khởi động hay mở cài đặt; đồng thời lưu trữ và cập nhật token GitHub Gist an toàn hơn, không tự ý xóa token cũ khi lưu lỗi.
+- Chống ghi đè dữ liệu người dùng vừa chỉnh sửa khi đang đồng bộ GitHub Gist hoặc nạp lại dữ liệu từ iCloud Drive; chặn chuyển tiếp token Gist sang tên miền ngoài danh sách tin cậy.
+- Chống kiểm tra cập nhật tự động làm mất kết quả khi người dùng đang kiểm tra thủ công, dọn sạch thư mục tạm khi vá Delta thất bại và chỉ bỏ qua kiểm tra chữ ký nhà phát triển trên bản build cục bộ chưa ký.
 
 ## [0.1.2] - 2026-12-15
 

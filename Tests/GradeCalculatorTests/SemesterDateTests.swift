@@ -2,24 +2,26 @@ import Foundation
 import Testing
 @testable import GradeCalculatorCore
 
+@Suite struct SemesterDateTests {
 @Test func semesterDatesDecodeAndContainDays() throws {
     let id = UUID()
     let json = #"{"id":"\#(id)","name":"Kỳ","academicYear":"2026","courses":[]}"#
     let old = try JSONDecoder().decode(Semester.self, from: Data(json.utf8))
-    #expect(old.startDate == nil && old.endDate == nil)
+    #expect(old.startDate == nil)
+    #expect(old.endDate == nil)
     let inverted = #"{"id":"\#(id)","name":"Kỳ","academicYear":"2026","courses":[],"startDate":2000,"endDate":1000}"#
     let decoded = try JSONDecoder().decode(Semester.self, from: Data(inverted.utf8))
     #expect(decoded.startDate == Date(timeIntervalSinceReferenceDate: 1000))
     #expect(decoded.endDate == Date(timeIntervalSinceReferenceDate: 2000))
     var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+    calendar.timeZone = TimeZone.gmt
     let start = Date(timeIntervalSince1970: 1_800_000_000)
     let end = start.addingTimeInterval(86_400 * 3)
     let semester = Semester(name: "Kỳ", academicYear: "2026", startDate: end, endDate: start)
     #expect(semester.startDate == start)
     #expect(semester.contains(date: calendar.startOfDay(for: end), calendar: calendar))
-    #expect(!semester.contains(date: start.addingTimeInterval(-86_400), calendar: calendar))
-    #expect(!old.contains(date: start, calendar: calendar))
+    #expect(semester.contains(date: start.addingTimeInterval(-86_400), calendar: calendar) == false)
+    #expect(old.contains(date: start, calendar: calendar) == false)
 }
 
 @Test func semesterDateMergeIsAtomic() {
@@ -34,4 +36,5 @@ import Testing
     let empty = Semester(id: id, name: "Kỳ", academicYear: "")
     let filled = AppDataMerger.merge(local: AppData(semesters: [empty]), remote: AppData(semesters: [remote]))
     #expect(filled.semesters[0].endDate == end)
+}
 }

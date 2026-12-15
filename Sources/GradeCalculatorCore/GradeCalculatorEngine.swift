@@ -80,7 +80,7 @@ public enum GradeCalculatorEngine {
 
             if allPrecedingEntered && precedingEnteredCount >= 2 {
                 let targetName = finalComponent.name.trimmingCharacters(in: .whitespacesAndNewlines)
-                let label = targetName.isEmpty ? "cuối kỳ" : targetName.lowercased()
+                let label = targetName.isEmpty ? AppLocalization.pick("cuối kỳ", "final") : targetName.lowercased()
 
                 let neededPass = neededFinalScore(targetScore: passingScore, accumulated: accumulated, finalWeight: finalWeight)
                 let neededA = neededFinalScore(targetScore: gradeATargetScore, accumulated: accumulated, finalWeight: finalWeight)
@@ -91,22 +91,43 @@ public enum GradeCalculatorEngine {
                     if let neededA {
                         let aText = GradeFormatter.formatScore(neededA, minFractionDigits: 0, maxFractionDigits: 1)
                         if neededPass > 10.0 {
-                            combinedTargetHint = "Cần \(passText) điểm \(label) để qua môn (vượt thang 10), \(aText) để đạt A"
+                            combinedTargetHint = AppLocalization.pick(
+                                "Cần \(passText) điểm \(label) để qua môn (vượt thang 10), \(aText) để đạt A",
+                                "Need \(passText) on \(label) to pass (over 10), \(aText) for A"
+                            )
                         } else if neededA > 10.0 {
-                            combinedTargetHint = "Cần \(passText) điểm \(label) để qua môn, \(aText) để đạt A (vượt thang 10)"
+                            combinedTargetHint = AppLocalization.pick(
+                                "Cần \(passText) điểm \(label) để qua môn, \(aText) để đạt A (vượt thang 10)",
+                                "Need \(passText) on \(label) to pass, \(aText) for A (over 10)"
+                            )
                         } else {
-                            combinedTargetHint = "Cần \(passText) điểm \(label) để qua môn, \(aText) để đạt A"
+                            combinedTargetHint = AppLocalization.pick(
+                                "Cần \(passText) điểm \(label) để qua môn, \(aText) để đạt A",
+                                "Need \(passText) on \(label) to pass, \(aText) for A"
+                            )
                         }
                     } else {
                         combinedTargetHint = neededPass > 10.0
-                            ? "Cần \(passText) điểm \(label) để qua môn (vượt thang 10)"
-                            : "Cần \(passText) điểm \(label) để qua môn"
+                            ? AppLocalization.pick(
+                                "Cần \(passText) điểm \(label) để qua môn (vượt thang 10)",
+                                "Need \(passText) on \(label) to pass (over 10)"
+                            )
+                            : AppLocalization.pick(
+                                "Cần \(passText) điểm \(label) để qua môn",
+                                "Need \(passText) on \(label) to pass"
+                            )
                     }
                 } else if let neededA {
                     let aText = GradeFormatter.formatScore(neededA, minFractionDigits: 0, maxFractionDigits: 1)
                     combinedTargetHint = neededA > 10.0
-                        ? "Cần \(aText) điểm \(label) để đạt A (vượt thang 10)"
-                        : "Cần \(aText) điểm \(label) để đạt A"
+                        ? AppLocalization.pick(
+                            "Cần \(aText) điểm \(label) để đạt A (vượt thang 10)",
+                            "Need \(aText) on \(label) for A (over 10)"
+                        )
+                        : AppLocalization.pick(
+                            "Cần \(aText) điểm \(label) để đạt A",
+                            "Need \(aText) on \(label) for A"
+                        )
                 }
             }
         }
@@ -192,18 +213,24 @@ public enum GradeCalculatorEngine {
             guard roundedGrade + 0.0001 < gradeATargetScore,
                   let targetAXP,
                   targetAXP > xp + 0.0001 else { return nil }
-            return ((targetAXP - xp) * 10).rounded() / 10.0
+            return GradeFormatter.roundToTenth(targetAXP - xp)
         }()
 
         let combinedTargetHint: String?
         if !hasPassed {
-            let neededPass = max(0.1, ((preset.passingXP - xp) * 10).rounded() / 10.0)
+            let neededPass = max(0.1, GradeFormatter.roundToTenth(preset.passingXP - xp))
             let passText = GradeFormatter.formatScore(neededPass, minFractionDigits: 0, maxFractionDigits: 1)
             if let neededA {
                 let aText = GradeFormatter.formatScore(neededA, minFractionDigits: 0, maxFractionDigits: 1)
-                combinedTargetHint = "Cần \(passText) exp để qua môn, \(aText) exp để đạt A"
+                combinedTargetHint = AppLocalization.pick(
+                    "Cần \(passText) exp để qua môn, \(aText) exp để đạt A",
+                    "Need \(passText) XP to pass, \(aText) XP for A"
+                )
             } else {
-                combinedTargetHint = "Cần \(passText) exp nữa để qua môn"
+                combinedTargetHint = AppLocalization.pick(
+                    "Cần \(passText) exp nữa để qua môn",
+                    "Need \(passText) more XP to pass"
+                )
             }
         } else {
             combinedTargetHint = nil
@@ -213,7 +240,10 @@ public enum GradeCalculatorEngine {
         let gradeAHint: String? = {
             guard hasPassed, let neededA else { return nil }
             let aText = GradeFormatter.formatScore(neededA, minFractionDigits: 0, maxFractionDigits: 1)
-            return "Cần \(aText) exp nữa để đạt A"
+            return AppLocalization.pick(
+                "Cần \(aText) exp nữa để đạt A",
+                "Need \(aText) more XP for A"
+            )
         }()
 
         return GamifyGradeSummary(
@@ -235,14 +265,18 @@ public enum GradeCalculatorEngine {
                 return tier.minXP
             }
             // Giải trực tiếp theo bước 0.1 XP để khớp tuyệt đối với điểm đã làm tròn 1 chữ số thập phân.
-            let minSteps = Int((tier.minXP * 10).rounded())
-            let maxSteps = Int((maxXP * 10).rounded())
-            for step in minSteps...maxSteps {
-                let candidate = Double(step) / 10.0
-                if interpolateGrade(xp: candidate, in: tier) + 0.0001 >= target {
-                    return candidate
+            var low = Int((tier.minXP * 10).rounded())
+            var high = Int((maxXP * 10).rounded())
+            while low < high {
+                let mid = low + (high - low) / 2
+                if interpolateGrade(xp: Double(mid) / 10, in: tier) + 0.0001 >= target {
+                    high = mid
+                } else {
+                    low = mid + 1
                 }
             }
+            let candidate = Double(low) / 10
+            if interpolateGrade(xp: candidate, in: tier) + 0.0001 >= target { return candidate }
         }
         return nil
     }

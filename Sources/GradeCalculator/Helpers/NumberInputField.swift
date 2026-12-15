@@ -23,7 +23,7 @@ struct NumericDraftField: View {
         minValue: Double,
         maxValue: Double,
         alignment: TextAlignment = .trailing,
-        accessibilityLabel: String = "Giá trị",
+        accessibilityLabel: String = AppLocalization.pick("Giá trị", "Value"),
         rangeErrorMessage: ((Double) -> String)? = nil,
         onValidationChange: ((String?) -> Void)? = nil,
         onCommit: @escaping (Double?) -> Void
@@ -40,15 +40,12 @@ struct NumericDraftField: View {
     }
 
     var body: some View {
-        TextField(placeholder, text: Binding(get: { draft }, set: { newText in
-            draft = newText
-            handleUserEdit(newText)
-        }))
+        TextField(placeholder, text: $draft)
             .textFieldStyle(.roundedBorder)
-            .overlay(
-                RoundedRectangle(cornerRadius: 6)
-                    .stroke(localError != nil ? Color.red : Color.clear, lineWidth: 1.5)
-            )
+            .overlay {
+                RoundedRectangle(cornerRadius: DesignTokens.radiusS)
+                    .strokeBorder(localError != nil ? Color.red : Color.clear, lineWidth: 1.5)
+            }
             .accessibilityLabel(accessibilityLabel)
             .multilineTextAlignment(alignment)
             .monospacedDigit()
@@ -59,6 +56,10 @@ struct NumericDraftField: View {
             .onAppear {
                 draft = formatValue(value)
                 updateError(nil)
+            }
+            .onChange(of: draft) { _, newText in
+                guard isFocused else { return }
+                handleUserEdit(newText)
             }
             .onChange(of: value) { _, newValue in
                 let parsedCurrent = GradeFormatter.parseNumber(draft)
@@ -100,7 +101,7 @@ struct NumericDraftField: View {
             updateError(nil)
             if value != parsed { onCommit(parsed) }
         } else if trimmed != "-" && !trimmed.hasSuffix(".") && !trimmed.hasSuffix(",") {
-            updateError("Giá trị không hợp lệ")
+            updateError(AppLocalization.pick("Giá trị không hợp lệ", "Invalid value"))
         }
     }
 
@@ -136,7 +137,10 @@ struct NumericDraftField: View {
         }
         let minText = GradeFormatter.formatScore(minValue, minFractionDigits: 0, maxFractionDigits: 2)
         let maxText = GradeFormatter.formatScore(maxValue, minFractionDigits: 0, maxFractionDigits: 2)
-        return "Giá trị phải nằm trong khoảng \(minText) đến \(maxText)"
+        return AppLocalization.pick(
+            "Giá trị phải nằm trong khoảng \(minText) đến \(maxText)",
+            "Value must be between \(minText) and \(maxText)"
+        )
     }
 
     private func updateError(_ message: String?) {
@@ -149,93 +153,6 @@ struct NumericDraftField: View {
     private func formatValue(_ val: Double?) -> String {
         guard let val else { return "" }
         return GradeFormatter.formatScore(val, minFractionDigits: 0, maxFractionDigits: 2)
-    }
-}
-
-/// Ô nhập số nguyên cho XP (cho phép vượt 130+ trong giới hạn an toàn Course.maxXPValue).
-struct IntegerDraftField: View {
-    let placeholder: String
-    let value: Int
-    let minValue: Int
-    let maxValue: Int
-    let alignment: TextAlignment
-    let accessibilityLabel: String
-    let onCommit: (Int) -> Void
-
-    @State private var draft: String = ""
-    @FocusState private var isFocused: Bool
-
-    init(
-        placeholder: String = "0",
-        value: Int,
-        minValue: Int = 0,
-        maxValue: Int = Int(Course.maxXPValue),
-        alignment: TextAlignment = .trailing,
-        accessibilityLabel: String = "Giá trị",
-        onCommit: @escaping (Int) -> Void
-    ) {
-        self.placeholder = placeholder
-        self.value = value
-        self.minValue = minValue
-        self.maxValue = maxValue
-        self.alignment = alignment
-        self.accessibilityLabel = accessibilityLabel
-        self.onCommit = onCommit
-    }
-
-    var body: some View {
-        TextField(placeholder, text: Binding(get: { draft }, set: { newText in
-            draft = newText
-            if let parsed = Int(newText.trimmingCharacters(in: .whitespacesAndNewlines)) {
-                let clamped = min(maxValue, max(minValue, parsed))
-                if value != clamped { onCommit(clamped) }
-            }
-        }))
-            .textFieldStyle(.roundedBorder)
-            .accessibilityLabel(accessibilityLabel)
-            .multilineTextAlignment(alignment)
-            .monospacedDigit()
-            #if os(iOS)
-            .keyboardType(.numberPad)
-            #endif
-            .focused($isFocused)
-            .onAppear {
-                syncDraft("\(value)")
-            }
-            .onChange(of: value) { _, newValue in
-                let parsedCurrent = Int(draft.trimmingCharacters(in: .whitespacesAndNewlines))
-                if !isFocused || parsedCurrent != newValue {
-                    syncDraft("\(newValue)")
-                }
-            }
-            .onChange(of: isFocused) { _, focused in
-                if !focused {
-                    normalizeDraft()
-                }
-            }
-            .onSubmit {
-                normalizeDraft()
-            }
-    }
-
-    private func syncDraft(_ newText: String) {
-        draft = newText
-    }
-
-    private func normalizeDraft() {
-        let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
-            if value != minValue { onCommit(minValue) }
-            syncDraft("\(minValue)")
-        } else if let parsed = Int(trimmed) {
-            let safe = min(maxValue, max(minValue, parsed))
-            if value != safe {
-                onCommit(safe)
-            }
-            syncDraft("\(safe)")
-        } else {
-            syncDraft("\(value)")
-        }
     }
 }
 
@@ -257,7 +174,7 @@ struct OptionalIntDraftField: View {
         minValue: Int = 0,
         maxValue: Int = Int(Course.maxXPValue),
         alignment: TextAlignment = .trailing,
-        accessibilityLabel: String = "Giá trị",
+        accessibilityLabel: String = AppLocalization.pick("Giá trị", "Value"),
         onCommit: @escaping (Int?) -> Void
     ) {
         self.placeholder = placeholder
@@ -270,16 +187,7 @@ struct OptionalIntDraftField: View {
     }
 
     var body: some View {
-        TextField(placeholder, text: Binding(get: { draft }, set: { text in
-            draft = text
-            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmed.isEmpty {
-                if value != nil { onCommit(nil) }
-            } else if let number = Int(trimmed) {
-                let safe = min(maxValue, max(minValue, number))
-                if value != safe { onCommit(safe) }
-            }
-        }))
+        TextField(placeholder, text: $draft)
         .textFieldStyle(.roundedBorder)
         .multilineTextAlignment(alignment)
         .monospacedDigit()
@@ -289,6 +197,16 @@ struct OptionalIntDraftField: View {
         #endif
         .focused($isFocused)
         .onAppear { draft = value.map(String.init) ?? "" }
+        .onChange(of: draft) { _, text in
+            guard isFocused else { return }
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty {
+                if value != nil { onCommit(nil) }
+            } else if let number = Int(trimmed) {
+                let safe = min(maxValue, max(minValue, number))
+                if value != safe { onCommit(safe) }
+            }
+        }
         .onChange(of: value) { _, newValue in
             if Int(draft.trimmingCharacters(in: .whitespacesAndNewlines)) != newValue {
                 draft = newValue.map(String.init) ?? ""
@@ -312,5 +230,20 @@ struct OptionalIntDraftField: View {
         } else {
             draft = value.map(String.init) ?? ""
         }
+    }
+}
+
+extension Binding where Value == Bool {
+    /// Tạo binding Bool gắn với trạng thái khác nil của một giá trị tùy chọn cho dialog/alert.
+    @MainActor
+    init<T: Sendable>(isPresent binding: Binding<T?>) {
+        self.init(
+            get: { binding.wrappedValue != nil },
+            set: { isPresented in
+                if !isPresented {
+                    binding.wrappedValue = nil
+                }
+            }
+        )
     }
 }
