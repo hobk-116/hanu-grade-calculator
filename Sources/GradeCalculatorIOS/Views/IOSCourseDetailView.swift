@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import GradeCalculatorCore
 
 struct IOSCourseDetailView: View {
@@ -7,6 +8,10 @@ struct IOSCourseDetailView: View {
 
     @State private var showEditCourseSheet = false
     @State private var isEditingComponents = false
+    @State private var editingBackup: Course?
+    @State private var isEditingGamify = false
+    @State private var gamifyBackup: Course?
+    @State private var draggingComponentID: UUID?
     @State private var fieldErrors: [String: String] = [:]
     @State private var newGamifyTitle = ""
     @State private var newGamifyXP: Double = 10
@@ -37,6 +42,8 @@ struct IOSCourseDetailView: View {
         }
         .navigationTitle(course?.name ?? "Chi tiết môn")
         .navigationBarTitleDisplayMode(.inline)
+        .scrollDismissesKeyboard(.interactively)
+        .toolbar(.hidden, for: .tabBar)
         .toolbar {
             if course != nil {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -44,13 +51,6 @@ struct IOSCourseDetailView: View {
                         showEditCourseSheet = true
                     }
                 }
-            }
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Xong") {
-                    dismissKeyboard()
-                }
-                .fontWeight(.semibold)
             }
         }
         .sheet(isPresented: $showEditCourseSheet) {
@@ -190,8 +190,8 @@ struct IOSCourseDetailView: View {
             VStack(alignment: .leading, spacing: 4) {
                 if let letter = summary.letterGrade {
                     Text(letter.displayText)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(letter.isPassing ? Color.primary : Color.orange)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color(hex: letter.colorHex))
                 } else if let hint = summary.combinedTargetHint {
                     Text(hint)
                         .font(.subheadline)
@@ -207,8 +207,8 @@ struct IOSCourseDetailView: View {
             let summary = store.weightedSummary(for: course)
             if let letter = summary.letterGrade {
                 Text(letter.displayText)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(letter.isPassing ? Color.primary : Color.orange)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color(hex: letter.colorHex))
             } else if let hint = summary.combinedTargetHint {
                 Text(hint)
                     .font(.subheadline.weight(.medium))
@@ -256,16 +256,42 @@ struct IOSCourseDetailView: View {
     private func weightedSection(_ course: Course) -> some View {
         let summary = store.weightedSummary(for: course)
         return VStack(alignment: .leading, spacing: 10) {
-            HStack {
+            HStack(spacing: 10) {
                 Text("Điểm thành phần")
                     .font(.headline)
                 Spacer()
-                Button(isEditingComponents ? "Xong" : "Chỉnh đầu điểm") {
-                    withAnimation(.easeOut(duration: 0.16)) {
-                        isEditingComponents.toggle()
+                if isEditingComponents {
+                    Button("Hủy") {
+                        if let editingBackup {
+                            store.restoreCourseSnapshot(editingBackup)
+                        }
+                        fieldErrors.removeAll()
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            editingBackup = nil
+                            isEditingComponents = false
+                        }
                     }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+
+                    Button("Xong") {
+                        dismissKeyboard()
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            editingBackup = nil
+                            isEditingComponents = false
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                } else {
+                    Button("Chỉnh đầu điểm") {
+                        editingBackup = course
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            isEditingComponents = true
+                        }
+                    }
+                    .font(.subheadline.weight(.medium))
                 }
-                .font(.subheadline.weight(.medium))
             }
 
             if !summary.isWeightComplete {
@@ -289,7 +315,21 @@ struct IOSCourseDetailView: View {
             VStack(spacing: 0) {
                 ForEach(Array(course.components.enumerated()), id: \.element.id) { index, component in
                     if isEditingComponents {
-                        editableComponentRow(course: course, component: component, index: index)
+                        editableComponentRow(course: course, component: component)
+                            .onDrag {
+                                draggingComponentID = component.id
+                                return NSItemProvider(object: component.id.uuidString as NSString)
+                            }
+                            .onDrop(
+                                of: [.text],
+                                delegate: IOSComponentDropDelegate(
+                                    targetID: component.id,
+                                    draggingID: $draggingComponentID,
+                                    onMove: { sourceID, targetID in
+                                        store.moveComponent(courseID: course.id, from: sourceID, to: targetID)
+                                    }
+                                )
+                            )
                     } else {
                         compactComponentRow(course: course, component: component)
                     }
@@ -363,9 +403,15 @@ struct IOSCourseDetailView: View {
         .frame(minHeight: 54)
     }
 
-    private func editableComponentRow(course: Course, component: GradeComponent, index: Int) -> some View {
+    private func editableComponentRow(course: Course, component: GradeComponent) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
+                Image(systemName: "line.3.horizontal")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 24, height: 32)
+                    .contentShape(Rectangle())
+
                 TextField(
                     "Tên đầu điểm",
                     text: Binding(
@@ -374,26 +420,6 @@ struct IOSCourseDetailView: View {
                     )
                 )
                 .textFieldStyle(.roundedBorder)
-
-                Button {
-                    guard index > 0 else { return }
-                    store.moveComponent(courseID: course.id, from: component.id, to: course.components[index - 1].id)
-                } label: {
-                    Image(systemName: "chevron.up")
-                        .frame(width: 32, height: 32)
-                }
-                .buttonStyle(.bordered)
-                .disabled(index == 0)
-
-                Button {
-                    guard index < course.components.count - 1 else { return }
-                    store.moveComponent(courseID: course.id, from: component.id, to: course.components[index + 1].id)
-                } label: {
-                    Image(systemName: "chevron.down")
-                        .frame(width: 32, height: 32)
-                }
-                .buttonStyle(.bordered)
-                .disabled(index >= course.components.count - 1)
 
                 Button(role: .destructive) {
                     updateFieldError(key: "weight-\(component.id)", error: nil)
@@ -466,6 +492,44 @@ struct IOSCourseDetailView: View {
         let quickColumns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
 
         return VStack(alignment: .leading, spacing: DesignTokens.spaceM) {
+            HStack(spacing: 8) {
+                Text("Điểm XP & Cộng dồn")
+                    .font(.headline)
+                Spacer()
+                if isEditingGamify {
+                    Button("Hủy") {
+                        if let gamifyBackup {
+                            store.restoreCourseSnapshot(gamifyBackup)
+                        }
+                        dismissKeyboard()
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            gamifyBackup = nil
+                            isEditingGamify = false
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+
+                    Button("Xong") {
+                        dismissKeyboard()
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            gamifyBackup = nil
+                            isEditingGamify = false
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                } else {
+                    Button("Chỉnh sửa") {
+                        gamifyBackup = course
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            isEditingGamify = true
+                        }
+                    }
+                    .font(.subheadline.weight(.medium))
+                }
+            }
+
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
@@ -808,5 +872,27 @@ struct IOSCourseDetailView: View {
 
     private func dismissKeyboard() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+}
+
+private struct IOSComponentDropDelegate: DropDelegate {
+    let targetID: UUID
+    @Binding var draggingID: UUID?
+    let onMove: (UUID, UUID) -> Void
+
+    func dropEntered(info: DropInfo) {
+        guard let sourceID = draggingID, sourceID != targetID else { return }
+        withAnimation(.easeOut(duration: 0.16)) {
+            onMove(sourceID, targetID)
+        }
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        draggingID = nil
+        return true
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
     }
 }

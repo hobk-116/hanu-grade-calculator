@@ -87,9 +87,9 @@ public enum GradeCalculatorEngine {
 
                 if let neededPass {
                     isPassingImpossible = neededPass > 10.0
-                    let passText = GradeFormatter.formatScore(neededPass, minFractionDigits: 0, maxFractionDigits: 2)
+                    let passText = GradeFormatter.formatScore(neededPass, minFractionDigits: 0, maxFractionDigits: 1)
                     if let neededA {
-                        let aText = GradeFormatter.formatScore(neededA, minFractionDigits: 0, maxFractionDigits: 2)
+                        let aText = GradeFormatter.formatScore(neededA, minFractionDigits: 0, maxFractionDigits: 1)
                         if neededPass > 10.0 {
                             combinedTargetHint = "Cần \(passText) điểm \(label) để qua môn (vượt thang 10), \(aText) để đạt A"
                         } else if neededA > 10.0 {
@@ -103,7 +103,7 @@ public enum GradeCalculatorEngine {
                             : "Cần \(passText) điểm \(label) để qua môn"
                     }
                 } else if let neededA {
-                    let aText = GradeFormatter.formatScore(neededA, minFractionDigits: 0, maxFractionDigits: 2)
+                    let aText = GradeFormatter.formatScore(neededA, minFractionDigits: 0, maxFractionDigits: 1)
                     combinedTargetHint = neededA > 10.0
                         ? "Cần \(aText) điểm \(label) để đạt A (vượt thang 10)"
                         : "Cần \(aText) điểm \(label) để đạt A"
@@ -129,10 +129,21 @@ public enum GradeCalculatorEngine {
         accumulated: Double,
         finalWeight: Double
     ) -> Double? {
-        let remaining = targetScore - accumulated
-        guard remaining > 0.0001 else { return nil }
-        let rawNeeded = remaining / (finalWeight / 100.0)
-        return ceil((rawNeeded - 1e-9) * 100.0) / 100.0
+        let normalizedTarget = GradeFormatter.roundToTenth(targetScore)
+        if GradeFormatter.roundToTenth(accumulated) + 0.0001 >= normalizedTarget {
+            return nil
+        }
+        let weightRatio = finalWeight / 100.0
+        for step in 0...100 {
+            let candidate = Double(step) / 10.0
+            let projected = GradeFormatter.roundToTenth(accumulated + candidate * weightRatio)
+            if projected + 0.0001 >= normalizedTarget {
+                return candidate
+            }
+        }
+        let effectiveTarget = max(0, normalizedTarget - 0.05)
+        let rawNeeded = max(0, effectiveTarget - accumulated) / weightRatio
+        return ceil((rawNeeded - 1e-9) * 10.0) / 10.0
     }
 
     public static func calculateGamify(

@@ -60,14 +60,14 @@ struct GradeCalculatorEngineTests {
         let under50 = GradeCalculatorEngine.calculateGamify(xp: 35.5)
         #expect(under50.tier?.title == "Bronze - Đồng")
         #expect(under50.letterGrade == nil)
-        #expect(under50.combinedTargetHint == "Cần 14.5 exp để qua môn, 63.8 exp để đạt A")
+        #expect(under50.combinedTargetHint == "Cần 14,5 exp để qua môn, 63,8 exp để đạt A")
         #expect(under50.hasPassed == false)
 
         let at50 = GradeCalculatorEngine.calculateGamify(xp: 50)
         #expect(at50.tier?.title == "Gold - Vàng")
         #expect(at50.combinedTargetHint == nil)
         #expect(at50.letterGrade == LetterGradeResult(letter: "D+", isPassing: true))
-        #expect(at50.gradeAHint == "Cần 49.3 exp nữa để đạt A")
+        #expect(at50.gradeAHint == "Cần 49,3 exp nữa để đạt A")
         #expect(at50.hasPassed == true)
 
         let at993 = GradeCalculatorEngine.calculateGamify(xp: 99.3)
@@ -95,13 +95,38 @@ struct GradeCalculatorEngineTests {
         #expect(step1.combinedTargetHint == nil)
         #expect(step1.letterGrade == nil)
 
-        // Đã nhập 2 đầu điểm (10% * 10 + 30% * 8 = 3.4) -> gộp 2 mốc 5.0 (2.67) và 8.5 (8.5)
+        // Đã nhập 2 đầu điểm (10% * 10 + 30% * 8 = 3.4) -> sau làm tròn tổng kết: cần 2,6 (3,4 + 1,56 = 4,96 -> 5,0) để qua môn, 8,5 để đạt A
         components[1].score = 8.0
         let step2 = GradeCalculatorEngine.calculateWeighted(components: components)
         #expect(abs(step2.accumulatedScore - 3.4) < 0.001)
-        #expect(step2.combinedTargetHint == "Cần 2.67 điểm cuối kỳ để qua môn, 8.5 để đạt A")
+        #expect(step2.combinedTargetHint == "Cần 2,6 điểm cuối kỳ để qua môn, 8,5 để đạt A")
         #expect(step2.isPassingImpossible == false)
         #expect(step2.letterGrade == nil)
+
+        // Ví dụ Calculus (10% * 9,5 + 30% * 7 = 3,05) -> cần 3,2 để qua môn (3,05 + 1,92 = 4,97 -> 5,0) và 9,0 để đạt A (3,05 + 5,4 = 8,45 -> 8,5)
+        let calcComponents = [
+            GradeComponent(name: "Chuyên cần", weightPercent: 10, score: 9.5),
+            GradeComponent(name: "Giữa kỳ", weightPercent: 30, score: 7.0),
+            GradeComponent(name: "Cuối kỳ", weightPercent: 60, score: nil)
+        ]
+        let calcSummary = GradeCalculatorEngine.calculateWeighted(components: calcComponents)
+        #expect(calcSummary.accumulatedScore == 3.1)
+        #expect(calcSummary.combinedTargetHint == "Cần 3,2 điểm cuối kỳ để qua môn, 9 để đạt A")
+
+        // Chấp nhận cả dấu ',' và '.' khi nhập điểm, hiển thị mặc định bằng dấu ','
+        #expect(GradeFormatter.parseNumber("9,5") == 9.5)
+        #expect(GradeFormatter.parseNumber("9.5") == 9.5)
+        #expect(GradeFormatter.formatScore(9.5) == "9,5")
+        #expect(GradeFormatter.formatScore(5.56) == "5,56")
+
+        // Thành phần giữ nguyên giá trị nhập (vd 5.56), nhưng engine làm tròn thành 5.6 trước khi nhân hệ số:
+        // 10% * 5.6 + 30% * 7.0 + 60% * 8.0 = 0.56 + 2.1 + 4.8 = 7.46 -> 7.5
+        let unroundedInputComponents = [
+            GradeComponent(name: "CC", weightPercent: 10, score: 5.56),
+            GradeComponent(name: "GK", weightPercent: 30, score: 7.0),
+            GradeComponent(name: "CK", weightPercent: 60, score: 8.0)
+        ]
+        #expect(GradeCalculatorEngine.calculateWeighted(components: unroundedInputComponents).accumulatedScore == 7.5)
 
         // Nhập đủ 3 đầu điểm -> thay bằng xếp loại theo bảng quy đổi
         components[2].score = 6.0
@@ -128,6 +153,9 @@ struct GradeCalculatorEngineTests {
         #expect(LetterGradeResult.from(score: 4.95) == LetterGradeResult(letter: "D+", gpa4: 1.5, isPassing: true))
         #expect(LetterGradeResult.from(score: 8.45) == LetterGradeResult(letter: "A", gpa4: 3.7, isPassing: true))
         #expect(LetterGradeResult.from(score: 8.95) == LetterGradeResult(letter: "A+", gpa4: 4.0, isPassing: true))
+        #expect(LetterGradeResult.from(score: 3.5).colorHex == "#EF4444")
+        #expect(LetterGradeResult.from(score: 5.5).colorHex == "#EAB308")
+        #expect(LetterGradeResult.from(score: 9.5).colorHex == "#10B981")
 
         // Tổng kết trọng số: 10%*5.0 + 30%*5.0 + 60%*4.916... -> dùng đầu điểm làm tròn: 10%*5 + 30%*4.5 + 60%*5.2 = 0.5 + 1.35 + 3.12 = 4.97 -> 5.0 (D+ Đạt)
         let roundingComponents = [
@@ -150,7 +178,7 @@ struct GradeCalculatorEngineTests {
         ]
         let summaryPassed = GradeCalculatorEngine.calculateWeighted(components: alreadyPassed)
         #expect(abs(summaryPassed.accumulatedScore - 5.3) < 0.001)
-        #expect(summaryPassed.combinedTargetHint == "Cần 8 điểm cuối kỳ để đạt A")
+        #expect(summaryPassed.combinedTargetHint == "Cần 7,9 điểm cuối kỳ để đạt A")
 
         // Trường hợp cần > 10 điểm cuối kỳ (10%*0 + 30%*0 = 0, cần 5.0/0.4 = 12.5 nếu cuối kỳ 40%...)
         let impossible = [

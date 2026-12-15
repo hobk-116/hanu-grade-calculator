@@ -4,6 +4,22 @@ Tài liệu này ghi nhận các thay đổi đáng chú ý của dự án theo 
 
 ## [Chưa phát hành]
 
+### Đã thêm
+
+- Hiển thị điểm chữ theo dải màu chuyển dần từ Đỏ (`F`, `D`) qua Vàng (`D+` đến `B`) đến Xanh (`B+` đến `A+`) cho các môn đã hoàn thành đủ đầu điểm trên cả macOS và iPhone (riêng Gamify giữ màu Rank).
+- Hiển thị pill điểm chữ và trạng thái đạt/chưa đạt cho môn Gamify khi đạt điểm A hoặc khi hết kỳ học.
+
+### Đã thay đổi
+
+- Thống nhất một bộ khung cố định cho các thẻ môn học trong Tổng quan kỳ / Học kỳ này (đưa pill điểm chữ/hệ 4 xuống dòng dưới đường kẻ ngang, bỏ đóng mở ngoặc điểm chữ).
+- Bổ sung nút Hủy và đặt cặp nút Hủy/Xong gọn gàng cho cả Mặc định và Gamify trên iPhone (ẩn thanh tab dưới khi vào chi tiết môn để tránh đè nút).
+- Chuyển đổi vị trí đầu điểm trên iPhone sang kéo thả trực tiếp như trên macOS, bỏ nút mũi tên lên/xuống.
+
+- Cập nhật bảng màu mặc định của 6 bậc hạng Gamify theo bảng màu hiện tại (`#E0EEDF`, `#B59600`, `#FFDE00`, `#2CF5F7`, `#38F942`, `#EC3D30`).
+- Giữ nguyên giá trị người dùng nhập tại ô điểm (ví dụ `5,56` không bị sửa lại khi nhập), và thực hiện làm tròn 1 chữ số thập phân ở tầng tính toán khi nhân hệ số và cộng điểm tổng kết.
+- Gợi ý điểm cần đạt (qua môn, đạt A) tính dựa trên tổng kết sau khi làm tròn 1 chữ số thập phân và suy ra mức điểm gần nhất.
+- Dùng dấu phẩy `,` làm dấu thập phân mặc định khi hiển thị số điểm, đồng thời vẫn cho phép nhập cả `,` và `.`.
+
 ## [0.1.2] - 2026-12-15
 
 ### Đã thêm

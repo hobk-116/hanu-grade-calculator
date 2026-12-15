@@ -316,10 +316,17 @@ private struct SidebarCourseRow: View {
                     }
                 } else {
                     let summary = store.weightedSummary(for: course)
-                    Text(GradeFormatter.formatScore(summary.accumulatedScore, minFractionDigits: 1, maxFractionDigits: 2))
-                        .font(.caption.weight(.semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                    HStack(spacing: 5) {
+                        if summary.allComponentsEntered, let letter = summary.letterGrade {
+                            Text(letter.letter)
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(Color(hex: letter.colorHex))
+                        }
+                        Text(GradeFormatter.formatScore(summary.accumulatedScore, minFractionDigits: 1, maxFractionDigits: 1))
+                            .font(.caption.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                    }
                 }
             }
 

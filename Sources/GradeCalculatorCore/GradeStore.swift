@@ -1666,6 +1666,17 @@ public final class GradeStore {
         return didMove
     }
 
+    public func restoreCourseSnapshot(_ snapshot: Course) {
+        mutateCourse(snapshot.id) { course, _ in
+            course.mode = snapshot.mode
+            course.components = snapshot.components
+            course.gamifyBaseXP = snapshot.gamifyBaseXP
+            course.gamifyItems = snapshot.gamifyItems
+            course.lastGamifyXPDelta = snapshot.lastGamifyXPDelta
+            course.lastGamifyXPUpdatedAt = snapshot.lastGamifyXPUpdatedAt
+        }
+    }
+
     @discardableResult
     public func moveComponentToEnd(courseID: UUID, from sourceID: UUID) -> Bool {
         var didMove = false
@@ -1710,7 +1721,7 @@ public final class GradeStore {
     public func updateComponentScore(courseID: UUID, componentID: UUID, score: Double?) {
         mutateCourse(courseID) { course, _ in
             guard let idx = course.components.firstIndex(where: { $0.id == componentID }) else { return }
-            let clamped = score.map { GradeFormatter.roundToTenth(min(10, max(0, $0))) }
+            let clamped = score.map { min(10, max(0, $0)) }
             guard course.components[idx].score != clamped else { return }
             course.components[idx].score = clamped
         }

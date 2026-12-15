@@ -192,38 +192,10 @@ struct IOSCourseFormSheet: View {
                 if mode == .custom {
                     Section {
                         ForEach($customComponents) { $item in
-                            let idx = customComponents.firstIndex(where: { $0.id == item.id })
-                            let count = customComponents.count
                             HStack(spacing: 8) {
-                                VStack(spacing: 2) {
-                                    Button {
-                                        if let idx, idx > 0 {
-                                            customComponents.swapAt(idx, idx - 1)
-                                        }
-                                    } label: {
-                                        Image(systemName: "chevron.up")
-                                            .font(.caption2.weight(.semibold))
-                                            .frame(width: 24, height: 18)
-                                    }
-                                    .buttonStyle(.borderless)
-                                    .foregroundStyle((idx ?? 0) > 0 ? Color.secondary : Color.gray.opacity(0.35))
-                                    .disabled((idx ?? 0) <= 0)
-                                    .accessibilityLabel("Đưa \(item.name) lên trên")
-
-                                    Button {
-                                        if let idx, idx < count - 1 {
-                                            customComponents.swapAt(idx, idx + 1)
-                                        }
-                                    } label: {
-                                        Image(systemName: "chevron.down")
-                                            .font(.caption2.weight(.semibold))
-                                            .frame(width: 24, height: 18)
-                                    }
-                                    .buttonStyle(.borderless)
-                                    .foregroundStyle((idx ?? count) < count - 1 ? Color.secondary : Color.gray.opacity(0.35))
-                                    .disabled((idx ?? count) >= count - 1)
-                                    .accessibilityLabel("Đưa \(item.name) xuống dưới")
-                                }
+                                Image(systemName: "line.3.horizontal")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(.tertiary)
 
                                 TextField("Tên đầu điểm", text: $item.name)
                                 NumericDraftField(
@@ -411,18 +383,12 @@ struct IOSSettingsView: View {
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("Cài đặt")
             .navigationBarTitleDisplayMode(.inline)
+            .scrollDismissesKeyboard(.interactively)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     if !isEmbeddedInTab {
                         Button("Xong") { dismiss() }
                     }
-                }
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Xong") {
-                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                    }
-                    .fontWeight(.semibold)
                 }
             }
             .confirmationDialog(
@@ -817,40 +783,10 @@ struct IOSSettingsView: View {
 
             Section {
                 ForEach($standardDraft.components) { $item in
-                    let idx = standardDraft.components.firstIndex(where: { $0.id == item.id })
-                    let count = standardDraft.components.count
                     HStack(spacing: 8) {
-                        VStack(spacing: 2) {
-                            Button {
-                                if let idx, idx > 0 {
-                                    standardDraft.components.swapAt(idx, idx - 1)
-                                    presetSavedText = nil
-                                }
-                            } label: {
-                                Image(systemName: "chevron.up")
-                                    .font(.caption2.weight(.semibold))
-                                    .frame(width: 24, height: 18)
-                            }
-                            .buttonStyle(.borderless)
-                            .foregroundStyle((idx ?? 0) > 0 ? Color.secondary : Color.gray.opacity(0.35))
-                            .disabled((idx ?? 0) <= 0)
-                            .accessibilityLabel("Đưa \(item.name) lên trên")
-
-                            Button {
-                                if let idx, idx < count - 1 {
-                                    standardDraft.components.swapAt(idx, idx + 1)
-                                    presetSavedText = nil
-                                }
-                            } label: {
-                                Image(systemName: "chevron.down")
-                                    .font(.caption2.weight(.semibold))
-                                    .frame(width: 24, height: 18)
-                            }
-                            .buttonStyle(.borderless)
-                            .foregroundStyle((idx ?? count) < count - 1 ? Color.secondary : Color.gray.opacity(0.35))
-                            .disabled((idx ?? count) >= count - 1)
-                            .accessibilityLabel("Đưa \(item.name) xuống dưới")
-                        }
+                        Image(systemName: "line.3.horizontal")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.tertiary)
 
                         TextField("Tên đầu điểm", text: $item.name)
                             .onChange(of: item.name) { _, _ in presetSavedText = nil }

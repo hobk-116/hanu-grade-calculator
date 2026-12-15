@@ -377,10 +377,12 @@ private struct CourseOverviewCard: View {
                 }
 
                 scoreBlock
+                    .frame(minHeight: 42, alignment: .center)
 
                 Divider()
 
                 statusLine
+                    .frame(minHeight: 28, alignment: .center)
             }
             .padding(14)
             .frame(maxWidth: .infinity, minHeight: 158, alignment: .topLeading)
@@ -435,9 +437,7 @@ private struct CourseOverviewCard: View {
                         .font(.caption.weight(.semibold))
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
-                    if let letter = summary.letterGrade {
-                        letterPill(letter)
-                    } else if let tier = summary.tier {
+                    if let tier = summary.tier {
                         HStack(spacing: 4) {
                             Circle()
                                 .fill(Color(hex: tier.colorHex))
@@ -459,16 +459,7 @@ private struct CourseOverviewCard: View {
 
                 Spacer()
 
-                if let letter = summary.letterGrade {
-                    VStack(alignment: .trailing, spacing: 3) {
-                        letterPill(letter)
-                        Text(componentSummaryLine)
-                            .font(.caption2)
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                } else if summary.enteredCount > 0 {
+                if summary.enteredCount > 0 {
                     Text(componentSummaryLine)
                         .font(.caption)
                         .monospacedDigit()
@@ -496,61 +487,99 @@ private struct CourseOverviewCard: View {
 
     private func letterPill(_ letter: LetterGradeResult) -> some View {
         let gpaText = GradeFormatter.formatScore(letter.gpa4, minFractionDigits: 1, maxFractionDigits: 1)
+        let tint = Color(hex: letter.colorHex)
         return Text("\(letter.letter), \(gpaText)/4")
             .font(.caption.weight(.semibold))
             .monospacedDigit()
-            .foregroundStyle(letter.isPassing ? Color.primary : Color.orange)
+            .foregroundStyle(tint)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background((letter.isPassing ? Color.green : Color.orange).opacity(0.14))
+            .background(tint.opacity(0.16))
             .clipShape(Capsule())
+    }
+
+    private var isSemesterEnded: Bool {
+        guard let semester = store.semester(containingCourseID: course.id),
+              let endDate = semester.endDate else {
+            return false
+        }
+        let cal = Calendar.current
+        return cal.startOfDay(for: Date()) > cal.startOfDay(for: endDate)
     }
 
     @ViewBuilder
     private var statusLine: some View {
         if course.mode == .gamify {
             let summary = store.gamifySummary(for: course)
-            if let hint = summary.combinedTargetHint {
+            let reachedA = summary.grade + 0.0001 >= store.data.standardPreset.gradeATargetScore
+            if reachedA || isSemesterEnded {
+                let finalLetter = summary.letterGrade ?? LetterGradeResult.from(score: summary.grade)
+                HStack(alignment: .center, spacing: 8) {
+                    Label(
+                        finalLetter.isPassing ? "Đã hoàn tất" : "Chưa đạt",
+                        systemImage: finalLetter.isPassing ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
+                    )
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(finalLetter.isPassing ? Color.green : Color.orange)
+
+                    Spacer(minLength: 8)
+
+                    letterPill(finalLetter)
+                }
+            } else if let hint = summary.combinedTargetHint {
                 Text(hint)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             } else if let aHint = summary.gradeAHint {
                 Text(aHint)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             } else if summary.hasPassed {
                 Label("Đã qua môn", systemImage: "checkmark.circle.fill")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.green)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 Text("Chưa nhập XP")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         } else {
             let summary = store.weightedSummary(for: course)
-            if let hint = summary.combinedTargetHint {
+            if let letter = summary.letterGrade, summary.allComponentsEntered {
+                HStack(alignment: .center, spacing: 8) {
+                    Label(
+                        letter.isPassing ? "Đã hoàn tất" : "Chưa đạt",
+                        systemImage: letter.isPassing ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
+                    )
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(letter.isPassing ? Color.green : Color.orange)
+
+                    Spacer(minLength: 8)
+
+                    letterPill(letter)
+                }
+            } else if let hint = summary.combinedTargetHint {
                 Text(hint)
                     .font(.caption)
                     .foregroundStyle(summary.isPassingImpossible ? Color.orange : Color.secondary)
                     .lineLimit(2)
-            } else if let letter = summary.letterGrade {
-                Label(
-                    letter.isPassing ? "Đã hoàn tất (\(letter.letter))" : "Chưa đạt (\(letter.letter))",
-                    systemImage: letter.isPassing ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
-                )
-                .font(.caption.weight(.medium))
-                .foregroundStyle(letter.isPassing ? Color.green : Color.orange)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             } else if summary.enteredCount > 0 {
                 Text("Đã nhập \(summary.enteredCount)/\(course.components.count) đầu điểm")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 Text("Chưa nhập điểm thành phần")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }

@@ -617,10 +617,10 @@ struct IOSCourseListRow: View {
                 Text(GradeFormatter.formatScore(summary.accumulatedScore, minFractionDigits: 1, maxFractionDigits: 1))
                     .font(.headline.weight(.semibold))
                     .monospacedDigit()
-                if let letter = summary.letterGrade {
+                if summary.allComponentsEntered, let letter = summary.letterGrade {
                     Text(letter.letter)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(letter.isPassing ? Color.green : Color.orange)
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(Color(hex: letter.colorHex))
                 }
             }
         }

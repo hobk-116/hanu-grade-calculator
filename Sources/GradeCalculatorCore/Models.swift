@@ -431,7 +431,7 @@ public struct GamifyPreset: Codable, Equatable, Sendable {
                 maxXP: 19,
                 minGrade: 0.1,
                 maxGrade: 1.9,
-                colorHex: "#3B82F6"
+                colorHex: "#E0EEDF"
             ),
             GamifyTierConfig(
                 title: "Bronze - Đồng",
@@ -439,7 +439,7 @@ public struct GamifyPreset: Codable, Equatable, Sendable {
                 maxXP: 39,
                 minGrade: 2.0,
                 maxGrade: 3.9,
-                colorHex: "#EAB308"
+                colorHex: "#B59600"
             ),
             GamifyTierConfig(
                 title: "Gold - Vàng",
@@ -447,7 +447,7 @@ public struct GamifyPreset: Codable, Equatable, Sendable {
                 maxXP: 59,
                 minGrade: 4.0,
                 maxGrade: 5.9,
-                colorHex: "#4ADE80"
+                colorHex: "#FFDE00"
             ),
             GamifyTierConfig(
                 title: "Diamond - Kim cương",
@@ -455,7 +455,7 @@ public struct GamifyPreset: Codable, Equatable, Sendable {
                 maxXP: 89,
                 minGrade: 6.0,
                 maxGrade: 7.9,
-                colorHex: "#A855F7"
+                colorHex: "#2CF5F7"
             ),
             GamifyTierConfig(
                 title: "Elite - Tinh anh",
@@ -463,7 +463,7 @@ public struct GamifyPreset: Codable, Equatable, Sendable {
                 maxXP: 129,
                 minGrade: 8.0,
                 maxGrade: 9.9,
-                colorHex: "#F97316"
+                colorHex: "#38F942"
             ),
             GamifyTierConfig(
                 title: "Challenger - Thách đấu",
@@ -471,7 +471,7 @@ public struct GamifyPreset: Codable, Equatable, Sendable {
                 maxXP: nil,
                 minGrade: 10.0,
                 maxGrade: 10.0,
-                colorHex: "#EC4899"
+                colorHex: "#EC3D30"
             )
         ],
         passingXP: 50
@@ -567,11 +567,13 @@ public enum GradeFormatter {
     public static func formatScore(_ value: Double, minFractionDigits: Int = 0, maxFractionDigits: Int = 2) -> String {
         let rounded = (value * 100).rounded() / 100.0
         let formatter = NumberFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.locale = Locale(identifier: "vi_VN")
+        formatter.usesGroupingSeparator = false
+        formatter.decimalSeparator = ","
         formatter.numberStyle = .decimal
         formatter.minimumFractionDigits = minFractionDigits
         formatter.maximumFractionDigits = maxFractionDigits
-        return formatter.string(from: NSNumber(value: rounded)) ?? String(format: "%.2f", rounded)
+        return formatter.string(from: NSNumber(value: rounded)) ?? String(format: "%.2f", rounded).replacingOccurrences(of: ".", with: ",")
     }
 
     /// Hỗ trợ phân tích số thập phân dùng cả dấu '.' và dấu ',' khi người dùng gõ.
@@ -624,6 +626,21 @@ public struct LetterGradeResult: Equatable, Sendable {
     public var displayText: String {
         let gpaText = GradeFormatter.formatScore(gpa4, minFractionDigits: 1, maxFractionDigits: 1)
         return "Xếp loại: \(letter) (\(gpaText)/4, \(isPassing ? "Đạt" : "Không đạt"))"
+    }
+
+    /// Màu chuyển dần theo nhóm: Đỏ (F, D) -> Vàng (D+, C, C+, B) -> Xanh (B+, A, A+).
+    public var colorHex: String {
+        switch letter {
+        case "A+": return "#10B981"
+        case "A":  return "#22C55E"
+        case "B+": return "#4ADE80"
+        case "B":  return "#84CC16"
+        case "C+": return "#C4C914"
+        case "C":  return "#EAB308"
+        case "D+": return "#F59E0B"
+        case "D":  return "#F95E2B"
+        default:   return "#EF4444"
+        }
     }
 
     public static func defaultGPA4(forLetter letter: String) -> Double {
