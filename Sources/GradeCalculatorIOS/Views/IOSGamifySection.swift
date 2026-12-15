@@ -25,6 +25,20 @@ struct IOSGamifySection: View {
                 Text(store.L("Điểm XP & Cộng dồn", "XP & Bonus Items"))
                     .font(.headline)
                 Spacer()
+                Button {
+                    store.setGamifyCompleted(courseID: course.id, isCompleted: !course.isGamifyCompleted)
+                } label: {
+                    Label(
+                        course.isGamifyCompleted
+                            ? store.L("Đã hoàn tất", "Completed")
+                            : store.L("Hoàn tất", "Complete"),
+                        systemImage: course.isGamifyCompleted ? "checkmark.circle.fill" : "checkmark.circle"
+                    )
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .tint(course.isGamifyCompleted ? .green : .secondary)
+
                 if isEditingGamify {
                     Button(store.L("Hủy", "Cancel")) {
                         if let gamifyBackup {

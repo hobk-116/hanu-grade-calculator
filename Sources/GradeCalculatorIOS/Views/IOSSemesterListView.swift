@@ -189,11 +189,11 @@ struct IOSSemesterListView: View {
             Label(store.L("Chưa có kỳ học nào", "No Semesters Yet"), systemImage: "graduationcap")
         } description: {
             Text(store.L(
-                "Tạo kỳ học đầu tiên hoặc kết nối thư mục iCloud Drive để tải dữ liệu từ máy Mac.",
-                "Create your first semester or connect an iCloud Drive folder to load data from your Mac."
+                "Tạo kỳ học đầu tiên hoặc thiết lập đồng bộ đám mây để tải dữ liệu từ máy khác.",
+                "Create your first semester or set up cloud sync to load data from another device."
             ))
         } actions: {
-            Button(store.L("Chọn thư mục iCloud Drive", "Choose iCloud Drive Folder")) {
+            Button(store.L("Cài đặt đồng bộ", "Sync Settings")) {
                 onSelectSettingsTab()
             }
             .buttonStyle(.borderedProminent)
@@ -309,8 +309,12 @@ struct IOSSemesterListView: View {
         .listStyle(.insetGrouped)
         .listSectionSpacing(14)
         .refreshable {
-            _ = await store.reloadFromDiskIfChangedAsync()
-            _ = await store.syncWithGistNow()
+            if store.isCloudSyncConfigured {
+                _ = await store.syncWithCloudNow(silentIfUnchanged: true)
+            }
+            if store.isGistSyncConfigured {
+                _ = await store.syncWithGistNow()
+            }
         }
     }
 
@@ -336,8 +340,8 @@ struct IOSSemesterListView: View {
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
                 Text(store.L(
-                    "\(cumulativeGPA.completedCourseCount)/\(cumulativeGPA.totalCourseCount) môn, \(cumulativeGPA.totalCredits) TC",
-                    "\(cumulativeGPA.completedCourseCount)/\(cumulativeGPA.totalCourseCount) courses, \(cumulativeGPA.totalCredits) cr"
+                    "\(cumulativeGPA.completedCourseCount)/\(cumulativeGPA.totalCourseCount) môn, \(cumulativeGPA.gradedCredits) TC đã hoàn tất",
+                    "\(cumulativeGPA.completedCourseCount)/\(cumulativeGPA.totalCourseCount) courses, \(cumulativeGPA.gradedCredits) completed cr"
                 ))
                     .font(.caption)
                     .monospacedDigit()
@@ -351,19 +355,21 @@ struct IOSSemesterListView: View {
         Button {
             onSelectSettingsTab()
         } label: {
-            let isCloudConnected = store.isGistSyncConfigured || store.storageMode.isSynced
+            let isCloudConnected = store.isCloudSyncConfigured || store.isGistSyncConfigured
             let titleText: String = {
-                if store.isGistSyncConfigured {
+                if store.isCloudSyncConfigured {
+                    return store.isCloudSyncing
+                        ? store.L("Đang đồng bộ đám mây…", "Syncing Cloud…")
+                        : store.L("Đồng bộ: Đám mây (E2EE)", "Sync: Cloud (E2EE)")
+                } else if store.isGistSyncConfigured {
                     return store.isGistSyncing
                         ? store.L("Đang đồng bộ GitHub Gist…", "Syncing GitHub Gist…")
                         : store.L("Đồng bộ: GitHub Gist", "Sync: GitHub Gist")
-                } else if store.storageMode.isSynced {
-                    return store.L("Đồng bộ: \(store.storageMode.displayName)", "Sync: \(store.storageMode.displayName)")
                 } else {
                     return store.L("Chưa bật đồng bộ tự động", "Auto-Sync Not Configured")
                 }
             }()
-            let syncedTime = store.isGistSyncConfigured ? store.gistLastSyncedAt : store.lastSyncedAt
+            let syncedTime = store.isCloudSyncConfigured ? store.cloudLastSyncedAt : (store.isGistSyncConfigured ? store.gistLastSyncedAt : nil)
 
             HStack(spacing: 10) {
                 Image(systemName: isCloudConnected ? "icloud.fill" : "internaldrive")

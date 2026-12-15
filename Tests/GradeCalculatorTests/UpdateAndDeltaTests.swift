@@ -29,7 +29,7 @@ import Testing
     let suite = UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
-    let store = GradeStore(storageURL: tempURL, bookmarkDefaults: defaults, enableBookmarkRestore: false)
+    let store = GradeStore(storageURL: tempURL, bookmarkDefaults: defaults)
     store.data.semesters = [old, recent]
     #expect(store.currentSemester(referenceDate: start)?.id == recent.id)
     #expect(store.currentSemester(referenceDate: start, preferredID: old.id)?.id == old.id)

@@ -148,9 +148,6 @@ struct IOSSemesterOverviewView: View {
             .padding(.bottom, DesignTokens.spaceM)
         }
         .background(Color(uiColor: .systemGroupedBackground))
-        .refreshable {
-            _ = await store.reloadFromDiskIfChangedAsync()
-        }
     }
 
     private func metricsGrid(gpa: GPASummary, cumulative: GPASummary) -> some View {
@@ -187,7 +184,7 @@ struct IOSSemesterOverviewView: View {
                 metricTile(
                     title: store.L("GPA tích lũy", "Cumulative GPA"),
                     value: cumulative.gpa4.map { "\(GradeFormatter.formatScore($0, minFractionDigits: 2, maxFractionDigits: 2))/4.0" } ?? "-",
-                    subtitle: cumulative.gradedCredits > 0 ? store.L("\(cumulative.gradedCredits) TC toàn khóa", "\(cumulative.gradedCredits) total credits") : store.L("Nhập tín chỉ ở các kỳ", "Enter credits across semesters")
+                    subtitle: cumulative.gradedCredits > 0 ? store.L("\(cumulative.gradedCredits) TC đã hoàn tất", "\(cumulative.gradedCredits) completed cr") : store.L("Chưa có môn hoàn tất", "No completed courses")
                 )
             }
         }

@@ -66,8 +66,8 @@ final class IOSDocumentPickerPresenter: NSObject, UIDocumentPickerDelegate {
 
         Self.logger.notice("PICKER_PRESENT_EXPORT")
         onTrace(AppLocalization.pick(
-            "Đã mở trình xuất tệp store.json. Hãy chọn nơi lưu (vd: iCloud Drive/Grade Calculator).",
-            "Opened store.json export sheet. Choose a destination (e.g., iCloud Drive/Grade Calculator)."
+            "Đã mở trình xuất tệp store.json. Hãy chọn nơi lưu.",
+            "Opened store.json export sheet. Choose a destination."
         ))
         presenter.present(picker, animated: true)
     }

@@ -212,7 +212,7 @@ struct GradeCalculatorEngineTests {
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(AppLanguage.vietnamese.rawValue, forKey: AppLocalization.defaultDefaultsKey)
-        let store = GradeStore(storageURL: tempURL, bookmarkDefaults: defaults, enableBookmarkRestore: false)
+        let store = GradeStore(storageURL: tempURL, bookmarkDefaults: defaults)
         let customPreset = StandardPreset(
             components: [
                 PresetComponentTemplate(name: "Chuyên cần", weightPercent: 20),
@@ -305,7 +305,7 @@ struct GradeCalculatorEngineTests {
         let suite = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let recoveredStore = GradeStore(storageURL: storeURL, bookmarkDefaults: defaults, enableBookmarkRestore: false)
+        let recoveredStore = GradeStore(storageURL: storeURL, bookmarkDefaults: defaults)
         #expect(recoveredStore.storageWarning != nil)
         let backups = try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.contains("store.corrupt-") }
         #expect(backups.count == 1)
@@ -330,7 +330,7 @@ struct GradeCalculatorEngineTests {
         let reloadSuite = UUID().uuidString
         let reloadDefaults = try #require(UserDefaults(suiteName: reloadSuite))
         defer { reloadDefaults.removePersistentDomain(forName: reloadSuite) }
-        let reloaded = GradeStore(storageURL: storeURL, bookmarkDefaults: reloadDefaults, enableBookmarkRestore: false)
+        let reloaded = GradeStore(storageURL: storeURL, bookmarkDefaults: reloadDefaults)
         let reloadedCourse = try #require(reloaded.course(for: crs.id))
         #expect(abs(reloadedCourse.totalXP - 55.7) < 0.001)
         #expect(reloaded.gamifySummary(for: reloadedCourse).hasPassed == true)
@@ -347,7 +347,7 @@ struct GradeCalculatorEngineTests {
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(AppLanguage.vietnamese.rawValue, forKey: AppLocalization.defaultDefaultsKey)
-        let store = GradeStore(storageURL: tempURL, bookmarkDefaults: defaults, enableBookmarkRestore: false)
+        let store = GradeStore(storageURL: tempURL, bookmarkDefaults: defaults)
         let sem = store.addSemester(name: "Spring 2027", academicYear: "2026-2027")
         let course = try #require(
             store.addCourse(
@@ -504,7 +504,7 @@ struct GradeCalculatorEngineTests {
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(AppLanguage.vietnamese.rawValue, forKey: AppLocalization.defaultDefaultsKey)
-        let store = GradeStore(storageURL: tempURL, bookmarkDefaults: defaults, enableBookmarkRestore: false)
+        let store = GradeStore(storageURL: tempURL, bookmarkDefaults: defaults)
         let sem1 = store.addSemester(name: "Fall 2026", academicYear: "2026-2027")
         let sem2 = store.addSemester(name: "Spring 2027", academicYear: "2026-2027")
 
@@ -593,5 +593,62 @@ struct GradeCalculatorEngineTests {
         #expect(afterToggle.hasPractice == true)
         #expect(afterToggle.lecturer == "Lê Mạnh Toản")
         #expect(afterToggle.room == "C402")
+    }
+
+    @Test("GPA tích lũy chỉ tính môn đã hoàn tất và tự động đánh dấu hoàn tất Gamify khi qua kỳ (trừ môn đạt A)")
+    @MainActor
+    func cumulativeGPAAndGamifyCompletion() throws {
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("grade_cumul_\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let store = GradeStore(storageURL: tempURL, bookmarkDefaults: defaults)
+        let now = Date()
+        let pastStart = now.addingTimeInterval(-86400 * 120)
+        let pastEnd = now.addingTimeInterval(-86400 * 5)
+
+        let endedSem = store.addSemester(name: "Fall 2026", academicYear: "2026-2027", startDate: pastStart, endDate: pastEnd)
+        let activeSem = store.addSemester(name: "Spring 2027", academicYear: "2026-2027", startDate: now.addingTimeInterval(-86400), endDate: now.addingTimeInterval(86400 * 90))
+
+        // 1. Môn Standard mới nhập 1 đầu điểm (chưa hoàn tất) -> không tính vào GPA học kỳ lẫn GPA tích lũy
+        let stdIncomplete = try #require(store.addCourse(toSemesterID: activeSem.id, name: "Database", code: "DB", group: "", subGroup: "", mode: .standard, credits: 3))
+        store.updateComponentScore(courseID: stdIncomplete.id, componentID: stdIncomplete.components[0].id, score: 9.0)
+        let refreshedActiveSem = try #require(store.semester(for: activeSem.id))
+        #expect(store.semesterGPASummary(for: refreshedActiveSem).gradedCredits == 0)
+        #expect(store.cumulativeGPASummary().gradedCredits == 0)
+        #expect(store.cumulativeGPASummary().gpa4 == nil)
+
+        // 2. Môn Standard nhập đủ đầu điểm -> tính vào GPA tích lũy
+        let stdComplete = try #require(store.addCourse(toSemesterID: endedSem.id, name: "Graphics", code: "CG", group: "", subGroup: "", mode: .standard, credits: 3))
+        for comp in stdComplete.components {
+            store.updateComponentScore(courseID: stdComplete.id, componentID: comp.id, score: 10.0)
+        }
+        #expect(store.cumulativeGPASummary().gradedCredits == 3)
+        #expect(store.cumulativeGPASummary().gpa4 == 4.0)
+
+        // 3. Môn Gamify chưa đạt A ở kỳ đã kết thúc -> tự động đánh dấu hoàn tất nhưng vẫn sửa được điểm
+        let gamifyBelowA = try #require(store.addCourse(toSemesterID: endedSem.id, name: "EIS", code: "EIS", group: "", subGroup: "", mode: .gamify, credits: 3))
+        store.setGamifyBaseXP(courseID: gamifyBelowA.id, xp: 60.0)
+        // Môn Gamify đã đạt A (>= 8.5, tức >= 99.3 XP) ở kỳ đã kết thúc -> KHÔNG tự động đánh dấu hoàn tất
+        let gamifyA = try #require(store.addCourse(toSemesterID: endedSem.id, name: "Web", code: "WEB", group: "", subGroup: "", mode: .gamify, credits: 3))
+        store.setGamifyBaseXP(courseID: gamifyA.id, xp: 100.0)
+
+        let changed = store.autoCompleteEndedGamifyCourses(referenceDate: now)
+        #expect(changed == true)
+        #expect(store.course(for: gamifyBelowA.id)?.isGamifyCompleted == true)
+        #expect(store.course(for: gamifyA.id)?.isGamifyCompleted == false)
+
+        // Vẫn sửa được XP sau khi đã đánh dấu hoàn tất
+        store.adjustGamifyBaseXP(courseID: gamifyBelowA.id, delta: 5.0)
+        #expect(store.course(for: gamifyBelowA.id)?.totalXP == 65.0)
+
+        // Đánh dấu hoàn tất thủ công cho môn Gamify đạt A -> được tính vào GPA tích lũy
+        store.setGamifyCompleted(courseID: gamifyA.id, isCompleted: true)
+        #expect(store.course(for: gamifyA.id)?.isGamifyCompleted == true)
+        #expect(store.cumulativeGPASummary().gradedCredits == 9)
     }
 }

@@ -14,6 +14,27 @@ struct GamifyView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
+            HStack(spacing: 12) {
+                Button {
+                    store.setGamifyCompleted(courseID: course.id, isCompleted: !course.isGamifyCompleted)
+                } label: {
+                    Label(
+                        course.isGamifyCompleted
+                            ? store.L("Đã hoàn tất", "Completed")
+                            : store.L("Đánh dấu hoàn tất", "Mark as Completed"),
+                        systemImage: course.isGamifyCompleted ? "checkmark.circle.fill" : "checkmark.circle"
+                    )
+                }
+                .buttonStyle(.bordered)
+                .tint(course.isGamifyCompleted ? .green : .secondary)
+
+                Text(course.isGamifyCompleted
+                     ? store.L("Môn này đã được tính vào GPA tích lũy (vẫn sửa được XP).", "Included in Cumulative GPA (XP remains editable).")
+                     : store.L("Đánh dấu hoàn tất khi môn học kết thúc để tính vào GPA tích lũy.", "Mark as completed when finished to include in Cumulative GPA."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             xpInputSection
             xpBreakdownSection
             Divider()

@@ -10,51 +10,57 @@ struct IOSCourseOverviewCard: View {
     let onDelete: () -> Void
 
     var body: some View {
-        Button(action: onOpen) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .top, spacing: DesignTokens.spaceS) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(course.name)
-                            .font(.headline)
-                            .foregroundStyle(.primary)
-                            .multilineTextAlignment(.leading)
-                            .lineLimit(2)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: DesignTokens.spaceS) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(course.name)
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(2)
 
-                        if let meta = metaLine {
-                            Text(meta)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
+                    if let meta = metaLine {
+                        Text(meta)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
-
-                    Spacer(minLength: 6)
-
-                    Text(course.mode.displayName(for: store.language))
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, DesignTokens.spaceS)
-                        .padding(.vertical, 3)
-                        .background(Color(uiColor: .tertiarySystemFill))
-                        .clipShape(Capsule())
                 }
 
-                scoreRow
-                    .frame(minHeight: 42, alignment: .center)
+                Spacer(minLength: 6)
 
-                Divider()
-
-                statusLine
-                    .frame(minHeight: 28, alignment: .center)
+                Text(course.mode.displayName(for: store.language))
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, DesignTokens.spaceS)
+                    .padding(.vertical, 3)
+                    .background(Color(uiColor: .tertiarySystemFill))
+                    .clipShape(Capsule())
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(uiColor: .secondarySystemGroupedBackground))
-            .clipShape(RoundedRectangle(cornerRadius: DesignTokens.radiusL))
-            .contentShape(RoundedRectangle(cornerRadius: DesignTokens.radiusL))
+
+            scoreRow
+                .frame(minHeight: 42, alignment: .center)
+
+            Divider()
+
+            statusLine
+                .frame(minHeight: 28, alignment: .center)
         }
-        .buttonStyle(.plain)
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(uiColor: .secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.radiusL))
+        .contentShape(RoundedRectangle(cornerRadius: DesignTokens.radiusL))
+        .onTapGesture(perform: onOpen)
+        .accessibilityAddTraits(.isButton)
         .contextMenu {
             Button(store.L("Mở chi tiết", "Open Details"), action: onOpen)
+            if course.mode == .gamify {
+                Button(course.isGamifyCompleted
+                       ? store.L("Bỏ đánh dấu hoàn tất", "Mark as Incomplete")
+                       : store.L("Đánh dấu hoàn tất", "Mark as Completed")) {
+                    store.setGamifyCompleted(courseID: course.id, isCompleted: !course.isGamifyCompleted)
+                }
+            }
             Button(store.L("Sửa thông tin lớp", "Edit Course"), action: onEdit)
             Button(store.L("Nhân bản lớp", "Duplicate Course"), action: onDuplicate)
             Divider()
@@ -101,7 +107,7 @@ struct IOSCourseOverviewCard: View {
             }
         } else {
             let summary = store.weightedSummary(for: course)
-            HStack(alignment: .center, spacing: DesignTokens.spaceS) {
+            HStack(alignment: .firstTextBaseline, spacing: DesignTokens.spaceS) {
                 Text(GradeFormatter.formatScore(summary.accumulatedScore, minFractionDigits: 1, maxFractionDigits: 1))
                     .font(.title.weight(.bold))
                     .monospacedDigit()
@@ -137,16 +143,12 @@ struct IOSCourseOverviewCard: View {
             .clipShape(Capsule())
     }
 
-    private var isSemesterEnded: Bool {
-        store.semester(containingCourseID: course.id)?.hasEnded() == true
-    }
-
     @ViewBuilder
     private var statusLine: some View {
         if course.mode == .gamify {
             let summary = store.gamifySummary(for: course)
             let reachedA = summary.grade + 0.0001 >= store.data.standardPreset.gradeATargetScore
-            if reachedA || isSemesterEnded {
+            if course.isGamifyCompleted {
                 let finalLetter = summary.letterGrade ?? LetterGradeResult.from(score: summary.grade)
                 HStack(alignment: .center, spacing: DesignTokens.spaceS) {
                     Label(
@@ -160,22 +162,40 @@ struct IOSCourseOverviewCard: View {
 
                     letterPill(finalLetter)
                 }
+            } else if reachedA {
+                let finalLetter = summary.letterGrade ?? LetterGradeResult.from(score: summary.grade)
+                HStack(alignment: .center, spacing: DesignTokens.spaceS) {
+                    Label(store.L("Chưa hoàn tất", "Incomplete"), systemImage: "clock.fill")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Color.yellow)
+
+                    Spacer(minLength: DesignTokens.spaceS)
+
+                    letterPill(finalLetter)
+                }
+            } else if let letter = summary.letterGrade {
+                HStack(alignment: .center, spacing: DesignTokens.spaceS) {
+                    if let aHint = summary.gradeAHint {
+                        Text(aHint)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        Label(store.L("Đã qua môn", "Passed"), systemImage: "checkmark.circle.fill")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.green)
+                    }
+
+                    Spacer(minLength: DesignTokens.spaceS)
+
+                    letterPill(letter)
+                }
             } else if let hint = summary.combinedTargetHint {
                 Text(hint)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else if let aHint = summary.gradeAHint {
-                Text(aHint)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else if summary.hasPassed {
-                Label(store.L("Đã qua môn", "Passed"), systemImage: "checkmark.circle.fill")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.green)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 Text(store.L("Chưa nhập XP", "No XP entered"))

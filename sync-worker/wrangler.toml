@@ -1,0 +1,12 @@
+name = "hanu-grade-sync"
+main = "src/index.ts"
+compatibility_date = "2025-12-01"
+
+[[d1_databases]]
+binding = "VAULT_DB"
+database_name = "hanu-grade-sync-db"
+database_id = "d642b7a7-d58c-478e-afc3-03878529c670"
+migrations_dir = "migrations"
+
+[placement]
+mode = "smart"

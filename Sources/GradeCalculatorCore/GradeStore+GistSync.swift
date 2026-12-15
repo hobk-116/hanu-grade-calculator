@@ -2,12 +2,16 @@ import Foundation
 
 public extension GradeStore {
     func refreshGistTokenStatus() async {
-        let expectedID = gistID
+        let expectedID = gistID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !expectedID.isEmpty else {
+            isGistSyncConfigured = false
+            return
+        }
         let generation = gistGeneration
         do {
             let hasToken = try await gistTokenStorage.loadToken() != nil
             guard gistID == expectedID, generation == gistGeneration else { return }
-            isGistSyncConfigured = !expectedID.isEmpty && hasToken
+            isGistSyncConfigured = hasToken
         } catch {
             guard generation == gistGeneration else { return }
             gistStatusMessage = error.localizedDescription

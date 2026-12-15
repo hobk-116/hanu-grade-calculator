@@ -29,6 +29,8 @@
 		AA0000150000000000000001 /* IOSWhatIfSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000150000000000000001 /* IOSWhatIfSection.swift */; };
 		AA0000160000000000000001 /* IOSCourseListRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000160000000000000001 /* IOSCourseListRow.swift */; };
 		AA0000170000000000000001 /* IOSCourseOverviewCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000170000000000000001 /* IOSCourseOverviewCard.swift */; };
+		AA0000180000000000000001 /* QRCodeGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000180000000000000001 /* QRCodeGenerator.swift */; };
+		AA0000190000000000000001 /* IOSQRScannerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000190000000000000001 /* IOSQRScannerSheet.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -55,6 +57,8 @@
 		BB0000150000000000000001 /* IOSWhatIfSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/GradeCalculatorIOS/Views/IOSWhatIfSection.swift; sourceTree = "<group>"; };
 		BB0000160000000000000001 /* IOSCourseListRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/GradeCalculatorIOS/Views/IOSCourseListRow.swift; sourceTree = "<group>"; };
 		BB0000170000000000000001 /* IOSCourseOverviewCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/GradeCalculatorIOS/Views/IOSCourseOverviewCard.swift; sourceTree = "<group>"; };
+		BB0000180000000000000001 /* QRCodeGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/GradeCalculator/Helpers/QRCodeGenerator.swift; sourceTree = "<group>"; };
+		BB0000190000000000000001 /* IOSQRScannerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/GradeCalculatorIOS/Views/IOSQRScannerSheet.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -84,6 +88,7 @@
 				BB0000010000000000000001 /* ColorHex.swift */,
 				BB0000020000000000000001 /* DesignTokens.swift */,
 				BB0000030000000000000001 /* NumberInputField.swift */,
+				BB0000180000000000000001 /* QRCodeGenerator.swift */,
 			);
 			name = SharedHelpers;
 			sourceTree = "<group>";
@@ -107,6 +112,7 @@
 				BB0000150000000000000001 /* IOSWhatIfSection.swift */,
 				BB0000160000000000000001 /* IOSCourseListRow.swift */,
 				BB0000170000000000000001 /* IOSCourseOverviewCard.swift */,
+				BB0000190000000000000001 /* IOSQRScannerSheet.swift */,
 				BB0000090000000000000001 /* Assets.xcassets */,
 				BB00000A0000000000000001 /* AppIcon.icon */,
 				BB00000B0000000000000001 /* Info.plist */,
@@ -213,6 +219,8 @@
 				AA0000150000000000000001 /* IOSWhatIfSection.swift in Sources */,
 				AA0000160000000000000001 /* IOSCourseListRow.swift in Sources */,
 				AA0000170000000000000001 /* IOSCourseOverviewCard.swift in Sources */,
+				AA0000180000000000000001 /* QRCodeGenerator.swift in Sources */,
+				AA0000190000000000000001 /* IOSQRScannerSheet.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

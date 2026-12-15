@@ -24,6 +24,8 @@
     <string>$(APP_RELEASE_VERSION)</string>
     <key>LSRequiresIPhoneOS</key>
     <true/>
+    <key>NSCameraUsageDescription</key>
+    <string>Cấp quyền Camera để quét mã QR liên kết nhanh đồng bộ đám mây giữa các thiết bị.</string>
     <key>LSSupportsOpeningDocumentsInPlace</key>
     <true/>
     <key>UIFileSharingEnabled</key>

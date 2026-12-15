@@ -8,14 +8,18 @@ Tài liệu này ghi nhận các thay đổi đáng chú ý của dự án theo 
 
 ### Đã thêm
 
+- Đồng bộ Đám mây Mã hóa Đầu cuối (E2EE) qua Cloudflare Workers + D1 trên cả macOS và iPhone: đăng nhập bằng Email và Mật khẩu, tùy chọn xác thực 2 lớp (2FA TOTP 6 số kèm 8 mã khôi phục dùng 1 lần) và quét/tạo mã QR liên kết nhanh thiết bị.
+- Tự động đẩy thay đổi sau 0,6 giây và tự kiểm tra cập nhật mỗi 4 giây khi đang mở ứng dụng (tự dừng khi ẩn ứng dụng), hỗ trợ gộp ba chiều tôn trọng thao tác xóa khi phát sinh xung đột và giữ nguyên mục di chuyển dữ liệu từ GitHub Secret Gist cũ.
 - Hỗ trợ song ngữ **Tiếng Việt** và **English** trên cả macOS và iOS: mặc định nhận diện theo ngôn ngữ hệ thống, cho phép chuyển đổi trực tiếp trong Cài đặt mà không thay đổi dữ liệu học kỳ/môn học, đồng thời tách riêng tên 6 bậc hạng Gamify theo từng ngôn ngữ.
 - Hỗ trợ chạy trên macOS 14 (Sonoma) trở lên song song với iOS 17 trở lên, kèm biểu tượng ứng dụng tương thích cả các bản macOS cũ hơn và mới hơn.
 - Hiển thị điểm chữ theo dải màu chuyển dần từ Đỏ (`F`, `D`) qua Vàng (`D+` đến `B`) đến Xanh (`B+` đến `A+`) cho các môn đã hoàn thành đủ đầu điểm trên cả macOS và iPhone (riêng Gamify giữ màu Rank).
-- Hiển thị pill điểm chữ và trạng thái đạt/chưa đạt cho môn Gamify khi đạt điểm A hoặc khi hết kỳ học.
+- Bổ sung nút đánh dấu hoàn tất bên trong chi tiết môn Gamify trên cả macOS và iPhone; tự động đánh dấu hoàn tất khi học kỳ kết thúc (không áp dụng cho môn đã đạt điểm A) nhưng vẫn cho phép chỉnh sửa XP.
 
 ### Đã thay đổi
 
-- Thống nhất một bộ khung cố định cho các thẻ môn học trong Tổng quan kỳ / Học kỳ này (đưa pill điểm chữ/hệ 4 xuống dòng dưới đường kẻ ngang, bỏ đóng mở ngoặc điểm chữ) và thống nhất nhãn bộ lọc `Chưa nhập xong` giữa Mac và iPhone.
+- Tất cả các thẻ điểm (GPA học kỳ hệ 4, trung bình hệ 10 và GPA tích lũy) chỉ tính trên các môn học đã hoàn tất (nhập đủ đầu điểm đối với Mặc định/Custom hoặc đã đánh dấu hoàn tất đối với Gamify).
+- Với môn Gamify đạt điểm A nhưng chưa đánh dấu hoàn tất, hiển thị trạng thái màu vàng `Chưa hoàn tất` kèm pill điểm chữ/thang 4; đồng thời hiển thị pill điểm chữ/thang 4 cho mọi môn Gamify từ mốc qua môn (50 XP) trở lên.
+- Thống nhất một bộ khung cố định cho các thẻ môn học trong Tổng quan kỳ / Học kỳ này (căn dưới dòng dãy điểm thành phần thẳng hàng với số điểm tổng kết, đưa pill điểm chữ/hệ 4 xuống dòng dưới đường kẻ ngang, bỏ đóng mở ngoặc điểm chữ, thu gọn chiều dọc thẻ trên macOS) và thống nhất nhãn bộ lọc `Chưa nhập xong` giữa Mac và iPhone.
 - Bổ sung nút Hủy và đặt cặp nút Hủy/Xong gọn gàng cho cả Mặc định và Gamify trên iPhone (ẩn thanh tab dưới khi vào chi tiết môn để tránh đè nút).
 - Chuyển đổi vị trí đầu điểm trên iPhone sang kéo thả trực tiếp như trên macOS, bỏ nút mũi tên lên/xuống.
 - Cập nhật bảng màu mặc định của 6 bậc hạng Gamify theo bảng màu hiện tại (`#E0EEDF`, `#B59600`, `#FFDE00`, `#2CF5F7`, `#38F942`, `#EC3D30`).
@@ -27,9 +31,16 @@ Tài liệu này ghi nhận các thay đổi đáng chú ý của dự án theo 
 
 ### Đã sửa
 
-- Chuyển thao tác Keychain và đọc/ghi đồng bộ sang luồng nền để tránh khựng giao diện lúc khởi động hay mở cài đặt; đồng thời lưu trữ và cập nhật token GitHub Gist an toàn hơn, không tự ý xóa token cũ khi lưu lỗi.
-- Chống ghi đè dữ liệu người dùng vừa chỉnh sửa khi đang đồng bộ GitHub Gist hoặc nạp lại dữ liệu từ iCloud Drive; chặn chuyển tiếp token Gist sang tên miền ngoài danh sách tin cậy.
+- Chấm dứt hoàn toàn tình trạng macOS Keychain hiện hộp thoại hỏi mật khẩu sau mỗi lần đóng gói hoặc cập nhật bằng cách chuyển kho lưu bí mật trên macOS sang tệp cục bộ riêng quyền `0600` được mã hóa AES-256-GCM theo định danh phần cứng máy Mac (iOS vẫn dùng Apple Keychain).
+- Sửa thanh menu macOS hiển thị đúng theo ngôn ngữ đang chọn trong ứng dụng (`Tiếng Việt` / `English`) và bổ sung thư mục bản địa hóa khi đóng gói.
+- Sửa thanh bộ lọc trên macOS bị lệch sang trái so với lưới thẻ điểm và danh sách môn học.
+- Chuyển thao tác Keychain trên iOS và đọc/ghi đồng bộ sang luồng nền để tránh khựng giao diện lúc khởi động hay mở cài đặt; đồng thời lưu trữ và cập nhật token GitHub Gist an toàn hơn, không tự ý xóa token cũ khi lưu lỗi.
+- Chống ghi đè dữ liệu người dùng vừa chỉnh sửa khi đang đồng bộ GitHub Gist; chặn chuyển tiếp token Gist sang tên miền ngoài danh sách tin cậy.
 - Chống kiểm tra cập nhật tự động làm mất kết quả khi người dùng đang kiểm tra thủ công, dọn sạch thư mục tạm khi vá Delta thất bại và chỉ bỏ qua kiểm tra chữ ký nhà phát triển trên bản build cục bộ chưa ký.
+
+### Đã gỡ bỏ
+
+- Xóa hoàn toàn tính năng đồng bộ qua thư mục iCloud Drive trên cả phần lõi, macOS và iOS; dữ liệu mặc định lưu cục bộ và đồng bộ qua Đồng bộ Đám mây (E2EE) hoặc di chuyển từ GitHub Secret Gist.
 
 ## [0.1.2] - 2026-12-15
 

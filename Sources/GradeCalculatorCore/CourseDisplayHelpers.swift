@@ -92,7 +92,7 @@ public extension GradeStore {
             switch filter {
             case .all: return true
             case .incomplete:
-                if course.mode == .gamify { return course.totalXP < data.gamifyPreset.passingXP }
+                if course.mode == .gamify { return !course.isGamifyCompleted }
                 let summary = weightedSummary(for: course)
                 return !(summary.isWeightComplete && summary.allComponentsEntered)
             case .needsAttention:

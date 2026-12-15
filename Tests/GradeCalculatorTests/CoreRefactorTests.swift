@@ -158,7 +158,7 @@ import Testing
         defer { defaults.removePersistentDomain(forName: suite) }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: url) }
-        let store = GradeStore(storageURL: url, bookmarkDefaults: defaults, enableBookmarkRestore: false)
+        let store = GradeStore(storageURL: url, bookmarkDefaults: defaults)
         let high = Course(name: "Z", components: [GradeComponent(name: "Điểm", weightPercent: 100, score: 9)])
         let low = Course(name: "A", components: [GradeComponent(name: "Điểm", weightPercent: 100, score: 3)])
         let empty = Course(name: "B", components: [GradeComponent(name: "Điểm", weightPercent: 100)])
@@ -181,7 +181,7 @@ import Testing
         defer { defaults.removePersistentDomain(forName: suite) }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: url) }
-        let store = GradeStore(storageURL: url, bookmarkDefaults: defaults, enableBookmarkRestore: false)
+        let store = GradeStore(storageURL: url, bookmarkDefaults: defaults)
         let semester = store.addSemester(name: "Kỳ", academicYear: "")
         let course = try #require(store.addCourse(toSemesterID: semester.id, name: "Môn", code: "", group: "", subGroup: "", mode: .standard))
         store.selectCourse(id: course.id)
@@ -224,7 +224,7 @@ import Testing
 
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: url) }
-        let store = GradeStore(storageURL: url, bookmarkDefaults: defaults, enableBookmarkRestore: false)
+        let store = GradeStore(storageURL: url, bookmarkDefaults: defaults)
         let semester = store.addSemester(name: "Học kỳ 1", academicYear: "2026-2027")
         _ = store.addCourse(toSemesterID: semester.id, name: "Lập trình Swift", code: "INT101", group: "01", subGroup: "01", mode: .standard)
         store.language = .english

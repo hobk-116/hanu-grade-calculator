@@ -61,9 +61,9 @@ struct MainSplitView: View {
                 Button {
                     showPresetSettingsSheet = true
                 } label: {
-                    Label(store.L("Cài đặt", "Settings"), systemImage: store.storageMode.isSynced ? "icloud" : "slider.horizontal.3")
+                    Label(store.L("Cài đặt", "Settings"), systemImage: "slider.horizontal.3")
                 }
-                .help(store.L("Cài đặt Preset điểm và đồng bộ iCloud Drive (⌘,)", "Settings for Presets and Sync (⌘,)"))
+                .help(store.L("Cài đặt Preset điểm và đồng bộ (⌘,)", "Settings for Presets and Sync (⌘,)"))
             }
         }
         .sheet(isPresented: $showNewSemesterSheet) {

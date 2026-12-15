@@ -308,7 +308,8 @@ public enum GradeCalculatorEngine {
     public static func calculateGPA(
         courses: [Course],
         standardPreset: StandardPreset = .defaultPreset,
-        gamifyPreset: GamifyPreset = .defaultPreset
+        gamifyPreset: GamifyPreset = .defaultPreset,
+        completedOnly: Bool = false
     ) -> GPASummary {
         var totalCredits = 0
         var gradedCredits = 0
@@ -332,7 +333,7 @@ public enum GradeCalculatorEngine {
                 )
                 hasGrade = course.totalXP > 0
                 score10 = summary.grade
-                isComplete = course.totalXP + 0.0001 >= gamifyPreset.passingXP
+                isComplete = course.isGamifyCompleted
             } else {
                 let summary = calculateWeighted(
                     components: course.components,
@@ -357,7 +358,8 @@ public enum GradeCalculatorEngine {
                 totalCredits += c
             }
 
-            if hasGrade {
+            let shouldIncludeInGPA = completedOnly ? isComplete : hasGrade
+            if shouldIncludeInGPA {
                 gradedCourseCount += 1
                 unweightedScore10Sum += score10
                 if let c = validCredits {

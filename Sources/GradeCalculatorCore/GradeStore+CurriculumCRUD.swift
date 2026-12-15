@@ -32,6 +32,7 @@ public extension GradeStore {
         let range = Semester.normalizedDateRange(start: startDate, end: endDate)
         data.semesters[idx].startDate = range.start
         data.semesters[idx].endDate = range.end
+        _ = autoCompleteEndedGamifyCourses()
         _ = save()
     }
 
@@ -473,6 +474,50 @@ public extension GradeStore {
     }
 
     // MARK: - Gamify XP
+
+    func setGamifyCompleted(courseID: UUID, isCompleted: Bool) {
+        mutateCourse(courseID) { course, _ in
+            guard course.mode == .gamify else { return }
+            let changed = course.isGamifyCompleted != isCompleted || (!isCompleted && !course.didAutoCompleteGamify)
+            guard changed else { return }
+            course.isGamifyCompleted = isCompleted
+            if !isCompleted {
+                course.didAutoCompleteGamify = true
+            }
+        }
+    }
+
+    @discardableResult
+    func autoCompleteEndedGamifyCourses(referenceDate: Date = Date(), calendar: Calendar = .current) -> Bool {
+        var didChange = false
+        let gradeATarget = data.standardPreset.gradeATargetScore
+        let gamifyPreset = data.gamifyPreset
+
+        for sIdx in data.semesters.indices {
+            guard data.semesters[sIdx].hasEnded(referenceDate: referenceDate, calendar: calendar) else {
+                continue
+            }
+            for cIdx in data.semesters[sIdx].courses.indices {
+                let course = data.semesters[sIdx].courses[cIdx]
+                guard course.mode == .gamify,
+                      !course.isGamifyCompleted,
+                      !course.didAutoCompleteGamify else {
+                    continue
+                }
+                let summary = GradeCalculatorEngine.calculateGamify(
+                    xp: course.totalXP,
+                    preset: gamifyPreset,
+                    gradeATargetScore: gradeATarget
+                )
+                let reachedA = summary.grade + 0.0001 >= gradeATarget
+                guard !reachedA else { continue }
+                data.semesters[sIdx].courses[cIdx].isGamifyCompleted = true
+                data.semesters[sIdx].courses[cIdx].didAutoCompleteGamify = true
+                didChange = true
+            }
+        }
+        return didChange
+    }
 
     func setGamifyBaseXP(courseID: UUID, xp: Double) {
         mutateCourse(courseID) { course, _ in

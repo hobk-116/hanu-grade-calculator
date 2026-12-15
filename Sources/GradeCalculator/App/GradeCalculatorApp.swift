@@ -9,15 +9,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         Task { @MainActor in
+            if let store {
+                localizeMainMenu(for: store.language)
+            }
             NSApp.activate(ignoringOtherApps: true)
             NSApp.windows.first?.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    func localizeMainMenu(for language: AppLanguage) {
+        guard let mainMenu = NSApp.mainMenu else { return }
+        let titleMap: [(vi: String, en: String)] = [
+            ("Tệp", "File"),
+            ("Sửa", "Edit"),
+            ("Xem", "View"),
+            ("Lớp học", "Course"),
+            ("Cửa sổ", "Window"),
+            ("Trợ giúp", "Help")
+        ]
+        for item in mainMenu.items {
+            for pair in titleMap where item.title == pair.vi || item.title == pair.en {
+                let target = language.pick(pair.vi, pair.en)
+                item.title = target
+                item.submenu?.title = target
+                break
+            }
         }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
         guard let store else { return }
         Task { @MainActor in
-            _ = await store.reloadFromDiskIfChangedAsync()
+            await store.refreshCloudSyncStatus()
+            store.setForegroundSyncActive(true)
+            if store.isCloudSyncConfigured {
+                _ = await store.syncWithCloudNow(silentIfUnchanged: true)
+            }
             await store.refreshGistTokenStatus()
             if store.isGistSyncConfigured {
                 _ = await store.syncWithGistNow()
@@ -25,7 +52,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationDidResignActive(_ notification: Notification) {
+        store?.setForegroundSyncActive(false)
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        store?.setForegroundSyncActive(false)
         store?.save()
     }
 }
@@ -41,6 +73,11 @@ struct GradeCalculatorApp: App {
     @State private var showNewCourseSheet = false
     @State private var showPresetSettingsSheet = false
 
+    init() {
+        let initialLanguage = AppLocalization.loadLanguage()
+        UserDefaults.standard.set([initialLanguage.rawValue], forKey: "AppleLanguages")
+    }
+
     var body: some Scene {
         WindowGroup {
             MainSplitView(
@@ -55,13 +92,24 @@ struct GradeCalculatorApp: App {
             .frame(minWidth: 780, minHeight: 520)
             .onAppear {
                 appDelegate.store = store
+                UserDefaults.standard.set([store.language.rawValue], forKey: "AppleLanguages")
+                appDelegate.localizeMainMenu(for: store.language)
                 Task { await updateChecker.checkForUpdates(manual: false) }
                 Task {
+                    await store.refreshCloudSyncStatus()
+                    store.setForegroundSyncActive(true)
+                    if store.isCloudSyncConfigured {
+                        _ = await store.syncWithCloudNow(silentIfUnchanged: true)
+                    }
                     await store.refreshGistTokenStatus()
                     if store.isGistSyncConfigured {
                         _ = await store.syncWithGistNow()
                     }
                 }
+            }
+            .onChange(of: store.language) { _, newLanguage in
+                UserDefaults.standard.set([newLanguage.rawValue], forKey: "AppleLanguages")
+                appDelegate.localizeMainMenu(for: newLanguage)
             }
         }
         .defaultSize(width: 980, height: 660)

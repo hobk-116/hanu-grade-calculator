@@ -1,34 +1,33 @@
 # HANU Grade Calculator
 
-Ứng dụng theo dõi môn học, tính điểm thành phần và quy đổi GPA theo hệ 4 và hệ 10 viết bằng SwiftUI cho macOS và iPhone, hỗ trợ đồng bộ tự động hai chiều qua GitHub Secret Gist (hoạt động với mọi chứng chỉ ký `.ipa`) và thư mục iCloud Drive.
+Ứng dụng theo dõi môn học, tính điểm thành phần và quy đổi GPA theo hệ 4 và hệ 10 viết bằng SwiftUI cho macOS và iPhone, hỗ trợ đồng bộ đám mây mã hóa đầu cuối (E2EE) thời gian thực qua Cloudflare Workers + D1 và di chuyển dữ liệu từ GitHub Secret Gist.
 
 ## Tính năng chính
 
 Ứng dụng quản lý các kỳ học và lớp học trên cả Mac lẫn iPhone với chung một tầng tính toán cốt lõi và ba chế độ tính điểm:
 
 - Mặc định: tính điểm theo bộ đầu điểm chuẩn (Chuyên cần 10%, Giữa kỳ 30%, Cuối kỳ 60%, chỉnh sửa được trong Cài đặt), tự tính điểm cuối kỳ cần đạt để qua môn và đạt điểm A.
-- Gamify: tính điểm từ tổng XP (hỗ trợ 1 chữ số thập phân cho cả XP và điểm), gồm ô nhập trực tiếp, nút cộng/trừ nhanh, danh sách mục cộng dồn và bảng quy đổi theo bậc hạng.
+- Gamify: tính điểm từ tổng XP (hỗ trợ 1 chữ số thập phân cho cả XP và điểm), gồm ô nhập trực tiếp, nút cộng/trừ nhanh, danh sách mục cộng dồn, bảng quy đổi theo bậc hạng và nút đánh dấu hoàn tất môn học (tự động đánh dấu khi hết kỳ đối với môn chưa đạt A, vẫn sửa được XP).
 - Custom: cho phép thêm, xóa, đổi thứ tự và tùy chỉnh tỷ lệ phần trăm từng đầu điểm cho các lớp có cấu trúc riêng.
 
-Màn hình tổng quan học kỳ hiển thị GPA hệ 4 theo trọng số tín chỉ, trung bình hệ 10, tiến độ hoàn thành môn học, bộ lọc và sắp xếp. Chi tiết từng môn hỗ trợ thông tin lớp lí thuyết và thực hành riêng biệt, kiểm tra đầu vào trong khoảng 0 đến 10 và phần thử kịch bản điểm để mô phỏng kết quả dự kiến mà không đổi điểm thật.
+Màn hình tổng quan học kỳ hiển thị GPA hệ 4 theo trọng số tín chỉ, trung bình hệ 10, GPA tích lũy (đều chỉ tính trên các môn đã hoàn tất), tiến độ hoàn thành môn học, bộ lọc và sắp xếp. Chi tiết từng môn hỗ trợ thông tin lớp lí thuyết và thực hành riêng biệt, kiểm tra đầu vào trong khoảng 0 đến 10 và phần thử kịch bản điểm để mô phỏng kết quả dự kiến mà không đổi điểm thật.
 
 Ứng dụng kiểm tra phiên bản mới tự động hoặc theo yêu cầu trong Cài đặt. Trên macOS, bản cập nhật Delta giúp giảm dung lượng tải và có thể dùng gói đầy đủ nếu cần. Trên iPhone, ứng dụng mở trang phát hành để tải và cài bản mới.
 
 ## Đồng bộ hai chiều giữa Mac và iPhone
 
-### 1. Đồng bộ tự động qua GitHub Secret Gist (khuyên dùng cho bản tự ký `.ipa`)
+### 1. Đồng bộ Đám mây Mã hóa Đầu cuối (E2EE) qua Cloudflare Workers + D1 (khuyên dùng)
 
-Cơ chế này dùng kết nối HTTPS trực tiếp nên hoạt động ổn định trên mọi chứng chỉ ký `.ipa` và hoàn toàn tách biệt khỏi mọi repository mã nguồn:
+Cơ chế này hoạt động ổn định trên mọi chứng chỉ ký `.ipa`, mã hóa dữ liệu bằng AES-256-GCM ngay trên thiết bị trước khi đồng bộ:
 
-1. Tạo một GitHub Personal Access Token (Classic) chỉ bật duy nhất quyền `gist` tại mục Settings > Developer settings > Personal access tokens trên GitHub (ứng dụng có sẵn nút mở thẳng trang tạo token với quyền `gist` được tích sẵn).
-2. Trên máy Mac, mở Cài đặt (`Command + ,`), chọn mục Đồng bộ, dán token vào ô GitHub Token (để trống Gist ID) rồi bấm Kết nối & Đồng bộ Gist. Ứng dụng tự tạo một Secret Gist riêng và tải dữ liệu hiện có lên.
-3. Trên iPhone, mở Cài đặt > Đồng bộ, dán cùng token đó (có thể để trống Gist ID để ứng dụng tự tìm đúng Secret Gist vừa tạo) rồi bấm Kết nối & Đồng bộ ngay.
-4. Token chỉ lưu trong Keychain của từng thiết bị, không lưu vào tệp `store.json`. Mọi thay đổi điểm số được tự động đồng bộ hai chiều và tự gộp an toàn (kèm bản sao lưu cục bộ) nếu hai thiết bị cùng chỉnh sửa.
+1. Mở **Cài đặt > Đồng bộ** trên máy đầu tiên, đăng ký tài khoản bằng **Email + Mật khẩu** (có thể bật thêm **2FA TOTP 6 số** bằng Apple Passwords / Authenticator và lưu 8 mã khôi phục).
+2. Trên thiết bị thứ hai, đăng nhập cùng tài khoản hoặc bấm **Liên kết máy khác (QR)** để quét mã QR liên kết nhanh trong 2 phút.
+3. Khi đang mở ứng dụng, thay đổi được tự động đẩy sau 0,6 giây và máy kia tự cập nhật trong khoảng 1 đến 5 giây (tự gộp ba chiều an toàn kèm bản sao lưu cục bộ nếu hai máy cùng sửa).
 
-### 2. Đồng bộ qua thư mục iCloud Drive và Nhập / Xuất `store.json`
+### 2. Di chuyển dữ liệu từ GitHub Secret Gist và Nhập / Xuất `store.json`
 
-1. Trên máy Mac, ứng dụng mặc định dùng thư mục `iCloud Drive/Grade Calculator` (hoặc bạn có thể đổi sang thư mục khác trong Cài đặt). Dữ liệu cục bộ gốc tại `~/Library/Application Support/GradeCalculator/store.json` luôn được giữ nguyên để có thể quay về bất cứ lúc nào.
-2. Trên iPhone, bạn có thể dùng nút Nhập / Xuất tệp `store.json` thủ công hoặc chọn thư mục iCloud Drive trực tiếp (chọn thư mục tại chỗ yêu cầu bản cài ký trực tiếp từ Xcode).
+1. Người dùng đang sử dụng GitHub Secret Gist vẫn có thể mở mục **Di chuyển dữ liệu cũ (GitHub Gist)** ngay trong Cài đặt Đồng bộ để kéo dữ liệu sang tài khoản mới.
+2. Trên iPhone, bạn có thể dùng nút Nhập / Xuất tệp `store.json` thủ công để sao lưu hoặc khôi phục dữ liệu.
 
 ## Thang quy đổi điểm chữ và GPA hệ 4
 

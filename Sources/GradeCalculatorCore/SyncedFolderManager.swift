@@ -1,61 +1,4 @@
 import Foundation
-import os
-
-public enum StorageLocationMode: Equatable, Sendable {
-    case localDefault
-    case syncedFolder(name: String, folderURL: URL)
-
-    public var isSynced: Bool {
-        if case .syncedFolder = self { return true }
-        return false
-    }
-
-    public var displayName: String {
-        switch self {
-        case .localDefault:
-            return AppLocalization.pick("Lưu cục bộ trên thiết bị", "Saved locally on device")
-        case .syncedFolder(let name, _):
-            return name
-        }
-    }
-
-    public var folderURL: URL? {
-        switch self {
-        case .localDefault:
-            return nil
-        case .syncedFolder(_, let url):
-            return url
-        }
-    }
-}
-
-public enum SyncConflictResolution: Sendable {
-    case useRemote
-    case overwriteRemoteWithLocal
-    case mergeBoth
-}
-
-public struct PendingSyncConflict: Equatable, Sendable {
-    public let folderURL: URL
-    public let folderName: String
-    public let localData: AppData
-    public let remoteData: AppData
-
-    public init(folderURL: URL, folderName: String, localData: AppData, remoteData: AppData) {
-        self.folderURL = folderURL
-        self.folderName = folderName
-        self.localData = localData
-        self.remoteData = remoteData
-    }
-
-    public var localSummary: String {
-        localData.briefSummary
-    }
-
-    public var remoteSummary: String {
-        remoteData.briefSummary
-    }
-}
 
 public extension AppData {
     var isEffectivelyEmpty: Bool {
@@ -74,119 +17,7 @@ public extension AppData {
     }
 }
 
-/// Quản lý Security-Scoped Bookmark lưu quyền truy cập thư mục đồng bộ (iCloud Drive / Files).
-public struct SyncedFolderBookmarkStorage: @unchecked Sendable {
-    private let userDefaults: UserDefaults
-    private let bookmarkKey: String
-    private let disabledDefaultKey: String
-
-    public init(
-        userDefaults: UserDefaults = .standard,
-        bookmarkKey: String = "GradeCalculator.syncedFolderBookmark"
-    ) {
-        self.userDefaults = userDefaults
-        self.bookmarkKey = bookmarkKey
-        self.disabledDefaultKey = "\(bookmarkKey).disabledDefault"
-    }
-
-    public var isDefaultAutoSyncDisabled: Bool {
-        get { userDefaults.bool(forKey: disabledDefaultKey) }
-        nonmutating set { userDefaults.set(newValue, forKey: disabledDefaultKey) }
-    }
-
-    public func hasBookmark() -> Bool {
-        userDefaults.data(forKey: bookmarkKey) != nil
-    }
-
-    public func saveBookmark(for folderURL: URL) throws {
-        #if os(macOS)
-        let data: Data
-        do {
-            data = try folderURL.bookmarkData(
-                options: [.withSecurityScope],
-                includingResourceValuesForKeys: nil,
-                relativeTo: nil
-            )
-        } catch {
-            // Bản macOS chưa bật App Sandbox có thể không hỗ trợ withSecurityScope ở một số đường dẫn.
-            data = try folderURL.bookmarkData(
-                options: [],
-                includingResourceValuesForKeys: nil,
-                relativeTo: nil
-            )
-        }
-        userDefaults.set(data, forKey: bookmarkKey)
-        #else
-        let didStart = folderURL.startAccessingSecurityScopedResource()
-        defer {
-            if didStart {
-                folderURL.stopAccessingSecurityScopedResource()
-            }
-        }
-        let data = try folderURL.bookmarkData(
-            options: [],
-            includingResourceValuesForKeys: nil,
-            relativeTo: nil
-        )
-        userDefaults.set(data, forKey: bookmarkKey)
-        #endif
-    }
-
-    public func resolveBookmark() throws -> (url: URL, didStartSecurityScope: Bool)? {
-        guard let data = userDefaults.data(forKey: bookmarkKey) else {
-            return nil
-        }
-
-        var isStale = false
-        #if os(macOS)
-        let url: URL
-        do {
-            url = try URL(
-                resolvingBookmarkData: data,
-                options: [.withSecurityScope],
-                relativeTo: nil,
-                bookmarkDataIsStale: &isStale
-            )
-        } catch {
-            url = try URL(
-                resolvingBookmarkData: data,
-                options: [],
-                relativeTo: nil,
-                bookmarkDataIsStale: &isStale
-            )
-        }
-        let didStart = url.startAccessingSecurityScopedResource()
-        if isStale {
-            try? saveBookmark(for: url)
-        }
-        return (url, didStart)
-        #else
-        let url = try URL(
-            resolvingBookmarkData: data,
-            options: [],
-            relativeTo: nil,
-            bookmarkDataIsStale: &isStale
-        )
-        let didStart = url.startAccessingSecurityScopedResource()
-        if isStale {
-            if let refreshed = try? url.bookmarkData(
-                options: [],
-                includingResourceValuesForKeys: nil,
-                relativeTo: nil
-            ) {
-                userDefaults.set(refreshed, forKey: bookmarkKey)
-            }
-        }
-        return (url, didStart)
-        #endif
-    }
-
-    public func clearBookmark() {
-        userDefaults.removeObject(forKey: bookmarkKey)
-    }
-}
-
-/// Đọc và ghi tệp store.json an toàn bằng NSFileCoordinator, có kích hoạt tải tệp từ iCloud Drive khi cần.
+/// Đọc và ghi tệp store.json an toàn bằng NSFileCoordinator.
 public enum CoordinatedFileIO {
     public static let storeFileName = "store.json"
 
@@ -194,34 +25,10 @@ public enum CoordinatedFileIO {
         folderURL.appendingPathComponent(storeFileName, isDirectory: false)
     }
 
-    public static func ubiquitousPlaceholderURL(for fileURL: URL) -> URL {
-        fileURL
-            .deletingLastPathComponent()
-            .appendingPathComponent(".\(fileURL.lastPathComponent).icloud")
-    }
-
-    public static func triggerUbiquitousDownloadIfNeeded(at fileURL: URL) {
-        let fm = FileManager.default
-        let placeholderURL = ubiquitousPlaceholderURL(for: fileURL)
-
-        if fm.fileExists(atPath: placeholderURL.path) {
-            try? fm.startDownloadingUbiquitousItem(at: placeholderURL)
-        }
-
-        if let values = try? fileURL.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]),
-           values.ubiquitousItemDownloadingStatus != .current {
-            try? fm.startDownloadingUbiquitousItem(at: fileURL)
-        } else if !fm.fileExists(atPath: fileURL.path) {
-            try? fm.startDownloadingUbiquitousItem(at: fileURL)
-        }
-    }
-
     public static func coordinatedRead(
         at fileURL: URL,
         presenter: NSFilePresenter? = nil
     ) throws -> Data? {
-        triggerUbiquitousDownloadIfNeeded(at: fileURL)
-
         var coordError: NSError?
         var innerError: Error?
         var resultData: Data?
@@ -229,21 +36,7 @@ public enum CoordinatedFileIO {
         let coordinator = NSFileCoordinator(filePresenter: presenter)
         coordinator.coordinate(readingItemAt: fileURL, options: [], error: &coordError) { coordinatedURL in
             guard FileManager.default.fileExists(atPath: coordinatedURL.path) else {
-                let placeholder = ubiquitousPlaceholderURL(for: coordinatedURL)
-                if FileManager.default.fileExists(atPath: placeholder.path) {
-                    innerError = NSError(
-                        domain: "GradeCalculator.Sync",
-                        code: 1001,
-                        userInfo: [
-                            NSLocalizedDescriptionKey: AppLocalization.pick(
-                                "Tệp store.json trên iCloud Drive chưa tải xong về thiết bị. Hãy chờ tải xong rồi thử lại.",
-                                "store.json on iCloud Drive has not finished downloading. Please wait and try again."
-                            )
-                        ]
-                    )
-                } else {
-                    resultData = nil
-                }
+                resultData = nil
                 return
             }
             do {
@@ -282,51 +75,6 @@ public enum CoordinatedFileIO {
         if let innerError { throw innerError }
     }
 
-    public static func coordinatedReadModifyWrite(
-        at fileURL: URL,
-        presenter: NSFilePresenter? = nil,
-        transform: (Data?) throws -> Data
-    ) throws -> Data {
-        let folder = fileURL.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-
-        var coordError: NSError?
-        var innerError: Error?
-        var writtenData = Data()
-
-        let coordinator = NSFileCoordinator(filePresenter: presenter)
-        coordinator.coordinate(writingItemAt: fileURL, options: .forReplacing, error: &coordError) { coordinatedURL in
-            do {
-                let existing: Data?
-                if FileManager.default.fileExists(atPath: coordinatedURL.path) {
-                    existing = try Data(contentsOf: coordinatedURL)
-                } else if FileManager.default.fileExists(atPath: ubiquitousPlaceholderURL(for: coordinatedURL).path) {
-                    throw NSError(
-                        domain: "GradeCalculator.Sync",
-                        code: 1002,
-                        userInfo: [
-                            NSLocalizedDescriptionKey: AppLocalization.pick(
-                                "Tệp store.json trên iCloud Drive chưa tải xong nên tạm dừng ghi để tránh mất dữ liệu.",
-                                "store.json on iCloud Drive has not finished downloading; writing paused to prevent data loss."
-                            )
-                        ]
-                    )
-                } else {
-                    existing = nil
-                }
-                let output = try transform(existing)
-                try output.write(to: coordinatedURL, options: .atomic)
-                writtenData = output
-            } catch {
-                innerError = error
-            }
-        }
-
-        if let coordError { throw coordError }
-        if let innerError { throw innerError }
-        return writtenData
-    }
-
     @discardableResult
     public static func writeBackup(
         data: Data,
@@ -343,101 +91,6 @@ public enum CoordinatedFileIO {
         } catch {
             return nil
         }
-    }
-}
-
-/// Lắng nghe thay đổi tệp store.json trong thư mục đồng bộ từ thiết bị khác.
-final class StoreFilePresenter: NSObject, NSFilePresenter, @unchecked Sendable {
-    let presentedItemURL: URL?
-    let presentedItemOperationQueue: OperationQueue
-    private let targetFileName: String
-    private let onExternalChange: @Sendable () -> Void
-
-    init(
-        folderURL: URL,
-        targetFileName: String = CoordinatedFileIO.storeFileName,
-        onExternalChange: @escaping @Sendable () -> Void
-    ) {
-        self.presentedItemURL = folderURL
-        self.targetFileName = targetFileName
-        self.onExternalChange = onExternalChange
-
-        let queue = OperationQueue()
-        queue.name = "com.local.gradecalculator.filepresenter"
-        queue.maxConcurrentOperationCount = 1
-        self.presentedItemOperationQueue = queue
-        super.init()
-    }
-
-    func presentedItemDidChange() {
-        onExternalChange()
-    }
-
-    func presentedSubitemDidChange(at url: URL) {
-        let name = url.lastPathComponent
-        if name == targetFileName || name == ".\(targetFileName).icloud" {
-            onExternalChange()
-        }
-    }
-
-    func presentedSubitem(at oldURL: URL, didMoveTo newURL: URL) {
-        let name = newURL.lastPathComponent
-        if name == targetFileName || oldURL.lastPathComponent == targetFileName {
-            onExternalChange()
-        }
-    }
-}
-
-/// Quản lý vòng đời quyền security-scoped và NSFilePresenter an toàn với Swift 6 deinit.
-final class SyncResourceLease: @unchecked Sendable {
-    let folderURL: URL
-    private let didStartSecurityScope: Bool
-    private struct State {
-        var presenter: StoreFilePresenter?
-        var isStopped = false
-    }
-    private let state = OSAllocatedUnfairLock(initialState: State())
-    var presenter: StoreFilePresenter? { state.withLock { $0.presenter } }
-
-    init(folderURL: URL, didStartSecurityScope: Bool) {
-        self.folderURL = folderURL
-        self.didStartSecurityScope = didStartSecurityScope
-    }
-
-    func attachPresenter(_ presenter: StoreFilePresenter) {
-        state.withLock { state in
-            guard !state.isStopped else { return }
-            if let previous = state.presenter { NSFileCoordinator.removeFilePresenter(previous) }
-            state.presenter = presenter
-            NSFileCoordinator.addFilePresenter(presenter)
-        }
-    }
-
-    func detachPresenter() {
-        state.withLock { state in
-            if let presenter = state.presenter {
-                NSFileCoordinator.removeFilePresenter(presenter)
-                state.presenter = nil
-            }
-        }
-    }
-
-    func release() {
-        state.withLock { state in
-            guard !state.isStopped else { return }
-            state.isStopped = true
-            if let presenter = state.presenter {
-                NSFileCoordinator.removeFilePresenter(presenter)
-                state.presenter = nil
-            }
-            if didStartSecurityScope {
-                folderURL.stopAccessingSecurityScopedResource()
-            }
-        }
-    }
-
-    deinit {
-        release()
     }
 }
 
@@ -485,6 +138,122 @@ public enum AppDataMerger {
             standardPreset: standardPreset,
             gamifyPreset: gamifyPreset
         )
+    }
+
+    /// Gộp ba chiều dựa trên bản gốc đồng bộ gần nhất để tôn trọng thao tác xóa kỳ học hoặc môn học.
+    public static func mergeThreeWay(base: AppData?, local: AppData, remote: AppData) -> AppData {
+        guard let base else {
+            return merge(local: local, remote: remote)
+        }
+
+        let standardPreset: StandardPreset = {
+            if local.standardPreset == base.standardPreset { return remote.standardPreset }
+            if remote.standardPreset == base.standardPreset { return local.standardPreset }
+            return local.standardPreset
+        }()
+
+        let gamifyPreset: GamifyPreset = {
+            if local.gamifyPreset == base.gamifyPreset { return remote.gamifyPreset }
+            if remote.gamifyPreset == base.gamifyPreset { return local.gamifyPreset }
+            return local.gamifyPreset
+        }()
+
+        let baseSemestersByID = Dictionary(uniqueKeysWithValues: base.semesters.map { ($0.id, $0) })
+        let remoteSemestersByID = Dictionary(uniqueKeysWithValues: remote.semesters.map { ($0.id, $0) })
+        var handledIDs = Set<UUID>()
+        var mergedSemesters: [Semester] = []
+
+        for localSem in local.semesters {
+            handledIDs.insert(localSem.id)
+            let baseSem = baseSemestersByID[localSem.id]
+            if let remoteSem = remoteSemestersByID[localSem.id] {
+                mergedSemesters.append(mergeSemesterThreeWay(base: baseSem, local: localSem, remote: remoteSem))
+            } else if let baseSem {
+                // Nếu phía remote đã xóa và phía local không sửa đổi kỳ này, chấp nhận xóa.
+                if localSem != baseSem {
+                    mergedSemesters.append(localSem)
+                }
+            } else {
+                mergedSemesters.append(localSem)
+            }
+        }
+
+        for remoteSem in remote.semesters where !handledIDs.contains(remoteSem.id) {
+            if let baseSem = baseSemestersByID[remoteSem.id] {
+                // Nếu phía local đã xóa và phía remote không sửa đổi kỳ này, giữ trạng thái đã xóa.
+                if remoteSem != baseSem {
+                    mergedSemesters.append(remoteSem)
+                }
+            } else {
+                mergedSemesters.append(remoteSem)
+            }
+        }
+
+        return AppData(
+            semesters: mergedSemesters,
+            standardPreset: standardPreset,
+            gamifyPreset: gamifyPreset
+        )
+    }
+
+    private static func mergeSemesterThreeWay(base: Semester?, local: Semester, remote: Semester) -> Semester {
+        var result = local
+        if let base {
+            if local.name == base.name { result.name = remote.name }
+            if local.academicYear == base.academicYear { result.academicYear = remote.academicYear }
+            if local.startDate == base.startDate && local.endDate == base.endDate {
+                result.startDate = remote.startDate
+                result.endDate = remote.endDate
+            }
+        } else if local.startDate == nil && local.endDate == nil {
+            result.startDate = remote.startDate
+            result.endDate = remote.endDate
+        }
+        if result.academicYear.isEmpty && !remote.academicYear.isEmpty {
+            result.academicYear = remote.academicYear
+        }
+
+        let baseCourses = Dictionary(uniqueKeysWithValues: (base?.courses ?? []).map { ($0.id, $0) })
+        let remoteCourses = Dictionary(uniqueKeysWithValues: remote.courses.map { ($0.id, $0) })
+        var handledCourseIDs = Set<UUID>()
+        var mergedCourses: [Course] = []
+
+        for localCourse in local.courses {
+            handledCourseIDs.insert(localCourse.id)
+            let baseCourse = baseCourses[localCourse.id]
+            if let remoteCourse = remoteCourses[localCourse.id] {
+                if let baseCourse {
+                    if localCourse == baseCourse {
+                        mergedCourses.append(remoteCourse)
+                    } else if remoteCourse == baseCourse {
+                        mergedCourses.append(localCourse)
+                    } else {
+                        mergedCourses.append(pickRicherCourse(local: localCourse, remote: remoteCourse))
+                    }
+                } else {
+                    mergedCourses.append(pickRicherCourse(local: localCourse, remote: remoteCourse))
+                }
+            } else if let baseCourse {
+                if localCourse != baseCourse {
+                    mergedCourses.append(localCourse)
+                }
+            } else {
+                mergedCourses.append(localCourse)
+            }
+        }
+
+        for remoteCourse in remote.courses where !handledCourseIDs.contains(remoteCourse.id) {
+            if let baseCourse = baseCourses[remoteCourse.id] {
+                if remoteCourse != baseCourse {
+                    mergedCourses.append(remoteCourse)
+                }
+            } else {
+                mergedCourses.append(remoteCourse)
+            }
+        }
+
+        result.courses = mergedCourses
+        return result
     }
 
     private static func pickRicherCourse(local: Course, remote: Course) -> Course {

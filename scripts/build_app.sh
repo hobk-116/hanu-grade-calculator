@@ -16,7 +16,9 @@ OUTPUT_ZIP="$ROOT_DIR/build/GradeCalculator-${RELEASE_VERSION}-macOS.zip"
 ICON_SOURCE="$ROOT_DIR/Resources/AppIcon.icon"
 
 cd "$ROOT_DIR"
-swift build -c release
+MACOS_SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version)"
+swift build -c release \
+    -Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker "$MACOS_SDK_VERSION"
 
 BIN_PATH="$(swift build -c release --show-bin-path)/${EXECUTABLE_NAME}"
 if [[ ! -f "$BIN_PATH" ]]; then
@@ -25,7 +27,7 @@ if [[ ! -f "$BIN_PATH" ]]; then
 fi
 
 rm -rf "$BUNDLE_DIR"
-mkdir -p "$BUNDLE_DIR/Contents/MacOS" "$BUNDLE_DIR/Contents/Resources"
+mkdir -p "$BUNDLE_DIR/Contents/MacOS" "$BUNDLE_DIR/Contents/Resources/vi.lproj" "$BUNDLE_DIR/Contents/Resources/en.lproj"
 
 cp "$BIN_PATH" "$BUNDLE_DIR/Contents/MacOS/$EXECUTABLE_NAME"
 chmod +x "$BUNDLE_DIR/Contents/MacOS/$EXECUTABLE_NAME"
@@ -50,6 +52,11 @@ cat > "$BUNDLE_DIR/Contents/Info.plist" <<EOF
 <dict>
     <key>CFBundleDevelopmentRegion</key>
     <string>vi</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>vi</string>
+        <string>en</string>
+    </array>
     <key>CFBundleExecutable</key>
     <string>${EXECUTABLE_NAME}</string>
     <key>CFBundleIdentifier</key>
@@ -76,6 +83,16 @@ ${ICON_KEYS}
 </dict>
 </plist>
 EOF
+
+SIGN_IDENTITY="${CODESIGN_IDENTITY:-}"
+if [[ -z "$SIGN_IDENTITY" ]]; then
+    SIGN_IDENTITY="$(security find-identity -p codesigning 2>/dev/null | awk -F'"' '/"GradeCalculator Local[[:space:]]*"/ { print $2; exit }')"
+fi
+
+if [[ -n "$SIGN_IDENTITY" ]]; then
+    codesign --force --deep --sign "$SIGN_IDENTITY" "$BUNDLE_DIR"
+    echo "Đã ký ứng dụng bằng chứng chỉ: $SIGN_IDENTITY"
+fi
 
 rm -f "$OUTPUT_ZIP"
 ditto -c -k --sequesterRsrc --keepParent "$BUNDLE_DIR" "$OUTPUT_ZIP"

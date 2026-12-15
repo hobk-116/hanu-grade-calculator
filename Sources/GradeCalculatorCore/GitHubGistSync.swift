@@ -82,6 +82,9 @@ public struct KeychainError: LocalizedError, Sendable {
 public actor KeychainGistTokenStorage: GistTokenStorage {
     private let service: String
     private let account: String
+    private var isLoaded = false
+    private var cachedToken: String?
+    private var didUserDenyAccess = false
 
     public init(
         service: String = "com.local.gradecalculator.gist-sync",
@@ -97,6 +100,9 @@ public actor KeychainGistTokenStorage: GistTokenStorage {
             throw GistSyncError.missingToken
         }
 
+        #if os(macOS)
+        try MacLocalSecretStorage.save(data, service: service, account: account)
+        #else
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -106,10 +112,8 @@ public actor KeychainGistTokenStorage: GistTokenStorage {
         var attributes = query
         attributes[kSecValueData as String] = data
         var update: [String: Any] = [kSecValueData as String: data]
-        #if os(iOS)
         attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         update[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        #endif
         let addStatus = SecItemAdd(attributes as CFDictionary, nil)
         let status = addStatus == errSecDuplicateItem
             ? SecItemUpdate(query as CFDictionary, update as CFDictionary)
@@ -117,9 +121,29 @@ public actor KeychainGistTokenStorage: GistTokenStorage {
         guard status == errSecSuccess else {
             throw KeychainError(status: status)
         }
+        #endif
+        cachedToken = trimmed
+        isLoaded = true
+        didUserDenyAccess = false
     }
 
     public func loadToken() throws -> String? {
+        if didUserDenyAccess { return nil }
+        if isLoaded { return cachedToken }
+
+        #if os(macOS)
+        guard let data = try MacLocalSecretStorage.load(service: service, account: account) else {
+            cachedToken = nil
+            isLoaded = true
+            return nil
+        }
+        guard let token = String(data: data, encoding: .utf8), !token.isEmpty else {
+            throw KeychainError(status: errSecDecode)
+        }
+        cachedToken = token
+        isLoaded = true
+        return token
+        #else
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -130,17 +154,33 @@ public actor KeychainGistTokenStorage: GistTokenStorage {
 
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
-        if status == errSecItemNotFound { return nil }
+        if status == errSecItemNotFound {
+            cachedToken = nil
+            isLoaded = true
+            return nil
+        }
+        if status == errSecUserCanceled || status == errSecAuthFailed || status == errSecInteractionNotAllowed {
+            didUserDenyAccess = true
+            cachedToken = nil
+            isLoaded = true
+            return nil
+        }
         guard status == errSecSuccess else { throw KeychainError(status: status) }
         guard let data = item as? Data,
               let token = String(data: data, encoding: .utf8),
               !token.isEmpty else {
             throw KeychainError(status: errSecDecode)
         }
+        cachedToken = token
+        isLoaded = true
         return token
+        #endif
     }
 
     public func deleteToken() throws {
+        #if os(macOS)
+        try MacLocalSecretStorage.delete(service: service, account: account)
+        #else
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -150,6 +190,10 @@ public actor KeychainGistTokenStorage: GistTokenStorage {
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw KeychainError(status: status)
         }
+        #endif
+        cachedToken = nil
+        isLoaded = true
+        didUserDenyAccess = false
     }
 }
 

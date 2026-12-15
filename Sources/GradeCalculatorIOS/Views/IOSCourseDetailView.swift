@@ -117,9 +117,6 @@ struct IOSCourseDetailView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Color(uiColor: .systemGroupedBackground))
-        .refreshable {
-            _ = await store.reloadFromDiskIfChangedAsync()
-        }
     }
 
     // MARK: - Thẻ tổng kết điểm

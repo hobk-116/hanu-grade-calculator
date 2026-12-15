@@ -19,16 +19,19 @@ public final class GradeStore {
     public var storageWarning: String?
     public internal(set) var isPersistenceLocked: Bool = false
 
-    public internal(set) var storageMode: StorageLocationMode
-    public internal(set) var lastSyncedAt: Date?
-    public internal(set) var syncStatusMessage: String?
-    public var pendingSyncConflict: PendingSyncConflict?
-
     public internal(set) var gistID: String = ""
     public internal(set) var isGistSyncConfigured: Bool = false
     public internal(set) var isGistSyncing: Bool = false
     public internal(set) var gistLastSyncedAt: Date?
     public internal(set) var gistStatusMessage: String?
+
+    public internal(set) var isCloudSyncConfigured: Bool = false
+    public internal(set) var cloudUserEmail: String = ""
+    public internal(set) var isCloud2FAEnabled: Bool = false
+    public internal(set) var isCloudSyncing: Bool = false
+    public internal(set) var cloudLastSyncedAt: Date?
+    public internal(set) var cloudStatusMessage: String?
+    public internal(set) var cloudServerURL: URL
 
     public var activeStorageURL: URL { storageURL }
 
@@ -36,26 +39,29 @@ public final class GradeStore {
     private let maxUndoCount = 30
     public var canUndo: Bool { !undoStack.isEmpty }
 
-    let localDefaultURL: URL
-    var storageURL: URL
-    let bookmarkStorage: SyncedFolderBookmarkStorage
+    let storageURL: URL
     let gistMetadata: GistSyncMetadataStorage
     let gistTokenStorage: any GistTokenStorage
     let gistClient: any GistRemoteClient
+    let cloudMetadata: CloudSyncMetadataStorage
+    let cloudSecretStorage: any CloudSyncSecretStorage
+    let cloudClient: any CloudVaultRemoteClient
     let languageDefaults: UserDefaults
     let languageKey: String
     let encoder: JSONEncoder
     let decoder: JSONDecoder
 
-    var activeLease: SyncResourceLease?
-    var stagedConflictLease: SyncResourceLease?
-    var lastKnownDiskData: Data?
     var lastSyncedGistData: Data?
-    var reloadDebounceTask: Task<Void, Never>?
     var gistPushDebounceTask: Task<Void, Never>?
+    var cloudPushDebounceTask: Task<Void, Never>?
+    var cloudPollTask: Task<Void, Never>?
     var mutationGeneration: UInt64 = 0
     var gistGeneration: UInt64 = 0
+    var cloudSyncGeneration: UInt64 = 0
     var isGistDisconnecting = false
+    var isCloudSyncInFlight = false
+    var cloudSyncPendingFollowUp = false
+    var isForegroundSyncActive = false
 
     public func L(_ vietnamese: String, _ english: String) -> String {
         language.pick(vietnamese, english)
@@ -64,12 +70,14 @@ public final class GradeStore {
     public init(
         storageURL: URL? = nil,
         bookmarkDefaults: UserDefaults = .standard,
-        bookmarkKey: String = "GradeCalculator.syncedFolderBookmark",
-        enableBookmarkRestore: Bool? = nil,
         gistTokenStorage: any GistTokenStorage = KeychainGistTokenStorage(),
         gistClient: any GistRemoteClient = GitHubGistHTTPClient(),
         gistMetadataPrefix: String = "GradeCalculator.gistSync",
-        languageKey: String = AppLocalization.defaultDefaultsKey
+        languageKey: String = AppLocalization.defaultDefaultsKey,
+        cloudSecretStorage: any CloudSyncSecretStorage = KeychainCloudSyncSecretStorage(),
+        cloudClient: any CloudVaultRemoteClient = CloudflareVaultHTTPClient(),
+        cloudMetadataPrefix: String = "GradeCalculator.cloudSync",
+        defaultCloudServerURL: URL? = nil
     ) {
         self.languageDefaults = bookmarkDefaults
         self.languageKey = languageKey
@@ -77,64 +85,40 @@ public final class GradeStore {
         self.language = initialLanguage
         AppLocalization.currentLanguage = initialLanguage
 
-        let defaultLocal = storageURL ?? Self.defaultStorageURL()
-        self.localDefaultURL = defaultLocal
-        self.bookmarkStorage = SyncedFolderBookmarkStorage(
-            userDefaults: bookmarkDefaults,
-            bookmarkKey: bookmarkKey
-        )
+        let resolvedURL = storageURL ?? Self.defaultStorageURL()
+        self.storageURL = resolvedURL
         self.gistMetadata = GistSyncMetadataStorage(
             userDefaults: bookmarkDefaults,
             prefix: gistMetadataPrefix
         )
         self.gistTokenStorage = gistTokenStorage
         self.gistClient = gistClient
+        let cloudMeta = CloudSyncMetadataStorage(
+            userDefaults: bookmarkDefaults,
+            prefix: cloudMetadataPrefix
+        )
+        self.cloudMetadata = cloudMeta
+        self.cloudSecretStorage = cloudSecretStorage
+        self.cloudClient = cloudClient
+        if let savedServer = cloudMeta.serverURLString,
+           let validated = CloudSyncConfig.validatedServerURL(from: savedServer) {
+            self.cloudServerURL = validated
+        } else {
+            self.cloudServerURL = defaultCloudServerURL ?? CloudSyncConfig.defaultServerURL
+        }
+        self.cloudUserEmail = cloudMeta.userEmail
+        self.isCloud2FAEnabled = cloudMeta.is2FAEnabled
+        self.cloudLastSyncedAt = cloudMeta.lastSyncedAt
 
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         self.encoder = encoder
         self.decoder = JSONDecoder()
 
-        let shouldRestoreBookmark = enableBookmarkRestore ?? (storageURL == nil)
-        var resolvedURL = defaultLocal
-        var resolvedMode: StorageLocationMode = .localDefault
-        var initialLease: SyncResourceLease?
-        var startupWarning: String?
-
-        if shouldRestoreBookmark, bookmarkStorage.hasBookmark() {
-            do {
-                if let resolved = try bookmarkStorage.resolveBookmark() {
-                    let folderURL = resolved.url
-                    let lease = SyncResourceLease(
-                        folderURL: folderURL,
-                        didStartSecurityScope: resolved.didStartSecurityScope
-                    )
-                    let fileURL = CoordinatedFileIO.storeURL(in: folderURL)
-                    resolvedURL = fileURL
-                    resolvedMode = .syncedFolder(name: folderURL.lastPathComponent, folderURL: folderURL)
-                    initialLease = lease
-                }
-            } catch {
-                startupWarning = initialLanguage.pick(
-                    "Không thể mở lại thư mục đồng bộ trước đó (\(error.localizedDescription)). Đang tạm dùng dữ liệu cục bộ.",
-                    "Could not reopen the previous sync folder (\(error.localizedDescription)). Temporarily using local data."
-                )
-            }
-        }
-
-        self.storageURL = resolvedURL
-        self.storageMode = resolvedMode
-        self.activeLease = initialLease
-
         let loadResult = Self.loadData(from: resolvedURL, decoder: decoder, presenter: nil)
         self.data = loadResult.data
-        self.lastKnownDiskData = loadResult.rawData
-        self.storageWarning = [startupWarning, loadResult.warning]
-            .compactMap { $0 }
-            .joined(separator: " ")
-            .nilIfEmpty
+        self.storageWarning = loadResult.warning
         self.isPersistenceLocked = loadResult.lockPersistence
-        self.lastSyncedAt = resolvedMode.isSynced ? Date() : nil
         let initialSemester = Self.resolveCurrentSemester(in: loadResult.data.semesters, referenceDate: Date(), preferredID: nil, calendar: .current)
         self.selectedSemesterID = initialSemester?.id
         self.selectedCourseID = nil
@@ -146,30 +130,9 @@ public final class GradeStore {
             self.lastSyncedGistData = loadResult.rawData
         }
 
-        if case .syncedFolder(_, let folderURL) = resolvedMode {
-            startMonitoring(folderURL: folderURL)
-        } else if storageURL == nil,
-                  shouldRestoreBookmark,
-                  !bookmarkStorage.isDefaultAutoSyncDisabled,
-                  let defaultFolder = Self.defaultMacICloudDriveFolderURL() {
-            if !FileManager.default.fileExists(atPath: defaultFolder.path) {
-                try? FileManager.default.createDirectory(at: defaultFolder, withIntermediateDirectories: true)
-            }
-            if FileManager.default.fileExists(atPath: defaultFolder.path) {
-                _ = connectSyncedFolder(defaultFolder, persistBookmark: true)
-            }
+        if autoCompleteEndedGamifyCourses() {
+            _ = save(triggerGistPush: false, triggerCloudPush: false)
         }
-    }
-
-    public static func defaultMacICloudDriveFolderURL() -> URL? {
-        #if os(macOS)
-        let cloudDocs = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
-        guard FileManager.default.fileExists(atPath: cloudDocs.path) else { return nil }
-        return cloudDocs.appendingPathComponent("Grade Calculator", isDirectory: true)
-        #else
-        return nil
-        #endif
     }
 
     public static func defaultStorageURL() -> URL {
@@ -235,11 +198,11 @@ public final class GradeStore {
 
     @discardableResult
     public func save() -> String? {
-        save(triggerGistPush: true)
+        save(triggerGistPush: true, triggerCloudPush: true)
     }
 
     @discardableResult
-    func save(triggerGistPush: Bool) -> String? {
+    func save(triggerGistPush: Bool, triggerCloudPush: Bool = true) -> String? {
         guard !isPersistenceLocked else {
             return L(
                 "Đang tạm khóa ghi đè để bảo vệ tệp dữ liệu gốc bị lỗi.",
@@ -247,67 +210,20 @@ public final class GradeStore {
             )
         }
         do {
-            let currentData = data
-            let previousDiskData = lastKnownDiskData
-            let isSynced = storageMode.isSynced
-            let folder = storageURL.deletingLastPathComponent()
-            let encoder = self.encoder
-            let decoder = self.decoder
-
-            var mergedReplacement: AppData?
-            var didConflictMerge = false
-
-            let writtenData: Data
-            if isSynced {
-                writtenData = try CoordinatedFileIO.coordinatedReadModifyWrite(
-                    at: storageURL,
-                    presenter: activeLease?.presenter
-                ) { existingDiskData in
-                    if let existingDiskData,
-                       let previousDiskData,
-                       existingDiskData != previousDiskData,
-                       let decodedRemote = try? decoder.decode(AppData.self, from: existingDiskData) {
-                        let sanitizedRemote = Self.sanitizeLoadedData(decodedRemote).data
-                        if sanitizedRemote != currentData {
-                            _ = CoordinatedFileIO.writeBackup(
-                                data: existingDiskData,
-                                prefix: "conflict",
-                                in: folder
-                            )
-                            let merged = AppDataMerger.merge(local: currentData, remote: sanitizedRemote)
-                            mergedReplacement = merged
-                            didConflictMerge = true
-                            return try encoder.encode(merged)
-                        }
-                    }
-                    return try encoder.encode(currentData)
-                }
-            } else {
-                let encoded = try encoder.encode(currentData)
-                try CoordinatedFileIO.coordinatedWrite(
-                    encoded,
-                    to: storageURL,
-                    presenter: activeLease?.presenter
-                )
-                writtenData = encoded
-            }
-
-            if let mergedReplacement {
-                self.data = mergedReplacement
-                reconcileSelectionAfterReload()
-            }
-            lastKnownDiskData = writtenData
-            if isSynced {
-                lastSyncedAt = Date()
-                if didConflictMerge {
-                    syncStatusMessage = L(
-                        "Phát hiện thay đổi từ thiết bị khác trước khi lưu, đã tự gộp an toàn và tạo bản sao lưu.",
-                        "Detected changes from another device before saving; safely merged and created a backup."
-                    )
-                }
-            }
+            let encoded = try encoder.encode(data)
+            try CoordinatedFileIO.coordinatedWrite(
+                encoded,
+                to: storageURL,
+                presenter: nil
+            )
             if triggerGistPush && isGistSyncConfigured {
                 scheduleGistAutoPush()
+            }
+            if triggerCloudPush && (isCloudSyncConfigured || !cloudMetadata.userID.isEmpty) {
+                cloudMetadata.hasPendingChanges = true
+                if isCloudSyncConfigured {
+                    scheduleCloudAutoPush()
+                }
             }
             return nil
         } catch {
@@ -325,13 +241,77 @@ public final class GradeStore {
         _ = save()
     }
 
-    /// Tạo tệp tạm store.json để xuất ra Files / iCloud Drive (dùng chế độ bản sao trên iOS).
+    /// Tạo tệp tạm store.json để xuất ra Files (dùng chế độ bản sao trên iOS).
     public func exportStoreSnapshotURL() throws -> URL {
         let bytes = try encoder.encode(data)
         let tempURL = FileManager.default.temporaryDirectory
             .appendingPathComponent(CoordinatedFileIO.storeFileName, isDirectory: false)
         try bytes.write(to: tempURL, options: .atomic)
         return tempURL
+    }
+
+    /// Nạp dữ liệu một lần từ một tệp store.json bất kỳ (tự tạo bản sao lưu dữ liệu hiện có trước khi thay).
+    @discardableResult
+    public func importStoreFileAsync(from fileURL: URL) async -> String? {
+        let didStart = fileURL.startAccessingSecurityScopedResource()
+        defer {
+            if didStart {
+                fileURL.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        let raw: Data
+        do {
+            guard let existing = try CoordinatedFileIO.coordinatedRead(at: fileURL, presenter: nil) else {
+                let message = L("Không tìm thấy nội dung trong tệp đã chọn.", "No content found in the selected file.")
+                storageWarning = message
+                return message
+            }
+            raw = existing
+        } catch {
+            let message = L(
+                "Không thể đọc tệp đã chọn: \(error.localizedDescription)",
+                "Could not read the selected file: \(error.localizedDescription)"
+            )
+            storageWarning = message
+            return message
+        }
+
+        do {
+            let decoded = try decoder.decode(AppData.self, from: raw)
+            let sanitized = Self.sanitizeLoadedData(decoded).data
+            if !data.isEffectivelyEmpty, let currentBytes = try? encoder.encode(data) {
+                _ = CoordinatedFileIO.writeBackup(
+                    data: currentBytes,
+                    prefix: "backup",
+                    in: storageURL.deletingLastPathComponent()
+                )
+            }
+            recordUndoSnapshot(data)
+            self.data = sanitized
+            self.isPersistenceLocked = false
+            reconcileSelectionAfterReload()
+            return save()
+        } catch {
+            let message = L(
+                "Tệp \(fileURL.lastPathComponent) không đúng định dạng store.json.",
+                "File \(fileURL.lastPathComponent) is not a valid store.json format."
+            )
+            storageWarning = message
+            return message
+        }
+    }
+
+    func reconcileSelectionAfterReload() {
+        if let selectedCourseID, course(for: selectedCourseID) != nil {
+            selectedSemesterID = semester(containingCourseID: selectedCourseID)?.id
+        } else {
+            selectedCourseID = nil
+            if let selectedSemesterID, semester(for: selectedSemesterID) != nil {
+                return
+            }
+            selectedSemesterID = data.semesters.first?.id
+        }
     }
 
     // MARK: - Selection & Undo
@@ -388,7 +368,8 @@ public final class GradeStore {
         GradeCalculatorEngine.calculateGPA(
             courses: semester.courses,
             standardPreset: data.standardPreset,
-            gamifyPreset: data.gamifyPreset
+            gamifyPreset: data.gamifyPreset,
+            completedOnly: true
         )
     }
 
@@ -397,7 +378,8 @@ public final class GradeStore {
         return GradeCalculatorEngine.calculateGPA(
             courses: allCourses,
             standardPreset: data.standardPreset,
-            gamifyPreset: data.gamifyPreset
+            gamifyPreset: data.gamifyPreset,
+            completedOnly: true
         )
     }
 
@@ -426,11 +408,5 @@ public final class GradeStore {
                 return
             }
         }
-    }
-}
-
-private extension String {
-    var nilIfEmpty: String? {
-        isEmpty ? nil : self
     }
 }

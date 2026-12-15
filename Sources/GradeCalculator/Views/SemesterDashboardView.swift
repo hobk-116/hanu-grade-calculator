@@ -133,8 +133,8 @@ struct SemesterDashboardView: View {
                     title: store.L("GPA tích lũy", "Cumulative GPA"),
                     value: cumulativeGPA.gpa4.map { "\(GradeFormatter.formatScore($0, minFractionDigits: 2, maxFractionDigits: 2)) / 4.0" } ?? "-",
                     subtitle: cumulativeGPA.gradedCredits > 0
-                        ? store.L("\(cumulativeGPA.gradedCredits) tín chỉ toàn khóa", "\(cumulativeGPA.gradedCredits) total credits")
-                        : store.L("Nhập tín chỉ ở các kỳ", "Enter credits across semesters")
+                        ? store.L("\(cumulativeGPA.gradedCredits) tín chỉ đã hoàn tất", "\(cumulativeGPA.gradedCredits) completed credits")
+                        : store.L("Chưa có môn hoàn tất", "No completed courses")
                 )
             }
         }
@@ -182,14 +182,29 @@ struct SemesterDashboardView: View {
     }
 
     private var filterPicker: some View {
-        Picker(store.L("Bộ lọc", "Filter"), selection: $filter) {
+        HStack(spacing: 2) {
             ForEach(CourseFilter.allCases) { item in
-                Text(item.localizedTitle(for: store.language)).tag(item)
+                let isSelected = filter == item
+                Button {
+                    filter = item
+                } label: {
+                    Text(item.localizedTitle(for: store.language))
+                        .font(.callout.weight(isSelected ? .semibold : .regular))
+                        .foregroundStyle(isSelected ? Color.white : Color.primary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(isSelected ? Color.accentColor : Color.clear)
+                        .clipShape(Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
             }
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .frame(maxWidth: 460)
+        .padding(3)
+        .background(Color.primary.opacity(0.06))
+        .clipShape(Capsule())
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(store.L("Bộ lọc", "Filter"))
     }
 
     private var sortPicker: some View {

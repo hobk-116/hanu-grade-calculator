@@ -75,6 +75,8 @@ public struct Course: Identifiable, Codable, Equatable, Sendable {
     public var credits: Int?
     public var lastGamifyXPDelta: Double?
     public var lastGamifyXPUpdatedAt: Date?
+    public var isGamifyCompleted: Bool
+    public var didAutoCompleteGamify: Bool
 
     public init(
         id: UUID = UUID(),
@@ -96,7 +98,9 @@ public struct Course: Identifiable, Codable, Equatable, Sendable {
         gamifyItems: [GamifyXPItem] = [],
         credits: Int? = nil,
         lastGamifyXPDelta: Double? = nil,
-        lastGamifyXPUpdatedAt: Date? = nil
+        lastGamifyXPUpdatedAt: Date? = nil,
+        isGamifyCompleted: Bool = false,
+        didAutoCompleteGamify: Bool = false
     ) {
         let resolvedHasLecture = hasLecture ?? true
         let resolvedHasPractice = hasPractice ?? false
@@ -136,12 +140,14 @@ public struct Course: Identifiable, Codable, Equatable, Sendable {
         self.credits = credits
         self.lastGamifyXPDelta = lastGamifyXPDelta
         self.lastGamifyXPUpdatedAt = lastGamifyXPUpdatedAt
+        self.isGamifyCompleted = isGamifyCompleted
+        self.didAutoCompleteGamify = didAutoCompleteGamify
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, code, group, subGroup, lecturer, room, mode, components, gamifyBaseXP, gamifyItems
         case hasLecture, hasPractice, lectureLecturer, lectureRoom, practiceLecturer, practiceRoom
-        case credits, lastGamifyXPDelta, lastGamifyXPUpdatedAt
+        case credits, lastGamifyXPDelta, lastGamifyXPUpdatedAt, isGamifyCompleted, didAutoCompleteGamify
     }
 
     public init(from decoder: Decoder) throws {
@@ -181,6 +187,8 @@ public struct Course: Identifiable, Codable, Equatable, Sendable {
         credits = try container.decodeIfPresent(Int.self, forKey: .credits)
         lastGamifyXPDelta = try container.decodeIfPresent(Double.self, forKey: .lastGamifyXPDelta)
         lastGamifyXPUpdatedAt = try container.decodeIfPresent(Date.self, forKey: .lastGamifyXPUpdatedAt)
+        isGamifyCompleted = try container.decodeIfPresent(Bool.self, forKey: .isGamifyCompleted) ?? false
+        didAutoCompleteGamify = try container.decodeIfPresent(Bool.self, forKey: .didAutoCompleteGamify) ?? false
     }
 
     public static let maxXPValue: Double = 1_000_000
