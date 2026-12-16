@@ -5,7 +5,8 @@ struct IOSCurrentSemesterView: View {
     @Bindable var store: GradeStore
     @Binding var pinnedSemesterID: UUID?
     let referenceDate: Date
-    @State private var navigationPath: [IOSRoute] = []
+    @Binding var navigationPath: [IOSRoute]
+    let searchText: String
     @State private var newSemester = false
     @State private var editingSemester: Semester?
     @State private var deletingSemester: Semester?
@@ -16,7 +17,6 @@ struct IOSCurrentSemesterView: View {
     }
 
     var body: some View {
-        NavigationStack(path: $navigationPath) {
             Group {
                 if let semester {
                     IOSSemesterOverviewView(
@@ -24,7 +24,9 @@ struct IOSCurrentSemesterView: View {
                         semesterID: semester.id,
                         onOpenCourse: { navigationPath.append(.courseDetail($0)) },
                         onEditSemester: { editingSemester = $0 },
-                        onAddCourse: { _ in newCourse = true }
+                        onAddCourse: { _ in newCourse = true },
+                        searchText: searchText,
+                        isEmbeddedInHub: true
                     )
                     .id(semester.id)
                 } else {
@@ -35,22 +37,8 @@ struct IOSCurrentSemesterView: View {
                     } actions: {
                         Button(store.L("Tạo kỳ học mới", "Create New Semester")) { newSemester = true }
                             .buttonStyle(.borderedProminent)
+                            .frame(minHeight: 44)
                     }
-                    .navigationTitle(store.L("Học kỳ này", "Current"))
-                }
-            }
-            .navigationDestination(for: IOSRoute.self) { route in
-                switch route {
-                case .semesterOverview(let id):
-                    IOSSemesterOverviewView(
-                        store: store,
-                        semesterID: id,
-                        onOpenCourse: { navigationPath.append(.courseDetail($0)) },
-                        onEditSemester: { editingSemester = $0 },
-                        onAddCourse: { _ in newCourse = true }
-                    )
-                case .courseDetail(let id):
-                    IOSCourseDetailView(store: store, courseID: id)
                 }
             }
             .toolbar {
@@ -86,11 +74,6 @@ struct IOSCurrentSemesterView: View {
                             Label(store.L("Thêm kỳ học mới", "Add New Semester"), systemImage: "folder.badge.plus")
                         }
                         if let semester {
-                            Button {
-                                editingSemester = semester
-                            } label: {
-                                Label(store.L("Sửa kỳ học này", "Edit This Semester"), systemImage: "pencil")
-                            }
                             Button(role: .destructive) {
                                 deletingSemester = semester
                             } label: {
@@ -130,7 +113,8 @@ struct IOSCurrentSemesterView: View {
                         semesters: store.data.semesters,
                         initialSemesterID: semester.id,
                         editingCourse: nil,
-                        standardPreset: store.data.standardPreset
+                        standardPreset: store.data.standardPreset,
+                        shiftSchedules: store.data.shiftSchedules
                     ) { payload in
                         if let created = store.addCourse(payload) {
                             navigationPath.append(.courseDetail(created.id))
@@ -156,6 +140,5 @@ struct IOSCurrentSemesterView: View {
                     ))
                 }
             }
-        }
     }
 }

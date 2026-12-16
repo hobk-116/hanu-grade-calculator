@@ -2,7 +2,11 @@ import Foundation
 
 public extension AppData {
     var isEffectivelyEmpty: Bool {
-        semesters.isEmpty && standardPreset == .defaultPreset && gamifyPreset == .defaultPreset
+        semesters.isEmpty &&
+        standardPreset == .defaultPreset &&
+        gamifyPreset == .defaultPreset &&
+        studentProfile.isEmpty &&
+        shiftSchedules == DepartmentShiftTrack.defaultTracks
     }
 
     var totalCourseCount: Int {
@@ -108,7 +112,8 @@ public enum AppDataMerger {
                 var mergedCourses = mergedSemesters[existingIndex].courses
                 for remoteCourse in remoteSemester.courses {
                     if let courseIdx = mergedCourses.firstIndex(where: { $0.id == remoteCourse.id }) {
-                        mergedCourses[courseIdx] = pickRicherCourse(
+                        mergedCourses[courseIdx] = mergeCourse(
+                            base: nil,
                             local: mergedCourses[courseIdx],
                             remote: remoteCourse
                         )
@@ -133,14 +138,19 @@ public enum AppDataMerger {
             ? remote.gamifyPreset
             : local.gamifyPreset
 
+        let studentProfile = mergeProfile(base: nil, local: local.studentProfile, remote: remote.studentProfile)
+        let shiftSchedules = mergeShiftSchedules(base: nil, local: local.shiftSchedules, remote: remote.shiftSchedules)
+
         return AppData(
             semesters: mergedSemesters,
             standardPreset: standardPreset,
-            gamifyPreset: gamifyPreset
+            gamifyPreset: gamifyPreset,
+            studentProfile: studentProfile,
+            shiftSchedules: shiftSchedules
         )
     }
 
-    /// Gộp ba chiều dựa trên bản gốc đồng bộ gần nhất để tôn trọng thao tác xóa kỳ học hoặc môn học.
+    /// Gộp ba chiều dựa trên bản gốc đồng bộ gần nhất để tôn trọng thao tác xóa kỳ học, môn học hoặc sự kiện.
     public static func mergeThreeWay(base: AppData?, local: AppData, remote: AppData) -> AppData {
         guard let base else {
             return merge(local: local, remote: remote)
@@ -158,6 +168,9 @@ public enum AppDataMerger {
             return local.gamifyPreset
         }()
 
+        let studentProfile = mergeProfile(base: base.studentProfile, local: local.studentProfile, remote: remote.studentProfile)
+        let shiftSchedules = mergeShiftSchedules(base: base.shiftSchedules, local: local.shiftSchedules, remote: remote.shiftSchedules)
+
         let baseSemestersByID = Dictionary(uniqueKeysWithValues: base.semesters.map { ($0.id, $0) })
         let remoteSemestersByID = Dictionary(uniqueKeysWithValues: remote.semesters.map { ($0.id, $0) })
         var handledIDs = Set<UUID>()
@@ -169,7 +182,6 @@ public enum AppDataMerger {
             if let remoteSem = remoteSemestersByID[localSem.id] {
                 mergedSemesters.append(mergeSemesterThreeWay(base: baseSem, local: localSem, remote: remoteSem))
             } else if let baseSem {
-                // Nếu phía remote đã xóa và phía local không sửa đổi kỳ này, chấp nhận xóa.
                 if localSem != baseSem {
                     mergedSemesters.append(localSem)
                 }
@@ -180,7 +192,6 @@ public enum AppDataMerger {
 
         for remoteSem in remote.semesters where !handledIDs.contains(remoteSem.id) {
             if let baseSem = baseSemestersByID[remoteSem.id] {
-                // Nếu phía local đã xóa và phía remote không sửa đổi kỳ này, giữ trạng thái đã xóa.
                 if remoteSem != baseSem {
                     mergedSemesters.append(remoteSem)
                 }
@@ -192,7 +203,9 @@ public enum AppDataMerger {
         return AppData(
             semesters: mergedSemesters,
             standardPreset: standardPreset,
-            gamifyPreset: gamifyPreset
+            gamifyPreset: gamifyPreset,
+            studentProfile: studentProfile,
+            shiftSchedules: shiftSchedules
         )
     }
 
@@ -228,10 +241,10 @@ public enum AppDataMerger {
                     } else if remoteCourse == baseCourse {
                         mergedCourses.append(localCourse)
                     } else {
-                        mergedCourses.append(pickRicherCourse(local: localCourse, remote: remoteCourse))
+                        mergedCourses.append(mergeCourse(base: baseCourse, local: localCourse, remote: remoteCourse))
                     }
                 } else {
-                    mergedCourses.append(pickRicherCourse(local: localCourse, remote: remoteCourse))
+                    mergedCourses.append(mergeCourse(base: nil, local: localCourse, remote: remoteCourse))
                 }
             } else if let baseCourse {
                 if localCourse != baseCourse {
@@ -256,8 +269,135 @@ public enum AppDataMerger {
         return result
     }
 
-    private static func pickRicherCourse(local: Course, remote: Course) -> Course {
+    // MARK: - Independent Field-Group Course Merge (Điểm số & Điểm danh / Sổ tay độc lập)
+
+    private static func mergeCourse(base: Course?, local: Course, remote: Course) -> Course {
         if local == remote { return local }
+
+        let gradingWinner = pickRicherGradingCourse(base: base, local: local, remote: remote)
+        var result = local
+
+        // 1. Khối Điểm số & Gamify (giữ nguyên heuristic chọn bản điểm tốt hơn khi xung đột)
+        result.mode = gradingWinner.mode
+        result.components = gradingWinner.components
+        result.gamifyBaseXP = gradingWinner.gamifyBaseXP
+        result.gamifyItems = gradingWinner.gamifyItems
+        result.lastGamifyXPDelta = gradingWinner.lastGamifyXPDelta
+        result.lastGamifyXPUpdatedAt = gradingWinner.lastGamifyXPUpdatedAt
+        result.isGamifyCompleted = gradingWinner.isGamifyCompleted
+        result.didAutoCompleteGamify = gradingWinner.didAutoCompleteGamify
+        result.lastGradeUpdatedAt = latestDate(local.lastGradeUpdatedAt, remote.lastGradeUpdatedAt)
+        result.credits = resolveScalar(base: base?.credits, local: local.credits, remote: remote.credits, preferRemoteIfEmpty: local.credits == nil)
+        result.excludeFromCumulativeGPA = resolveScalar(base: base?.excludeFromCumulativeGPA, local: local.excludeFromCumulativeGPA, remote: remote.excludeFromCumulativeGPA)
+
+        // 2. Khối Metadata & Lịch học / Chính sách chuyên cần
+        let preferRemoteDashboard = isNewer(remote.lastDashboardUpdatedAt, than: local.lastDashboardUpdatedAt)
+        result.name = resolveString(base: base?.name, local: local.name, remote: remote.name, preferRemoteOnConflict: preferRemoteDashboard)
+        result.code = resolveString(base: base?.code, local: local.code, remote: remote.code, preferRemoteOnConflict: preferRemoteDashboard)
+        result.alias = resolveString(base: base?.alias, local: local.alias, remote: remote.alias, preferRemoteOnConflict: preferRemoteDashboard)
+        result.group = resolveString(base: base?.group, local: local.group, remote: remote.group, preferRemoteOnConflict: preferRemoteDashboard)
+        result.subGroup = resolveString(base: base?.subGroup, local: local.subGroup, remote: remote.subGroup, preferRemoteOnConflict: preferRemoteDashboard)
+        result.lecturer = resolveString(base: base?.lecturer, local: local.lecturer, remote: remote.lecturer, preferRemoteOnConflict: preferRemoteDashboard)
+        result.room = resolveString(base: base?.room, local: local.room, remote: remote.room, preferRemoteOnConflict: preferRemoteDashboard)
+        result.hasLecture = resolveScalar(base: base?.hasLecture, local: local.hasLecture, remote: remote.hasLecture, preferRemoteOnConflict: preferRemoteDashboard)
+        result.hasPractice = resolveScalar(base: base?.hasPractice, local: local.hasPractice, remote: remote.hasPractice, preferRemoteOnConflict: preferRemoteDashboard)
+        result.lectureLecturer = resolveString(base: base?.lectureLecturer, local: local.lectureLecturer, remote: remote.lectureLecturer, preferRemoteOnConflict: preferRemoteDashboard)
+        result.lectureRoom = resolveString(base: base?.lectureRoom, local: local.lectureRoom, remote: remote.lectureRoom, preferRemoteOnConflict: preferRemoteDashboard)
+        result.practiceLecturer = resolveString(base: base?.practiceLecturer, local: local.practiceLecturer, remote: remote.practiceLecturer, preferRemoteOnConflict: preferRemoteDashboard)
+        result.practiceRoom = resolveString(base: base?.practiceRoom, local: local.practiceRoom, remote: remote.practiceRoom, preferRemoteOnConflict: preferRemoteDashboard)
+
+        result.departmentTrackID = resolveScalar(
+            base: base?.departmentTrackID,
+            local: local.departmentTrackID,
+            remote: remote.departmentTrackID,
+            preferRemoteIfEmpty: local.departmentTrackID == nil,
+            preferRemoteOnConflict: preferRemoteDashboard
+        )
+        result.startDate = resolveScalar(
+            base: base?.startDate,
+            local: local.startDate,
+            remote: remote.startDate,
+            preferRemoteIfEmpty: local.startDate == nil,
+            preferRemoteOnConflict: preferRemoteDashboard
+        )
+        result.endDate = resolveScalar(
+            base: base?.endDate,
+            local: local.endDate,
+            remote: remote.endDate,
+            preferRemoteIfEmpty: local.endDate == nil,
+            preferRemoteOnConflict: preferRemoteDashboard
+        )
+        result.lectureWeekday = resolveScalar(
+            base: base?.lectureWeekday,
+            local: local.lectureWeekday,
+            remote: remote.lectureWeekday,
+            preferRemoteIfEmpty: local.lectureWeekday == nil,
+            preferRemoteOnConflict: preferRemoteDashboard
+        )
+        result.lectureShiftCode = resolveString(base: base?.lectureShiftCode, local: local.lectureShiftCode, remote: remote.lectureShiftCode, preferRemoteOnConflict: preferRemoteDashboard)
+        result.plannedLectureCount = resolveScalar(
+            base: base?.plannedLectureCount,
+            local: local.plannedLectureCount,
+            remote: remote.plannedLectureCount,
+            preferRemoteIfEmpty: local.plannedLectureCount == 0 && remote.plannedLectureCount > 0,
+            preferRemoteOnConflict: preferRemoteDashboard
+        )
+        result.practiceWeekday = resolveScalar(
+            base: base?.practiceWeekday,
+            local: local.practiceWeekday,
+            remote: remote.practiceWeekday,
+            preferRemoteIfEmpty: local.practiceWeekday == nil,
+            preferRemoteOnConflict: preferRemoteDashboard
+        )
+        result.practiceShiftCode = resolveString(base: base?.practiceShiftCode, local: local.practiceShiftCode, remote: remote.practiceShiftCode, preferRemoteOnConflict: preferRemoteDashboard)
+        result.plannedPracticeCount = resolveScalar(
+            base: base?.plannedPracticeCount,
+            local: local.plannedPracticeCount,
+            remote: remote.plannedPracticeCount,
+            preferRemoteIfEmpty: local.plannedPracticeCount == 0 && remote.plannedPracticeCount > 0,
+            preferRemoteOnConflict: preferRemoteDashboard
+        )
+        result.absenceLimitPercent = resolveScalar(base: base?.absenceLimitPercent, local: local.absenceLimitPercent, remote: remote.absenceLimitPercent, preferRemoteOnConflict: preferRemoteDashboard)
+        result.excusedAbsencePenaltyWeight = resolveScalar(base: base?.excusedAbsencePenaltyWeight, local: local.excusedAbsencePenaltyWeight, remote: remote.excusedAbsencePenaltyWeight, preferRemoteOnConflict: preferRemoteDashboard)
+
+        // 3. Khối Sự kiện & Điểm danh (hợp nhất theo UUID + occurrenceKey, tôn trọng xóa 3 chiều)
+        let mergedTombstones = mergeDeletedOccurrenceKeys(
+            base: base?.deletedOccurrenceKeys,
+            local: local.deletedOccurrenceKeys,
+            remote: remote.deletedOccurrenceKeys
+        )
+        result.events = mergeEvents(
+            base: base?.events,
+            local: local.events,
+            remote: remote.events,
+            deletedOccurrenceKeys: mergedTombstones
+        )
+        let activeOccurrenceKeys = Set(result.events.compactMap(\.occurrenceKey))
+        result.deletedOccurrenceKeys = mergedTombstones.subtracting(activeOccurrenceKeys).sorted()
+
+        // 4. Khối Sổ tay môn học
+        result.notebook = mergeNotebook(base: base?.notebook, local: local.notebook, remote: remote.notebook)
+        result.lastDashboardUpdatedAt = latestDate(local.lastDashboardUpdatedAt, remote.lastDashboardUpdatedAt)
+
+        return result
+    }
+
+    private static func pickRicherGradingCourse(base: Course?, local: Course, remote: Course) -> Course {
+        if let base {
+            let localGradingChanged = !gradingEquals(local, base)
+            let remoteGradingChanged = !gradingEquals(remote, base)
+            if !localGradingChanged && remoteGradingChanged { return remote }
+            if localGradingChanged && !remoteGradingChanged { return local }
+        }
+
+        if let localGradeDate = local.lastGradeUpdatedAt, let remoteGradeDate = remote.lastGradeUpdatedAt {
+            if remoteGradeDate > localGradeDate { return remote }
+            if localGradeDate > remoteGradeDate { return local }
+        } else if remote.lastGradeUpdatedAt != nil && local.lastGradeUpdatedAt == nil {
+            return remote
+        } else if local.lastGradeUpdatedAt != nil && remote.lastGradeUpdatedAt == nil {
+            return local
+        }
 
         if local.mode == .gamify && remote.mode == .gamify {
             if let localDate = local.lastGamifyXPUpdatedAt, let remoteDate = remote.lastGamifyXPUpdatedAt {
@@ -279,5 +419,438 @@ public enum AppDataMerger {
         }
 
         return local
+    }
+
+    private static func gradingEquals(_ lhs: Course, _ rhs: Course) -> Bool {
+        lhs.mode == rhs.mode &&
+        lhs.components == rhs.components &&
+        lhs.gamifyBaseXP == rhs.gamifyBaseXP &&
+        lhs.gamifyItems == rhs.gamifyItems &&
+        lhs.isGamifyCompleted == rhs.isGamifyCompleted &&
+        lhs.didAutoCompleteGamify == rhs.didAutoCompleteGamify
+    }
+
+    private static func mergeDeletedOccurrenceKeys(
+        base: [String]?,
+        local: [String],
+        remote: [String]
+    ) -> Set<String> {
+        let localSet = Set(local)
+        let remoteSet = Set(remote)
+        guard let base else {
+            return localSet.union(remoteSet)
+        }
+        let baseSet = Set(base)
+        // Giữ khóa nếu cả hai còn, hoặc một bên mới thêm vào tombstone (chưa có ở base).
+        let keptFromBase = baseSet.intersection(localSet).intersection(remoteSet)
+        let addedByLocal = localSet.subtracting(baseSet)
+        let addedByRemote = remoteSet.subtracting(baseSet)
+        return keptFromBase.union(addedByLocal).union(addedByRemote)
+    }
+
+    private static func mergeEvents(
+        base: [AcademicEvent]?,
+        local: [AcademicEvent],
+        remote: [AcademicEvent],
+        deletedOccurrenceKeys: Set<String>
+    ) -> [AcademicEvent] {
+        let baseByID = Dictionary(uniqueKeysWithValues: (base ?? []).map { ($0.id, $0) })
+        var baseByOccurrence: [String: AcademicEvent] = [:]
+        for item in base ?? [] {
+            if let key = item.occurrenceKey, !key.isEmpty {
+                baseByOccurrence[key] = item
+            }
+        }
+        let remoteByID = Dictionary(uniqueKeysWithValues: remote.map { ($0.id, $0) })
+        var handledRemoteIDs = Set<UUID>()
+        var merged: [AcademicEvent] = []
+
+        var remoteByOccurrence: [String: AcademicEvent] = [:]
+        for item in remote {
+            if let key = item.occurrenceKey, !key.isEmpty {
+                remoteByOccurrence[key] = item
+            }
+        }
+
+        for localEvent in local {
+            let matchedRemote: AcademicEvent?
+            if let byID = remoteByID[localEvent.id] {
+                matchedRemote = byID
+            } else if let key = localEvent.occurrenceKey, let byKey = remoteByOccurrence[key] {
+                matchedRemote = byKey
+            } else {
+                matchedRemote = nil
+            }
+
+            let matchedBase = baseByID[localEvent.id]
+                ?? matchedRemote.flatMap { baseByID[$0.id] }
+                ?? localEvent.occurrenceKey.flatMap { baseByOccurrence[$0] }
+
+            if let remoteEvent = matchedRemote {
+                handledRemoteIDs.insert(remoteEvent.id)
+                merged.append(mergeSingleEvent(base: matchedBase, local: localEvent, remote: remoteEvent))
+            } else if let baseEvent = matchedBase {
+                if !eventContentEquals(localEvent, baseEvent) {
+                    merged.append(localEvent)
+                }
+            } else {
+                if let key = localEvent.occurrenceKey, deletedOccurrenceKeys.contains(key),
+                   localEvent.attendanceStatus == .unmarked && !localEvent.isManuallyEdited {
+                    continue
+                }
+                merged.append(localEvent)
+            }
+        }
+
+        for remoteEvent in remote where !handledRemoteIDs.contains(remoteEvent.id) {
+            let matchedBase = baseByID[remoteEvent.id]
+                ?? remoteEvent.occurrenceKey.flatMap { baseByOccurrence[$0] }
+            if let baseEvent = matchedBase {
+                if !eventContentEquals(remoteEvent, baseEvent) {
+                    merged.append(remoteEvent)
+                }
+            } else {
+                if let key = remoteEvent.occurrenceKey, deletedOccurrenceKeys.contains(key),
+                   remoteEvent.attendanceStatus == .unmarked && !remoteEvent.isManuallyEdited {
+                    continue
+                }
+                merged.append(remoteEvent)
+            }
+        }
+
+        return merged.sorted { lhs, rhs in
+            if lhs.startDate != rhs.startDate { return lhs.startDate < rhs.startDate }
+            return lhs.id.uuidString < rhs.id.uuidString
+        }
+    }
+
+    private static func eventContentEquals(_ lhs: AcademicEvent, _ rhs: AcademicEvent) -> Bool {
+        lhs.title == rhs.title &&
+        lhs.kind == rhs.kind &&
+        lhs.startDate == rhs.startDate &&
+        lhs.endDate == rhs.endDate &&
+        lhs.roomOverride == rhs.roomOverride &&
+        lhs.shiftOverride == rhs.shiftOverride &&
+        lhs.attendanceStatus == rhs.attendanceStatus &&
+        lhs.submissionStatus == rhs.submissionStatus &&
+        lhs.submissionPlatform == rhs.submissionPlatform &&
+        lhs.examStatus == rhs.examStatus &&
+        lhs.externalLink == rhs.externalLink &&
+        lhs.checklist == rhs.checklist &&
+        lhs.notes == rhs.notes &&
+        lhs.occurrenceKey == rhs.occurrenceKey &&
+        lhs.isManuallyEdited == rhs.isManuallyEdited
+    }
+
+    private static func mergeSingleEvent(base: AcademicEvent?, local: AcademicEvent, remote: AcademicEvent) -> AcademicEvent {
+        if local == remote { return local }
+        if let base {
+            if eventContentEquals(local, base) {
+                var r = remote
+                r.id = local.id
+                return r
+            }
+            if eventContentEquals(remote, base) { return local }
+        }
+
+        let preferRemote = isNewer(remote.updatedAt, than: local.updatedAt)
+
+        // Merge từng trường độc lập dựa trên baseline để đổi lịch (giờ/phòng) và đổi trạng thái không ghi đè nhau.
+        let mergedAttendance: AttendanceStatus = {
+            if let base {
+                return resolveScalar(base: base.attendanceStatus, local: local.attendanceStatus, remote: remote.attendanceStatus, preferRemoteOnConflict: preferRemote)
+            }
+            if local.attendanceStatus == .unmarked && remote.attendanceStatus != .unmarked { return remote.attendanceStatus }
+            if remote.attendanceStatus == .unmarked && local.attendanceStatus != .unmarked { return local.attendanceStatus }
+            return preferRemote ? remote.attendanceStatus : local.attendanceStatus
+        }()
+
+        let mergedSubmission = resolveScalar(
+            base: base?.submissionStatus,
+            local: local.submissionStatus,
+            remote: remote.submissionStatus,
+            preferRemoteOnConflict: preferRemote
+        )
+        let mergedExam = resolveScalar(
+            base: base?.examStatus,
+            local: local.examStatus,
+            remote: remote.examStatus,
+            preferRemoteOnConflict: preferRemote
+        )
+
+        return AcademicEvent(
+            id: local.id,
+            title: resolveString(base: base?.title, local: local.title, remote: remote.title, preferRemoteOnConflict: preferRemote),
+            kind: resolveScalar(base: base?.kind, local: local.kind, remote: remote.kind, preferRemoteOnConflict: preferRemote),
+            startDate: resolveScalar(base: base?.startDate, local: local.startDate, remote: remote.startDate, preferRemoteOnConflict: preferRemote),
+            endDate: resolveScalar(base: base?.endDate, local: local.endDate, remote: remote.endDate, preferRemoteIfEmpty: local.endDate == nil, preferRemoteOnConflict: preferRemote),
+            roomOverride: resolveString(base: base?.roomOverride, local: local.roomOverride, remote: remote.roomOverride, preferRemoteOnConflict: preferRemote),
+            shiftOverride: resolveString(base: base?.shiftOverride, local: local.shiftOverride, remote: remote.shiftOverride, preferRemoteOnConflict: preferRemote),
+            attendanceStatus: mergedAttendance,
+            submissionStatus: mergedSubmission,
+            submissionPlatform: resolveScalar(base: base?.submissionPlatform, local: local.submissionPlatform, remote: remote.submissionPlatform, preferRemoteIfEmpty: local.submissionPlatform == nil, preferRemoteOnConflict: preferRemote),
+            examStatus: mergedExam,
+            externalLink: resolveString(base: base?.externalLink, local: local.externalLink, remote: remote.externalLink, preferRemoteOnConflict: preferRemote),
+            checklist: mergeChecklist(base: base?.checklist, local: local.checklist, remote: remote.checklist),
+            notes: resolveString(base: base?.notes, local: local.notes, remote: remote.notes, preferRemoteOnConflict: preferRemote),
+            occurrenceKey: local.occurrenceKey ?? remote.occurrenceKey,
+            isManuallyEdited: local.isManuallyEdited || remote.isManuallyEdited,
+            updatedAt: latestDate(local.updatedAt, remote.updatedAt)
+        )
+    }
+
+    private static func mergeChecklist(
+        base: [EventChecklistItem]?,
+        local: [EventChecklistItem],
+        remote: [EventChecklistItem]
+    ) -> [EventChecklistItem] {
+        let baseByID = Dictionary(uniqueKeysWithValues: (base ?? []).map { ($0.id, $0) })
+        let remoteByID = Dictionary(uniqueKeysWithValues: remote.map { ($0.id, $0) })
+        var handled = Set<UUID>()
+        var result: [EventChecklistItem] = []
+
+        for localItem in local {
+            handled.insert(localItem.id)
+            if let remoteItem = remoteByID[localItem.id] {
+                if let baseItem = baseByID[localItem.id] {
+                    if localItem == baseItem { result.append(remoteItem) }
+                    else if remoteItem == baseItem { result.append(localItem) }
+                    else { result.append(isNewer(remoteItem.updatedAt, than: localItem.updatedAt) ? remoteItem : localItem) }
+                } else {
+                    result.append(isNewer(remoteItem.updatedAt, than: localItem.updatedAt) ? remoteItem : localItem)
+                }
+            } else if let baseItem = baseByID[localItem.id] {
+                if localItem != baseItem { result.append(localItem) }
+            } else {
+                result.append(localItem)
+            }
+        }
+
+        for remoteItem in remote where !handled.contains(remoteItem.id) {
+            if let baseItem = baseByID[remoteItem.id] {
+                if remoteItem != baseItem { result.append(remoteItem) }
+            } else {
+                result.append(remoteItem)
+            }
+        }
+        return result
+    }
+
+    private static func mergeNotebook(base: CourseNotebook?, local: CourseNotebook, remote: CourseNotebook) -> CourseNotebook {
+        if local == remote { return local }
+        if let base {
+            if local == base { return remote }
+            if remote == base { return local }
+        }
+        let preferRemote = isNewer(remote.updatedAt, than: local.updatedAt)
+        return CourseNotebook(
+            enrollmentKey: resolveString(base: base?.enrollmentKey, local: local.enrollmentKey, remote: remote.enrollmentKey, preferRemoteOnConflict: preferRemote),
+            teamName: resolveString(base: base?.teamName, local: local.teamName, remote: remote.teamName, preferRemoteOnConflict: preferRemote),
+            links: mergeIdentifiableItems(base: base?.links, local: local.links, remote: remote.links, updatedAt: \.updatedAt),
+            teammates: mergeIdentifiableItems(base: base?.teammates, local: local.teammates, remote: remote.teammates, updatedAt: \.updatedAt),
+            notes: resolveString(base: base?.notes, local: local.notes, remote: remote.notes, preferRemoteOnConflict: preferRemote),
+            updatedAt: latestDate(local.updatedAt, remote.updatedAt)
+        )
+    }
+
+    private static func mergeProfile(base: StudentProfile?, local: StudentProfile, remote: StudentProfile) -> StudentProfile {
+        if local == remote { return local }
+        if let base {
+            if local == base { return remote }
+            if remote == base { return local }
+        }
+        let preferRemote = isNewer(remote.updatedAt, than: local.updatedAt)
+        return StudentProfile(
+            fullName: resolveString(base: base?.fullName, local: local.fullName, remote: remote.fullName, preferRemoteOnConflict: preferRemote),
+            studentID: resolveString(base: base?.studentID, local: local.studentID, remote: remote.studentID, preferRemoteOnConflict: preferRemote),
+            className: resolveString(base: base?.className, local: local.className, remote: remote.className, preferRemoteOnConflict: preferRemote),
+            defaultDepartmentTrackID: resolveScalar(
+                base: base?.defaultDepartmentTrackID,
+                local: local.defaultDepartmentTrackID,
+                remote: remote.defaultDepartmentTrackID,
+                preferRemoteIfEmpty: local.defaultDepartmentTrackID == nil,
+                preferRemoteOnConflict: preferRemote
+            ),
+            updatedAt: latestDate(local.updatedAt, remote.updatedAt)
+        )
+    }
+
+    private static func mergeShiftSchedules(
+        base: [DepartmentShiftTrack]?,
+        local: [DepartmentShiftTrack],
+        remote: [DepartmentShiftTrack]
+    ) -> [DepartmentShiftTrack] {
+        if local == remote { return local }
+        if let base {
+            if local == base { return remote }
+            if remote == base { return local }
+        } else {
+            if local == DepartmentShiftTrack.defaultTracks && remote != DepartmentShiftTrack.defaultTracks {
+                return remote
+            }
+            if remote == DepartmentShiftTrack.defaultTracks && local != DepartmentShiftTrack.defaultTracks {
+                return local
+            }
+        }
+
+        let baseByID = Dictionary(uniqueKeysWithValues: (base ?? []).map { ($0.id, $0) })
+        let remoteByID = Dictionary(uniqueKeysWithValues: remote.map { ($0.id, $0) })
+        var handled = Set<String>()
+        var result: [DepartmentShiftTrack] = []
+
+        for localTrack in local {
+            handled.insert(localTrack.id)
+            if let remoteTrack = remoteByID[localTrack.id] {
+                if let baseTrack = baseByID[localTrack.id] {
+                    if localTrack == baseTrack {
+                        result.append(remoteTrack)
+                    } else if remoteTrack == baseTrack {
+                        result.append(localTrack)
+                    } else {
+                        result.append(mergeSingleTrack(base: baseTrack, local: localTrack, remote: remoteTrack))
+                    }
+                } else {
+                    result.append(mergeSingleTrack(base: nil, local: localTrack, remote: remoteTrack))
+                }
+            } else if let baseTrack = baseByID[localTrack.id] {
+                if localTrack != baseTrack { result.append(localTrack) }
+            } else {
+                result.append(localTrack)
+            }
+        }
+
+        for remoteTrack in remote where !handled.contains(remoteTrack.id) {
+            if let baseTrack = baseByID[remoteTrack.id] {
+                if remoteTrack != baseTrack { result.append(remoteTrack) }
+            } else {
+                result.append(remoteTrack)
+            }
+        }
+
+        return result.isEmpty ? DepartmentShiftTrack.defaultTracks : result
+    }
+
+    private static func mergeSingleTrack(
+        base: DepartmentShiftTrack?,
+        local: DepartmentShiftTrack,
+        remote: DepartmentShiftTrack
+    ) -> DepartmentShiftTrack {
+        let name = resolveString(base: base?.name, local: local.name, remote: remote.name, preferRemoteOnConflict: false)
+        let baseSlots = Dictionary(uniqueKeysWithValues: (base?.slots ?? []).map { ($0.id, $0) })
+        let remoteSlots = Dictionary(uniqueKeysWithValues: remote.slots.map { ($0.id, $0) })
+        var handled = Set<String>()
+        var slots: [ShiftSlotTime] = []
+
+        for localSlot in local.slots {
+            handled.insert(localSlot.id)
+            if let remoteSlot = remoteSlots[localSlot.id] {
+                if let baseSlot = baseSlots[localSlot.id], localSlot == baseSlot {
+                    slots.append(remoteSlot)
+                } else {
+                    slots.append(localSlot)
+                }
+            } else if let baseSlot = baseSlots[localSlot.id] {
+                if localSlot != baseSlot { slots.append(localSlot) }
+            } else {
+                slots.append(localSlot)
+            }
+        }
+
+        for remoteSlot in remote.slots where !handled.contains(remoteSlot.id) {
+            if let baseSlot = baseSlots[remoteSlot.id] {
+                if remoteSlot != baseSlot { slots.append(remoteSlot) }
+            } else {
+                slots.append(remoteSlot)
+            }
+        }
+
+        return DepartmentShiftTrack(id: local.id, name: name, slots: slots)
+    }
+
+    private static func mergeIdentifiableItems<T: Identifiable & Equatable>(
+        base: [T]?,
+        local: [T],
+        remote: [T],
+        updatedAt: KeyPath<T, Date?>
+    ) -> [T] {
+        let baseByID = Dictionary(uniqueKeysWithValues: (base ?? []).map { ($0.id, $0) })
+        let remoteByID = Dictionary(uniqueKeysWithValues: remote.map { ($0.id, $0) })
+        var handled = Set<T.ID>()
+        var result: [T] = []
+
+        for localItem in local {
+            handled.insert(localItem.id)
+            if let remoteItem = remoteByID[localItem.id] {
+                if let baseItem = baseByID[localItem.id] {
+                    if localItem == baseItem { result.append(remoteItem) }
+                    else if remoteItem == baseItem { result.append(localItem) }
+                    else { result.append(isNewer(remoteItem[keyPath: updatedAt], than: localItem[keyPath: updatedAt]) ? remoteItem : localItem) }
+                } else {
+                    result.append(isNewer(remoteItem[keyPath: updatedAt], than: localItem[keyPath: updatedAt]) ? remoteItem : localItem)
+                }
+            } else if let baseItem = baseByID[localItem.id] {
+                if localItem != baseItem { result.append(localItem) }
+            } else {
+                result.append(localItem)
+            }
+        }
+
+        for remoteItem in remote where !handled.contains(remoteItem.id) {
+            if let baseItem = baseByID[remoteItem.id] {
+                if remoteItem != baseItem { result.append(remoteItem) }
+            } else {
+                result.append(remoteItem)
+            }
+        }
+        return result
+    }
+
+    private static func resolveString(
+        base: String?,
+        local: String,
+        remote: String,
+        preferRemoteOnConflict: Bool
+    ) -> String {
+        if let base {
+            if local == base { return remote }
+            if remote == base { return local }
+            return preferRemoteOnConflict ? remote : local
+        }
+        if local.isEmpty && !remote.isEmpty { return remote }
+        if remote.isEmpty && !local.isEmpty { return local }
+        return preferRemoteOnConflict ? remote : local
+    }
+
+    private static func resolveScalar<T: Equatable>(
+        base: T?,
+        local: T,
+        remote: T,
+        preferRemoteIfEmpty: Bool = false,
+        preferRemoteOnConflict: Bool = false
+    ) -> T {
+        if let base {
+            if local == base { return remote }
+            if remote == base { return local }
+            return preferRemoteOnConflict ? remote : local
+        }
+        if preferRemoteIfEmpty { return remote }
+        return preferRemoteOnConflict ? remote : local
+    }
+
+    private static func isNewer(_ lhs: Date?, than rhs: Date?) -> Bool {
+        switch (lhs, rhs) {
+        case let (l?, r?): return l > r
+        case (_?, nil): return true
+        default: return false
+        }
+    }
+
+    private static func latestDate(_ lhs: Date?, _ rhs: Date?) -> Date? {
+        switch (lhs, rhs) {
+        case let (l?, r?): return max(l, r)
+        case let (l?, nil): return l
+        case let (nil, r?): return r
+        case (nil, nil): return nil
+        }
     }
 }

@@ -98,7 +98,19 @@ public extension GradeStore {
         mode: GradingMode,
         customComponents: [GradeComponent]? = nil,
         credits: Int? = nil,
-        excludeFromCumulativeGPA: Bool = false
+        excludeFromCumulativeGPA: Bool = false,
+        alias: String = "",
+        departmentTrackID: String? = nil,
+        startDate: Date? = nil,
+        endDate: Date? = nil,
+        lectureWeekday: Int? = nil,
+        lectureShiftCode: String = "",
+        plannedLectureCount: Int = 0,
+        practiceWeekday: Int? = nil,
+        practiceShiftCode: String = "",
+        plannedPracticeCount: Int = 0,
+        absenceLimitPercent: Double = 20,
+        excusedAbsencePenaltyWeight: Double = 0
     ) -> Course? {
         guard let idx = data.semesters.firstIndex(where: { $0.id == semesterID }) else { return nil }
         recordUndoSnapshot(data)
@@ -141,7 +153,20 @@ public extension GradeStore {
             gamifyBaseXP: 0,
             gamifyItems: [],
             credits: normalizedCredits,
-            excludeFromCumulativeGPA: excludeFromCumulativeGPA
+            excludeFromCumulativeGPA: excludeFromCumulativeGPA,
+            alias: alias.trimmingCharacters(in: .whitespacesAndNewlines),
+            departmentTrackID: departmentTrackID,
+            startDate: startDate,
+            endDate: endDate,
+            lectureWeekday: lectureWeekday,
+            lectureShiftCode: lectureShiftCode.trimmingCharacters(in: .whitespacesAndNewlines),
+            plannedLectureCount: max(0, plannedLectureCount),
+            practiceWeekday: practiceWeekday,
+            practiceShiftCode: practiceShiftCode.trimmingCharacters(in: .whitespacesAndNewlines),
+            plannedPracticeCount: max(0, plannedPracticeCount),
+            absenceLimitPercent: absenceLimitPercent,
+            excusedAbsencePenaltyWeight: excusedAbsencePenaltyWeight,
+            lastDashboardUpdatedAt: Date()
         )
 
         data.semesters[idx].courses.append(course)
@@ -167,7 +192,19 @@ public extension GradeStore {
         mode: GradingMode,
         customComponents: [GradeComponent]? = nil,
         credits: Int? = nil,
-        excludeFromCumulativeGPA: Bool? = nil
+        excludeFromCumulativeGPA: Bool? = nil,
+        alias: String? = nil,
+        departmentTrackID: String?? = nil,
+        startDate: Date?? = nil,
+        endDate: Date?? = nil,
+        lectureWeekday: Int?? = nil,
+        lectureShiftCode: String? = nil,
+        plannedLectureCount: Int? = nil,
+        practiceWeekday: Int?? = nil,
+        practiceShiftCode: String? = nil,
+        plannedPracticeCount: Int? = nil,
+        absenceLimitPercent: Double? = nil,
+        excusedAbsencePenaltyWeight: Double? = nil
     ) {
         let snapshot = data
         applyCourseMetadata(
@@ -185,7 +222,19 @@ public extension GradeStore {
             practiceLecturer: practiceLecturer,
             practiceRoom: practiceRoom,
             credits: credits,
-            excludeFromCumulativeGPA: excludeFromCumulativeGPA
+            excludeFromCumulativeGPA: excludeFromCumulativeGPA,
+            alias: alias,
+            departmentTrackID: departmentTrackID,
+            startDate: startDate,
+            endDate: endDate,
+            lectureWeekday: lectureWeekday,
+            lectureShiftCode: lectureShiftCode,
+            plannedLectureCount: plannedLectureCount,
+            practiceWeekday: practiceWeekday,
+            practiceShiftCode: practiceShiftCode,
+            plannedPracticeCount: plannedPracticeCount,
+            absenceLimitPercent: absenceLimitPercent,
+            excusedAbsencePenaltyWeight: excusedAbsencePenaltyWeight
         )
 
         if let existing = course(for: courseID), existing.mode != mode {
@@ -312,7 +361,23 @@ public extension GradeStore {
                     credits: original.credits,
                     lastGamifyXPDelta: nil,
                     lastGamifyXPUpdatedAt: nil,
-                    excludeFromCumulativeGPA: original.excludeFromCumulativeGPA
+                    excludeFromCumulativeGPA: original.excludeFromCumulativeGPA,
+                    alias: original.alias,
+                    departmentTrackID: original.departmentTrackID,
+                    startDate: original.startDate,
+                    endDate: original.endDate,
+                    lectureWeekday: original.lectureWeekday,
+                    lectureShiftCode: original.lectureShiftCode,
+                    plannedLectureCount: original.plannedLectureCount,
+                    practiceWeekday: original.practiceWeekday,
+                    practiceShiftCode: original.practiceShiftCode,
+                    plannedPracticeCount: original.plannedPracticeCount,
+                    absenceLimitPercent: original.absenceLimitPercent,
+                    excusedAbsencePenaltyWeight: original.excusedAbsencePenaltyWeight,
+                    events: [],
+                    deletedOccurrenceKeys: [],
+                    notebook: original.notebook,
+                    lastDashboardUpdatedAt: Date()
                 )
                 data.semesters[sIdx].courses.insert(duplicate, at: cIdx + 1)
                 selectCourse(id: duplicate.id)
@@ -458,6 +523,7 @@ public extension GradeStore {
             if course.mode == .standard && !GradeCalculatorEngine.matchesStandardPreset(components: course.components, preset: standardPreset) {
                 course.mode = .custom
             }
+            course.lastGradeUpdatedAt = Date()
         }
     }
 
@@ -470,6 +536,7 @@ public extension GradeStore {
             if course.mode == .standard && !GradeCalculatorEngine.matchesStandardPreset(components: course.components, preset: standardPreset) {
                 course.mode = .custom
             }
+            course.lastGradeUpdatedAt = Date()
         }
     }
 
@@ -479,6 +546,7 @@ public extension GradeStore {
             let clamped = score.map { min(10, max(0, $0)) }
             guard course.components[idx].score != clamped else { return }
             course.components[idx].score = clamped
+            course.lastGradeUpdatedAt = Date()
         }
     }
 
@@ -650,7 +718,19 @@ extension GradeStore {
         practiceLecturer: String?,
         practiceRoom: String?,
         credits: Int?,
-        excludeFromCumulativeGPA: Bool?
+        excludeFromCumulativeGPA: Bool?,
+        alias: String? = nil,
+        departmentTrackID: String?? = nil,
+        startDate: Date?? = nil,
+        endDate: Date?? = nil,
+        lectureWeekday: Int?? = nil,
+        lectureShiftCode: String? = nil,
+        plannedLectureCount: Int? = nil,
+        practiceWeekday: Int?? = nil,
+        practiceShiftCode: String? = nil,
+        plannedPracticeCount: Int? = nil,
+        absenceLimitPercent: Double? = nil,
+        excusedAbsencePenaltyWeight: Double? = nil
     ) {
         mutateCourseRaw(courseID) { course, _ in
             Self.writeMetadata(
@@ -668,7 +748,19 @@ extension GradeStore {
                 practiceLecturer: practiceLecturer,
                 practiceRoom: practiceRoom,
                 credits: credits,
-                excludeFromCumulativeGPA: excludeFromCumulativeGPA
+                excludeFromCumulativeGPA: excludeFromCumulativeGPA,
+                alias: alias,
+                departmentTrackID: departmentTrackID,
+                startDate: startDate,
+                endDate: endDate,
+                lectureWeekday: lectureWeekday,
+                lectureShiftCode: lectureShiftCode,
+                plannedLectureCount: plannedLectureCount,
+                practiceWeekday: practiceWeekday,
+                practiceShiftCode: practiceShiftCode,
+                plannedPracticeCount: plannedPracticeCount,
+                absenceLimitPercent: absenceLimitPercent,
+                excusedAbsencePenaltyWeight: excusedAbsencePenaltyWeight
             )
         }
     }
@@ -688,7 +780,19 @@ extension GradeStore {
         practiceLecturer: String?,
         practiceRoom: String?,
         credits: Int?,
-        excludeFromCumulativeGPA: Bool?
+        excludeFromCumulativeGPA: Bool?,
+        alias: String? = nil,
+        departmentTrackID: String?? = nil,
+        startDate: Date?? = nil,
+        endDate: Date?? = nil,
+        lectureWeekday: Int?? = nil,
+        lectureShiftCode: String? = nil,
+        plannedLectureCount: Int? = nil,
+        practiceWeekday: Int?? = nil,
+        practiceShiftCode: String? = nil,
+        plannedPracticeCount: Int? = nil,
+        absenceLimitPercent: Double? = nil,
+        excusedAbsencePenaltyWeight: Double? = nil
     ) {
         let normalizedCredits = credits.flatMap { $0 > 0 ? min(20, max(1, $0)) : nil }
         course.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -698,6 +802,41 @@ extension GradeStore {
         course.credits = normalizedCredits
         if let excludeFromCumulativeGPA {
             course.excludeFromCumulativeGPA = excludeFromCumulativeGPA
+        }
+        if let alias {
+            course.alias = alias.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let departmentTrackID {
+            course.departmentTrackID = departmentTrackID
+        }
+        if startDate != nil || endDate != nil {
+            let nextStart = startDate ?? course.startDate
+            let nextEnd = endDate ?? course.endDate
+            (course.startDate, course.endDate) = Semester.normalizedDateRange(start: nextStart, end: nextEnd)
+        }
+        if let lectureWeekday {
+            course.lectureWeekday = lectureWeekday
+        }
+        if let lectureShiftCode {
+            course.lectureShiftCode = lectureShiftCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let plannedLectureCount {
+            course.plannedLectureCount = max(0, plannedLectureCount)
+        }
+        if let practiceWeekday {
+            course.practiceWeekday = practiceWeekday
+        }
+        if let practiceShiftCode {
+            course.practiceShiftCode = practiceShiftCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let plannedPracticeCount {
+            course.plannedPracticeCount = max(0, plannedPracticeCount)
+        }
+        if let absenceLimitPercent {
+            course.absenceLimitPercent = absenceLimitPercent.isFinite ? min(100, max(0, absenceLimitPercent)) : 20
+        }
+        if let excusedAbsencePenaltyWeight {
+            course.excusedAbsencePenaltyWeight = excusedAbsencePenaltyWeight.isFinite ? min(2, max(0, excusedAbsencePenaltyWeight)) : 0
         }
 
         if let hasLecture { course.hasLecture = hasLecture }
@@ -730,6 +869,7 @@ extension GradeStore {
         course.room = (course.hasLecture && !course.lectureRoom.isEmpty)
             ? course.lectureRoom
             : (course.hasPractice ? course.practiceRoom : room.trimmingCharacters(in: .whitespacesAndNewlines))
+        course.lastDashboardUpdatedAt = Date()
     }
 
     private func applyCourseMode(courseID: UUID, mode: GradingMode) {
@@ -787,6 +927,7 @@ extension GradeStore {
         if abs(delta) >= 0.05 {
             course.lastGamifyXPDelta = delta
             course.lastGamifyXPUpdatedAt = Date()
+            course.lastGradeUpdatedAt = Date()
         }
     }
 }

@@ -1,10 +1,40 @@
 import SwiftUI
 import GradeCalculatorCore
 
-private enum MacSettingsDestination: Equatable {
-    case overview
+private enum MacSettingsSection: String, CaseIterable, Identifiable, Hashable {
+    case generalAndProfile
+    case shiftSchedule
+    case notionImport
     case standardPreset
     case gamifyPreset
+    case sync
+    case updates
+
+    var id: String { rawValue }
+
+    var systemImage: String {
+        switch self {
+        case .generalAndProfile: return "person.crop.circle"
+        case .shiftSchedule: return "clock.badge.checkmark"
+        case .notionImport: return "square.and.arrow.down.on.square"
+        case .standardPreset: return "slider.horizontal.3"
+        case .gamifyPreset: return "trophy"
+        case .sync: return "icloud"
+        case .updates: return "arrow.down.circle"
+        }
+    }
+
+    func title(for language: AppLanguage) -> String {
+        switch self {
+        case .generalAndProfile: return language.pick("Chung & Hồ sơ", "General & Profile")
+        case .shiftSchedule: return language.pick("Ca học HANU", "Shift Timetable")
+        case .notionImport: return language.pick("Nhập từ Notion", "Import from Notion")
+        case .standardPreset: return language.pick("Preset Mặc định", "Default Preset")
+        case .gamifyPreset: return language.pick("Preset Gamify", "Gamify Preset")
+        case .sync: return language.pick("Đồng bộ", "Sync")
+        case .updates: return language.pick("Cập nhật", "Updates")
+        }
+    }
 }
 
 struct PresetSettingsView: View {
@@ -13,11 +43,13 @@ struct PresetSettingsView: View {
     @Bindable var updateChecker: AppUpdateChecker
     @Bindable var updateCoordinator: MacUpdateCoordinator
     var allowsClose: Bool = false
+
     @State private var standardDraft: StandardPreset
     @State private var gamifyDraft: GamifyPreset
-    @State private var destination: MacSettingsDestination = .overview
+    @State private var selectedSection: MacSettingsSection = .generalAndProfile
+    @State private var pendingSection: MacSettingsSection?
+    @State private var pendingClose = false
     @State private var confirmDiscard = false
-    @State private var discardReturnsToOverview = false
 
     init(
         store: GradeStore,
@@ -37,173 +69,129 @@ struct PresetSettingsView: View {
         standardDraft != store.data.standardPreset || gamifyDraft != store.data.gamifyPreset
     }
 
-    private var windowTitle: String {
-        switch destination {
-        case .overview:
-            return store.L("Cài đặt Tính điểm", "Grade Calculator Settings")
-        case .standardPreset:
-            return store.L("Preset Mặc định (và Custom)", "Default (and Custom) Preset")
-        case .gamifyPreset:
-            return store.L("Preset Gamify (XP & Hạng)", "Gamify Preset (XP & Rank)")
-        }
-    }
-
-    private var standardSummary: String {
-        let pass = GradeFormatter.formatScore(store.data.standardPreset.passingScore)
-        let targetA = GradeFormatter.formatScore(store.data.standardPreset.gradeATargetScore)
-        return store.L("Qua môn \(pass) · Đạt A \(targetA)", "Pass \(pass) · Grade A \(targetA)")
-    }
-
-    private var gamifySummary: String {
-        let tiers = store.data.gamifyPreset.tiers.count
-        let passXP = GradeFormatter.formatScore(store.data.gamifyPreset.passingXP)
-        return store.L("\(tiers) hạng · Qua môn \(passXP) XP", "\(tiers) ranks · Pass \(passXP) XP")
-    }
-
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: DesignTokens.spaceS) {
-                if destination != .overview {
-                    Button {
-                        if hasUnsavedPresetChanges {
-                            discardReturnsToOverview = true
-                            confirmDiscard = true
-                        } else {
-                            destination = .overview
-                        }
-                    } label: {
-                        Label(store.L("Cài đặt", "Settings"), systemImage: "chevron.left")
-                    }
-                    .buttonStyle(.bordered)
-                }
-
-                Text(windowTitle)
-                    .font(.headline)
-
-                Spacer()
-
-                if allowsClose {
-                    Button(store.L("Đóng", "Close")) {
-                        if hasUnsavedPresetChanges {
-                            discardReturnsToOverview = false
-                            confirmDiscard = true
-                        } else {
-                            dismiss()
-                        }
-                    }
-                    .keyboardShortcut(.cancelAction)
-                }
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
+        HStack(spacing: 0) {
+            settingsSidebar
+                .frame(width: 204)
 
             Divider()
 
-            switch destination {
-            case .overview:
-                Form {
-                    Section(store.L("Chung", "General")) {
-                        Picker(selection: $store.language) {
-                            ForEach(AppLanguage.allCases) { lang in
-                                Text(lang.flaggedTitle).tag(lang)
-                            }
-                        } label: {
-                            Label(store.L("Ngôn ngữ", "Language"), systemImage: "globe")
-                        }
-                        .pickerStyle(.menu)
-                    }
-
-                    Section(store.L("Thang điểm", "Grading")) {
-                        settingsNavigationRow(
-                            title: store.L("Preset Mặc định (và Custom)", "Default (and Custom) Preset"),
-                            subtitle: standardSummary,
-                            systemImage: "slider.horizontal.3"
-                        ) {
-                            standardDraft = store.data.standardPreset
-                            destination = .standardPreset
-                        }
-
-                        settingsNavigationRow(
-                            title: store.L("Preset Gamify (XP & Hạng)", "Gamify Preset (XP & Rank)"),
-                            subtitle: gamifySummary,
-                            systemImage: "trophy"
-                        ) {
-                            gamifyDraft = store.data.gamifyPreset
-                            destination = .gamifyPreset
-                        }
-                    }
-
-                    Section(store.L("Đồng bộ", "Sync")) {
-                        SyncSettingsTab(store: store, isEmbedded: true)
-                    }
-
-                    Section(store.L("Cập nhật phần mềm", "Software Update")) {
-                        UpdateSettingsTab(
-                            store: store,
-                            updateChecker: updateChecker,
-                            updateCoordinator: updateCoordinator,
-                            isEmbedded: true
-                        )
-                    }
-                }
-                .formStyle(.grouped)
-            case .standardPreset, .gamifyPreset:
-                Group {
-                    if destination == .standardPreset {
-                        StandardPresetTab(store: store, draftPreset: $standardDraft)
-                    } else {
-                        GamifyPresetTab(store: store, draftPreset: $gamifyDraft)
-                    }
-                }
-                .padding(20)
+            VStack(spacing: 0) {
+                detailHeader
+                Divider()
+                detailBody
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .frame(width: 680, height: 560)
+        .frame(width: 820, height: 580)
         .interactiveDismissDisabled(hasUnsavedPresetChanges)
         .confirmationDialog(store.L("Bỏ các thay đổi chưa lưu?", "Discard unsaved changes?"), isPresented: $confirmDiscard) {
             Button(store.L("Bỏ thay đổi", "Discard Changes"), role: .destructive) {
                 standardDraft = store.data.standardPreset
                 gamifyDraft = store.data.gamifyPreset
-                if discardReturnsToOverview {
-                    destination = .overview
-                } else {
+                if pendingClose {
+                    pendingClose = false
                     dismiss()
+                } else if let pendingSection {
+                    selectedSection = pendingSection
+                    self.pendingSection = nil
                 }
             }
-            Button(store.L("Tiếp tục chỉnh sửa", "Keep Editing"), role: .cancel) {}
+            Button(store.L("Tiếp tục chỉnh sửa", "Keep Editing"), role: .cancel) {
+                pendingSection = nil
+                pendingClose = false
+            }
         }
     }
 
-    private func settingsNavigationRow(
-        title: String,
-        subtitle: String,
-        systemImage: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: DesignTokens.spaceSM) {
-                Label {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(title)
-                            .foregroundStyle(.primary)
-                        Text(subtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    }
-                } icon: {
-                    Image(systemName: systemImage)
-                        .foregroundStyle(Color.accentColor)
+    private var settingsSidebar: some View {
+        List(selection: Binding<MacSettingsSection?>(
+            get: { selectedSection },
+            set: { newValue in
+                guard let target = newValue, target != selectedSection else { return }
+                if hasUnsavedPresetChanges && (selectedSection == .standardPreset || selectedSection == .gamifyPreset) {
+                    pendingSection = target
+                    pendingClose = false
+                    confirmDiscard = true
+                } else {
+                    if target == .standardPreset { standardDraft = store.data.standardPreset }
+                    if target == .gamifyPreset { gamifyDraft = store.data.gamifyPreset }
+                    selectedSection = target
                 }
-
-                Spacer(minLength: 0)
-
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
             }
-            .contentShape(Rectangle())
+        )) {
+            Section(store.L("Sinh viên & Lịch học", "Student & Schedule")) {
+                sidebarItem(.generalAndProfile)
+                sidebarItem(.shiftSchedule)
+                sidebarItem(.notionImport)
+            }
+
+            Section(store.L("Thang điểm", "Grading")) {
+                sidebarItem(.standardPreset)
+                sidebarItem(.gamifyPreset)
+            }
+
+            Section(store.L("Hệ thống", "System")) {
+                sidebarItem(.sync)
+                sidebarItem(.updates)
+            }
         }
-        .buttonStyle(.plain)
+        .listStyle(.sidebar)
+    }
+
+    private func sidebarItem(_ section: MacSettingsSection) -> some View {
+        Label(section.title(for: store.language), systemImage: section.systemImage)
+            .tag(section)
+    }
+
+    private var detailHeader: some View {
+        HStack {
+            Label(selectedSection.title(for: store.language), systemImage: selectedSection.systemImage)
+                .font(.headline)
+
+            Spacer()
+
+            if allowsClose {
+                Button(store.L("Đóng", "Close")) {
+                    if hasUnsavedPresetChanges {
+                        pendingClose = true
+                        pendingSection = nil
+                        confirmDiscard = true
+                    } else {
+                        dismiss()
+                    }
+                }
+                .keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+    }
+
+    @ViewBuilder
+    private var detailBody: some View {
+        switch selectedSection {
+        case .generalAndProfile:
+            MacStudentProfileSettingsView(store: store, includeLanguageSection: true)
+        case .shiftSchedule:
+            MacShiftScheduleSettingsView(store: store)
+        case .notionImport:
+            MacNotionImportSettingsView(store: store)
+        case .standardPreset:
+            StandardPresetTab(store: store, draftPreset: $standardDraft)
+                .padding(20)
+        case .gamifyPreset:
+            GamifyPresetTab(store: store, draftPreset: $gamifyDraft)
+                .padding(20)
+        case .sync:
+            SyncSettingsTab(store: store, isEmbedded: false)
+        case .updates:
+            UpdateSettingsTab(
+                store: store,
+                updateChecker: updateChecker,
+                updateCoordinator: updateCoordinator,
+                isEmbedded: false
+            )
+        }
     }
 }

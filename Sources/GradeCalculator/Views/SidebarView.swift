@@ -2,6 +2,8 @@ import SwiftUI
 import GradeCalculatorCore
 
 private enum SidebarSelection: Hashable {
+    case dashboard
+    case schedule
     case semester(UUID)
     case course(UUID)
 }
@@ -11,6 +13,7 @@ struct SidebarView: View {
     let onAddSemester: () -> Void
     let onEditSemester: (Semester) -> Void
     let onAddCourse: (Semester) -> Void
+    let onEditProfile: () -> Void
 
     @State private var semesterPendingDelete: Semester?
     @State private var coursePendingDelete: Course?
@@ -24,20 +27,35 @@ struct SidebarView: View {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private var needsAttentionCount: Int {
+        store.dashboardAgenda().needsAttention.count
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
             List(selection: Binding<SidebarSelection?>(
                 get: {
-                    if let courseID = store.selectedCourseID {
-                        return .course(courseID)
+                    switch store.activeSection {
+                    case .dashboard:
+                        return .dashboard
+                    case .schedule:
+                        return .schedule
+                    case .curriculum:
+                        if let courseID = store.selectedCourseID {
+                            return .course(courseID)
+                        }
+                        if let semesterID = store.selectedSemesterID {
+                            return .semester(semesterID)
+                        }
+                        return nil
                     }
-                    if let semesterID = store.selectedSemesterID {
-                        return .semester(semesterID)
-                    }
-                    return nil
                 },
                 set: { newValue in
                     switch newValue {
+                    case .dashboard:
+                        store.selectDashboard()
+                    case .schedule:
+                        store.selectSchedule()
                     case .course(let id):
                         store.selectCourse(id: id)
                     case .semester(let id):
@@ -47,67 +65,127 @@ struct SidebarView: View {
                     }
                 }
             )) {
-                ForEach(store.data.semesters) { semester in
+                Section {
+                    Button(action: onEditProfile) {
+                        HStack(spacing: DesignTokens.spaceS) {
+                            Image(systemName: "person.crop.circle.fill")
+                                .font(.title2)
+                                .foregroundStyle(Color.accentColor)
+                            VStack(alignment: .leading, spacing: 1) {
+                                let name = store.data.studentProfile.fullName.trimmingCharacters(in: .whitespacesAndNewlines)
+                                Text(name.isEmpty ? store.L("Thiết lập hồ sơ SV", "Set Up Student Profile") : name)
+                                    .font(.callout.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                Text(store.data.studentProfile.subtitleLine ?? store.L("MSSV · Lớp hành chính", "Student ID · Class"))
+                                    .font(.caption)
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .background(
+                            Color.primary.opacity(0.045),
+                            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        )
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .listRowBackground(Color.clear)
+                }
+
+                Section(store.L("Tổng quan", "Overview")) {
+                    HStack {
+                        Label(store.L("Bảng điều khiển", "Dashboard"), systemImage: "rectangle.grid.2x2")
+                        Spacer()
+                        if needsAttentionCount > 0 {
+                            Text("\(needsAttentionCount)")
+                                .font(.caption.bold())
+                                .monospacedDigit()
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1)
+                                .background(Color.orange, in: Capsule())
+                        }
+                    }
+                    .tag(SidebarSelection.dashboard)
+
+                    Label(store.L("Lịch biểu", "Schedule"), systemImage: "calendar")
+                        .tag(SidebarSelection.schedule)
+                }
+
+                let visibleSemesters = store.data.semesters.filter {
+                    trimmedSearch.isEmpty || !matchingCourses(in: $0).isEmpty
+                }
+                ForEach(visibleSemesters) { semester in
                     let filteredCourses = matchingCourses(in: semester)
                     let isExpanded = expandedSemesterIDs.contains(semester.id) || !trimmedSearch.isEmpty
-                    if trimmedSearch.isEmpty || !filteredCourses.isEmpty {
-                        Section {
-                            semesterHeaderRow(semester)
-                                .tag(SidebarSelection.semester(semester.id))
-                                .id(SidebarSelection.semester(semester.id))
+                    Section {
+                        semesterHeaderRow(semester)
+                            .tag(SidebarSelection.semester(semester.id))
+                            .id(SidebarSelection.semester(semester.id))
 
-                            if isExpanded {
-                                if semester.courses.isEmpty {
-                                    Button {
-                                        onAddCourse(semester)
-                                    } label: {
-                                        Label(store.L("Thêm lớp đầu tiên", "Add First Course"), systemImage: "plus.circle")
-                                            .font(.callout)
-                                            .foregroundStyle(.secondary)
+                        if isExpanded {
+                            if semester.courses.isEmpty {
+                                Button {
+                                    onAddCourse(semester)
+                                } label: {
+                                    Label(store.L("Thêm lớp đầu tiên", "Add First Course"), systemImage: "plus.circle")
+                                        .font(.callout)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                                .padding(.vertical, 4)
+                                .padding(.leading, 22)
+                                .listRowBackground(Color.clear)
+                            } else {
+                                ForEach(filteredCourses) { course in
+                                    HStack(spacing: 10) {
+                                        Rectangle()
+                                            .fill(Color(nsColor: .separatorColor).opacity(0.55))
+                                            .frame(width: 1.5)
+                                            .padding(.vertical, 2)
+                                        SidebarCourseRow(store: store, course: course)
                                     }
-                                    .buttonStyle(.plain)
-                                    .padding(.vertical, 4)
-                                    .padding(.leading, 22)
-                                    .listRowBackground(Color.clear)
-                                } else {
-                                    ForEach(filteredCourses) { course in
-                                        HStack(spacing: 10) {
-                                            Rectangle()
-                                                .fill(Color(nsColor: .separatorColor).opacity(0.55))
-                                                .frame(width: 1.5)
-                                                .padding(.vertical, 2)
-                                            SidebarCourseRow(store: store, course: course)
-                                        }
-                                        .padding(.leading, 10)
-                                        .tag(SidebarSelection.course(course.id))
-                                            .draggable(course.id.uuidString)
-                                            .contextMenu {
-                                                Button(store.L("Nhân bản lớp", "Duplicate Course")) {
-                                                    _ = store.duplicateCourse(id: course.id)
-                                                }
-                                                if store.data.semesters.count > 1 {
-                                                    Menu(store.L("Chuyển sang kỳ khác", "Move to Semester")) {
-                                                        ForEach(store.data.semesters) { targetSemester in
-                                                            if targetSemester.id != semester.id {
-                                                                Button(targetSemester.name) {
-                                                                    store.moveCourse(courseID: course.id, toSemesterID: targetSemester.id)
-                                                                }
+                                    .padding(.leading, 10)
+                                    .tag(SidebarSelection.course(course.id))
+                                        .draggable(course.id.uuidString)
+                                        .contextMenu {
+                                            Button(store.L("Nhân bản lớp", "Duplicate Course")) {
+                                                _ = store.duplicateCourse(id: course.id)
+                                            }
+                                            if store.data.semesters.count > 1 {
+                                                Menu(store.L("Chuyển sang kỳ khác", "Move to Semester")) {
+                                                    ForEach(store.data.semesters) { targetSemester in
+                                                        if targetSemester.id != semester.id {
+                                                            Button(targetSemester.name) {
+                                                                store.moveCourse(courseID: course.id, toSemesterID: targetSemester.id)
                                                             }
                                                         }
                                                     }
                                                 }
-                                                Divider()
-                                                Button(store.L("Xóa lớp học", "Delete Course"), role: .destructive) {
-                                                    coursePendingDelete = course
-                                                }
                                             }
-                                    }
-                                    .onMove { offsets, destination in
-                                        guard trimmedSearch.isEmpty else { return }
-                                        store.reorderCourses(inSemesterID: semester.id, fromOffsets: offsets, toOffset: destination)
-                                    }
+                                            Divider()
+                                            Button(store.L("Xóa lớp học", "Delete Course"), role: .destructive) {
+                                                coursePendingDelete = course
+                                            }
+                                        }
+                                }
+                                .onMove { offsets, destination in
+                                    guard trimmedSearch.isEmpty else { return }
+                                    store.reorderCourses(inSemesterID: semester.id, fromOffsets: offsets, toOffset: destination)
                                 }
                             }
+                        }
+                    } header: {
+                        if semester.id == visibleSemesters.first?.id {
+                            Text(store.L("Học kỳ", "Semesters"))
                         }
                     }
                 }
@@ -128,7 +206,8 @@ struct SidebarView: View {
                 let now = Date()
                 let openIDs = Set(store.data.semesters.filter { $0.contains(date: now) }.map(\.id))
                 expandedSemesterIDs = openIDs
-                if let targetID = store.data.semesters.first(where: { openIDs.contains($0.id) })?.id
+                if store.activeSection == .curriculum,
+                   let targetID = store.data.semesters.first(where: { openIDs.contains($0.id) })?.id
                     ?? store.selectedSemesterID {
                     DispatchQueue.main.async {
                         proxy.scrollTo(SidebarSelection.semester(targetID), anchor: .top)
@@ -201,7 +280,9 @@ struct SidebarView: View {
         guard !trimmedSearch.isEmpty else { return semester.courses }
         return semester.courses.filter { course in
             course.name.localizedCaseInsensitiveContains(trimmedSearch) ||
-            course.code.localizedCaseInsensitiveContains(trimmedSearch)
+            course.code.localizedCaseInsensitiveContains(trimmedSearch) ||
+            course.alias.localizedCaseInsensitiveContains(trimmedSearch) ||
+            course.events.contains(where: { $0.title.localizedCaseInsensitiveContains(trimmedSearch) })
         }
     }
 

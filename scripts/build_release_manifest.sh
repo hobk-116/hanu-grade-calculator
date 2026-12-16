@@ -18,7 +18,7 @@ parser = argparse.ArgumentParser(description="Tạo tệp mô tả bản phát h
 parser.add_argument("--build-dir", type=Path, default=Path("build"))
 parser.add_argument("--output", type=Path, default=Path("build/update-manifest.json"))
 args = parser.parse_args()
-with (args.build_dir / "Grade Calculator.app/Contents/Info.plist").open("rb") as f:
+with (args.build_dir / "HANU Student Dashboard.app/Contents/Info.plist").open("rb") as f:
     info = plistlib.load(f)
 version = str(info.get("AppReleaseVersion") or info["CFBundleShortVersionString"])
 build = int(info["CFBundleVersion"])
@@ -35,7 +35,7 @@ def artifact(path):
     return {"filename": path.name, "url": f"{download}/{quote(path.name)}", "size": path.stat().st_size, "sha256": h.hexdigest()}
 
 deltas = []
-for path in sorted(args.build_dir.glob(f"GradeCalculator-*-to-{version}-macOS.delta.zip")):
+for path in sorted(args.build_dir.glob(f"HANUStudentDashboard-*-to-{version}-macOS.delta.zip")):
     with zipfile.ZipFile(path) as archive:
         delta = json.loads(archive.read("delta-manifest.json"))
     if delta["toVersion"] != version or delta.get("toBuild") != build:
@@ -49,8 +49,8 @@ manifest = {
     "schemaVersion": 1, "version": version, "build": build,
     "publishedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     "releasePageURL": f"{base}/tag/v{quote(version, safe='')}", "notes": match.group(1).strip(),
-    "macOS": {"fullArchive": artifact(args.build_dir / f"GradeCalculator-{version}-macOS.zip"), "deltas": deltas},
-    "iOS": {"ipa": artifact(args.build_dir / f"GradeCalculator-{version}-unsigned.ipa")},
+    "macOS": {"fullArchive": artifact(args.build_dir / f"HANUStudentDashboard-{version}-macOS.zip"), "deltas": deltas},
+    "iOS": {"ipa": artifact(args.build_dir / f"HANUStudentDashboard-{version}-unsigned.ipa")},
 }
 args.output.parent.mkdir(parents=True, exist_ok=True)
 args.output.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

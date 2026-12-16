@@ -2,17 +2,17 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP_NAME="Grade Calculator"
-DISPLAY_NAME="Tính điểm"
-EXECUTABLE_NAME="GradeCalculator"
-DEFAULT_VERSION="0.2.3"
+APP_NAME="HANU Student Dashboard"
+DISPLAY_NAME="HANU Student Dashboard"
+EXECUTABLE_NAME="HANUStudentDashboard"
+DEFAULT_VERSION="0.3.0"
 VERSION="${VERSION:-$DEFAULT_VERSION}"
 if [[ -z "${RELEASE_VERSION:-}" ]]; then
     RELEASE_VERSION="$VERSION"
 fi
-BUILD_NUMBER="${BUILD_NUMBER:-11}"
+BUILD_NUMBER="${BUILD_NUMBER:-12}"
 BUNDLE_DIR="$ROOT_DIR/build/${APP_NAME}.app"
-OUTPUT_ZIP="$ROOT_DIR/build/GradeCalculator-${RELEASE_VERSION}-macOS.zip"
+OUTPUT_ZIP="$ROOT_DIR/build/HANUStudentDashboard-${RELEASE_VERSION}-macOS.zip"
 ICON_SOURCE="$ROOT_DIR/Resources/AppIcon.icon"
 
 cd "$ROOT_DIR"
@@ -60,7 +60,7 @@ cat > "$BUNDLE_DIR/Contents/Info.plist" <<EOF
     <key>CFBundleExecutable</key>
     <string>${EXECUTABLE_NAME}</string>
     <key>CFBundleIdentifier</key>
-    <string>com.local.gradecalculator</string>
+    <string>com.local.hanustudentdashboard</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
@@ -86,7 +86,7 @@ EOF
 
 SIGN_IDENTITY="${CODESIGN_IDENTITY:-}"
 if [[ -z "$SIGN_IDENTITY" ]]; then
-    SIGN_IDENTITY="$(security find-identity -p codesigning 2>/dev/null | awk -F'"' '/"GradeCalculator Local[[:space:]]*"/ { print $2; exit }')"
+    SIGN_IDENTITY="$(security find-identity -p codesigning 2>/dev/null | awk -F'"' '/"(HANUStudentDashboard|GradeCalculator) Local[[:space:]]*"/ { print $2; exit }')"
 fi
 
 if [[ -n "$SIGN_IDENTITY" ]]; then

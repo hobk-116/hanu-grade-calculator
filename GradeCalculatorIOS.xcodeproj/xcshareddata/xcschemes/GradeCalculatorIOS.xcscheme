@@ -15,7 +15,7 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "FF0000010000000000000001"
-               BuildableName = "Grade Calculator.app"
+               BuildableName = "HANU Student Dashboard.app"
                BlueprintName = "GradeCalculatorIOS"
                ReferencedContainer = "container:GradeCalculatorIOS.xcodeproj">
             </BuildableReference>
@@ -37,7 +37,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "FF0000010000000000000001"
-            BuildableName = "Grade Calculator.app"
+            BuildableName = "HANU Student Dashboard.app"
             BlueprintName = "GradeCalculatorIOS"
             ReferencedContainer = "container:GradeCalculatorIOS.xcodeproj">
          </BuildableReference>

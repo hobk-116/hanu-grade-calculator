@@ -261,7 +261,7 @@ public actor KeychainCloudSyncSecretStorage: CloudSyncSecretStorage {
     private var didUserDenyAccess = false
 
     public init(
-        service: String = "com.local.gradecalculator.cloud-sync",
+        service: String = "com.local.hanustudentdashboard.cloud-sync",
         bundleAccount: String = "vault-bundle",
         sessionAccount: String = "session-token",
         dekAccount: String = "vault-dek"
@@ -745,7 +745,7 @@ public struct CloudSyncMetadataStorage: @unchecked Sendable {
 
     public init(
         userDefaults: UserDefaults = .standard,
-        prefix: String = "GradeCalculator.cloudSync"
+        prefix: String = "HANUStudentDashboard.cloudSync"
     ) {
         self.userDefaults = userDefaults
         self.prefix = prefix

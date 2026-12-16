@@ -174,18 +174,78 @@ struct IOSSettingsView: View {
         return store.L("\(tiers) hạng · Qua môn \(passXP) XP", "\(tiers) ranks · Pass \(passXP) XP")
     }
 
+    private var profileSummary: String {
+        let name = store.data.studentProfile.fullName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty {
+            return store.L("Chưa thiết lập họ tên, MSSV, lớp", "Set full name, student ID, and class")
+        }
+        if let sub = store.data.studentProfile.subtitleLine {
+            return "\(name) · \(sub)"
+        }
+        return name
+    }
+
     private var systemSettingsForm: some View {
         Form {
             Section(store.L("Chung", "General")) {
                 Picker(selection: $store.language) {
                     ForEach(AppLanguage.allCases) { lang in
-                        Text(lang.flaggedTitle).tag(lang)
+                        Text(lang.nativeName).tag(lang)
                     }
                 } label: {
                     Label(store.L("Ngôn ngữ", "Language"), systemImage: "globe")
                 }
                 .pickerStyle(.menu)
                 .accessibilityLabel(store.L("Ngôn ngữ ứng dụng", "App Language"))
+            }
+
+            Section(store.L("Sinh viên & Lịch học", "Student & Schedule")) {
+                NavigationLink {
+                    IOSStudentProfileSettingsView(store: store)
+                } label: {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(store.L("Hồ sơ sinh viên", "Student Profile"))
+                            Text(profileSummary)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
+                    } icon: {
+                        Image(systemName: "person.text.rectangle")
+                    }
+                }
+
+                NavigationLink {
+                    IOSShiftScheduleSettingsView(store: store)
+                } label: {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(store.L("Thời gian biểu Ca học HANU", "HANU Shift Timetable"))
+                            Text(store.L("\(store.data.shiftSchedules.count) hệ ca học (Ca 1 đến Ca 7)", "\(store.data.shiftSchedules.count) tracks (Shifts 1 to 7)"))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
+                    } icon: {
+                        Image(systemName: "clock.badge.checkmark")
+                    }
+                }
+
+                NavigationLink {
+                    IOSNotionImportSettingsView(store: store)
+                } label: {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(store.L("Nhập dữ liệu từ Notion (CSV / JSON)", "Import from Notion (CSV / JSON)"))
+                            Text(store.L("Main Database và Nhật ký điểm danh", "Main Database and Attendance Log"))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: "square.and.arrow.down.on.square")
+                    }
+                }
             }
 
             Section(store.L("Thang điểm", "Grading")) {
@@ -242,7 +302,7 @@ struct IOSSettingsView: View {
                         if store.isGistSyncConfigured {
                             Spacer()
                             Text(store.L("Đang bật", "Active"))
-                                .font(.caption2.weight(.semibold))
+                                .font(.caption.weight(.semibold))
                                 .foregroundStyle(Color.accentColor)
                         }
                     }
@@ -368,7 +428,7 @@ struct IOSSettingsView: View {
                             "Đồng bộ lúc \(syncedAt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(store.language.locale)))",
                             "Synced at \(syncedAt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(store.language.locale)))"
                         ))
-                            .font(.caption2)
+                            .font(.caption)
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                     }
@@ -376,7 +436,7 @@ struct IOSSettingsView: View {
                 Spacer()
                 if store.isCloudSyncConfigured {
                     Text(store.isCloud2FAEnabled ? "2FA" : store.L("Tắt 2FA", "No 2FA"))
-                        .font(.caption2.weight(.semibold))
+                        .font(.caption.weight(.semibold))
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
                         .background((store.isCloud2FAEnabled ? Color.green : Color.secondary).opacity(0.15))
@@ -609,7 +669,7 @@ struct IOSSettingsView: View {
                         "Đồng bộ lúc \(syncedAt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(store.language.locale)))",
                         "Synced at \(syncedAt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(store.language.locale)))"
                     ))
-                        .font(.caption2)
+                        .font(.caption)
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                 }
@@ -1153,7 +1213,7 @@ struct IOSSettingsView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(label)
-                .font(.caption2)
+                .font(.caption)
                 .foregroundStyle(.secondary)
             NumericDraftField(
                 placeholder: placeholder,

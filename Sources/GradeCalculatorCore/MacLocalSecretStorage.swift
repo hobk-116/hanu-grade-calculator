@@ -11,7 +11,7 @@ enum MacLocalSecretStorage {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory())
         return appSupport
-            .appendingPathComponent("GradeCalculator", isDirectory: true)
+            .appendingPathComponent("HANUStudentDashboard", isDirectory: true)
             .appendingPathComponent(".secrets", isDirectory: true)
     }
 
@@ -34,7 +34,7 @@ enum MacLocalSecretStorage {
 
     private static func derivedKey(service: String, account: String) -> SymmetricKey {
         let inputKey = SymmetricKey(data: Data("hanu-grade-mac-secret::\(hardwareUUID())".utf8))
-        let salt = Data("com.local.gradecalculator.mac-secret.v1".utf8)
+        let salt = Data("com.local.hanustudentdashboard.mac-secret.v1".utf8)
         let info = Data("\(service)::\(account)".utf8)
         return HKDF<SHA256>.deriveKey(inputKeyMaterial: inputKey, salt: salt, info: info, outputByteCount: 32)
     }

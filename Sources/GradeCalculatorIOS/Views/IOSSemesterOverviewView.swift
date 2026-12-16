@@ -7,6 +7,8 @@ struct IOSSemesterOverviewView: View {
     let onOpenCourse: (UUID) -> Void
     let onEditSemester: (Semester) -> Void
     let onAddCourse: (Semester) -> Void
+    var searchText: String = ""
+    var isEmbeddedInHub: Bool = false
 
     @State private var filter: CourseFilter = .all
     @State private var sortOrder: CourseSortOrder = .defaultOrder
@@ -19,6 +21,18 @@ struct IOSSemesterOverviewView: View {
 
     var body: some View {
         Group {
+            if isEmbeddedInHub {
+                overviewContent
+            } else {
+                overviewContent
+                    .navigationTitle(semester?.name ?? "Tổng quan kỳ")
+                    .navigationBarTitleDisplayMode(.large)
+            }
+        }
+    }
+
+    private var overviewContent: some View {
+        Group {
             if let semester {
                 overviewScroll(for: semester)
             } else {
@@ -29,8 +43,6 @@ struct IOSSemesterOverviewView: View {
                 )
             }
         }
-        .navigationTitle(semester?.name ?? "Tổng quan kỳ")
-        .navigationBarTitleDisplayMode(.large)
         .toolbar {
             if let semester {
                 ToolbarItemGroup(placement: .topBarTrailing) {
@@ -52,7 +64,8 @@ struct IOSSemesterOverviewView: View {
                     semesters: store.data.semesters,
                     initialSemesterID: semester.id,
                     editingCourse: course,
-                    standardPreset: store.data.standardPreset
+                    standardPreset: store.data.standardPreset,
+                    shiftSchedules: store.data.shiftSchedules
                 ) { payload in
                     store.updateCourseFromForm(courseID: course.id, payload: payload)
                 }
@@ -80,10 +93,21 @@ struct IOSSemesterOverviewView: View {
     private func overviewScroll(for semester: Semester) -> some View {
         let gpaSummary = store.semesterGPASummary(for: semester)
         let cumulative = store.cumulativeGPASummary()
+        let trimmedSearch = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let courses = store.filteredAndSortedCourses(in: semester, filter: filter, sortOrder: sortOrder)
+            .filter { course in
+                trimmedSearch.isEmpty || [course.name, course.code, course.alias].contains {
+                    $0.range(of: trimmedSearch, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+                }
+            }
 
         return ScrollView {
             VStack(alignment: .leading, spacing: DesignTokens.spaceSM) {
+                if isEmbeddedInHub {
+                    Text(semester.name)
+                        .font(.title2.bold())
+                        .monospacedDigit()
+                }
                 let subtitleParts = [
                     semester.academicYear.isEmpty ? nil : store.L("Năm học \(semester.academicYear)", "Academic year \(semester.academicYear)"),
                     semester.formattedDateRange(for: store.language)
@@ -111,8 +135,13 @@ struct IOSSemesterOverviewView: View {
                             onAddCourse(semester)
                         }
                         .buttonStyle(.borderedProminent)
+                        .frame(minHeight: 44)
                     }
                     .padding(.top, DesignTokens.spaceL)
+                } else if courses.isEmpty && !trimmedSearch.isEmpty {
+                    ContentUnavailableView.search(text: trimmedSearch)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, DesignTokens.spaceXL)
                 } else if courses.isEmpty {
                     VStack(spacing: 10) {
                         Text(store.L(
@@ -144,7 +173,7 @@ struct IOSSemesterOverviewView: View {
                 }
             }
             .padding(.horizontal, DesignTokens.spaceM)
-            .padding(.top, 2)
+            .padding(.top, DesignTokens.spaceS)
             .padding(.bottom, DesignTokens.spaceM)
         }
         .background(Color(uiColor: .systemGroupedBackground))
@@ -180,13 +209,11 @@ struct IOSSemesterOverviewView: View {
                 subtitle: gpa.totalCredits > 0 ? store.L("\(gpa.totalCredits) tín chỉ", "\(gpa.totalCredits) credits") : store.L("Chưa nhập tín chỉ", "No credits entered")
             )
 
-            if store.data.semesters.count > 1 {
                 metricTile(
                     title: store.L("GPA tích lũy", "Cumulative GPA"),
                     value: cumulative.gpa4.map { "\(GradeFormatter.formatScore($0, minFractionDigits: 2, maxFractionDigits: 2))/4.0" } ?? "-",
                     subtitle: cumulative.gradedCredits > 0 ? store.L("\(cumulative.gradedCredits) TC đã học, \(cumulative.passedCredits) TC đã tích lũy", "\(cumulative.gradedCredits) attempted cr, \(cumulative.passedCredits) earned cr") : store.L("Chưa có môn hoàn tất", "No completed courses")
                 )
-            }
         }
     }
 
@@ -202,7 +229,7 @@ struct IOSSemesterOverviewView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
             Text(subtitle)
-                .font(.caption2)
+                .font(.caption)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -224,6 +251,8 @@ struct IOSSemesterOverviewView: View {
             } label: {
                 Label(store.L("Lọc: \(filter.localizedTitle(for: store.language))", "Filter: \(filter.localizedTitle(for: store.language))"), systemImage: "line.3.horizontal.decrease.circle")
                     .font(.subheadline.weight(.medium))
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
             }
 
             Spacer()
@@ -241,6 +270,8 @@ struct IOSSemesterOverviewView: View {
                     Image(systemName: "arrow.up.arrow.down")
                         .font(.caption)
                 }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
         }
         .padding(.horizontal, DesignTokens.spaceXS)

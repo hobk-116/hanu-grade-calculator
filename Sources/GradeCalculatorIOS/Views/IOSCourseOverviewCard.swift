@@ -10,6 +10,7 @@ struct IOSCourseOverviewCard: View {
     let onDelete: () -> Void
 
     var body: some View {
+        Button(action: onOpen) {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: DesignTokens.spaceS) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -28,13 +29,15 @@ struct IOSCourseOverviewCard: View {
 
                 Spacer(minLength: 6)
 
+                if course.mode == .gamify {
                 Text(course.mode.displayName(for: store.language))
-                    .font(.caption2.weight(.medium))
+                    .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, DesignTokens.spaceS)
                     .padding(.vertical, 3)
                     .background(Color(uiColor: .tertiarySystemFill))
                     .clipShape(Capsule())
+                }
             }
 
             scoreRow
@@ -44,14 +47,19 @@ struct IOSCourseOverviewCard: View {
 
             statusLine
                 .frame(minHeight: 28, alignment: .center)
+
+            if course.hasAttendanceTracking {
+                attendanceStatusLine
+            }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(uiColor: .secondarySystemGroupedBackground))
         .clipShape(RoundedRectangle(cornerRadius: DesignTokens.radiusL))
         .contentShape(RoundedRectangle(cornerRadius: DesignTokens.radiusL))
-        .onTapGesture(perform: onOpen)
-        .accessibilityAddTraits(.isButton)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
         .contextMenu {
             Button(store.L("Mở chi tiết", "Open Details"), action: onOpen)
             if course.mode == .gamify {
@@ -65,6 +73,45 @@ struct IOSCourseOverviewCard: View {
             Button(store.L("Nhân bản lớp", "Duplicate Course"), action: onDuplicate)
             Divider()
             Button(store.L("Xóa lớp học", "Delete Course"), role: .destructive, action: onDelete)
+        }
+    }
+
+    private var attendanceStatusLine: some View {
+        let att = store.attendanceSummary(for: course)
+        let isWarn = att.health.isWarning
+        let tint: Color = isWarn ? DashboardUI.color(for: att.health) : .secondary
+        return HStack(spacing: DesignTokens.spaceS) {
+            Label {
+                if att.totalMarkedSessions > 0 {
+                    Text(store.L(
+                        "Chuyên cần \(DashboardUI.formatPercent(att.attendanceRateOnMarked)) · Nghỉ còn \(att.canSkipCount)",
+                        "Attendance \(DashboardUI.formatPercent(att.attendanceRateOnMarked)) · Skip \(att.canSkipCount) left"
+                    ))
+                    .monospacedDigit()
+                } else {
+                    Text(store.L(
+                        "Chuyên cần · \(att.effectiveTotalSessions) buổi",
+                        "Attendance · \(att.effectiveTotalSessions) sessions"
+                    ))
+                    .monospacedDigit()
+                }
+            } icon: {
+                Image(systemName: att.health.sfSymbol)
+            }
+            .font(.caption)
+            .foregroundStyle(tint)
+            .lineLimit(1)
+
+            Spacer(minLength: 4)
+
+            if isWarn {
+                Text(att.health.compactBadgeTitle(for: store.language))
+                    .font(.caption.bold())
+                    .foregroundStyle(tint)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(tint.opacity(0.14), in: Capsule())
+            }
         }
     }
 
@@ -99,7 +146,7 @@ struct IOSCourseOverviewCard: View {
                                 .fill(Color(hex: tier.colorHex))
                                 .frame(width: 7, height: 7)
                             Text(tier.localizedTitle(for: store.language))
-                                .font(.caption2)
+                                .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -108,10 +155,10 @@ struct IOSCourseOverviewCard: View {
         } else {
             let summary = store.weightedSummary(for: course)
             HStack(alignment: .firstTextBaseline, spacing: DesignTokens.spaceS) {
-                Text(GradeFormatter.formatScore(summary.accumulatedScore, minFractionDigits: 1, maxFractionDigits: 1))
+                Text(summary.enteredCount == 0 ? "-" : GradeFormatter.formatScore(summary.accumulatedScore, minFractionDigits: 1, maxFractionDigits: 1))
                     .font(.title.weight(.bold))
                     .monospacedDigit()
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(summary.enteredCount == 0 ? Color.secondary : Color.primary)
 
                 Spacer()
 
@@ -124,7 +171,7 @@ struct IOSCourseOverviewCard: View {
                 } else {
                     Text(store.L("Chưa có điểm", "No grades yet"))
                         .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                 }
             }
         }
@@ -200,7 +247,7 @@ struct IOSCourseOverviewCard: View {
             } else {
                 Text(store.L("Chưa nhập XP", "No XP entered"))
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         } else {
@@ -236,7 +283,7 @@ struct IOSCourseOverviewCard: View {
             } else {
                 Text(store.L("Chưa nhập điểm thành phần", "No component grades yet"))
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }

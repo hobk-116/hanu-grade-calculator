@@ -78,6 +78,23 @@ public struct Course: Identifiable, Codable, Equatable, Sendable {
     public var isGamifyCompleted: Bool
     public var didAutoCompleteGamify: Bool
     public var excludeFromCumulativeGPA: Bool
+    public var alias: String
+    public var departmentTrackID: String?
+    public var startDate: Date?
+    public var endDate: Date?
+    public var lectureWeekday: Int?
+    public var lectureShiftCode: String
+    public var plannedLectureCount: Int
+    public var practiceWeekday: Int?
+    public var practiceShiftCode: String
+    public var plannedPracticeCount: Int
+    public var absenceLimitPercent: Double
+    public var excusedAbsencePenaltyWeight: Double
+    public var events: [AcademicEvent]
+    public var deletedOccurrenceKeys: [String]
+    public var notebook: CourseNotebook
+    public var lastDashboardUpdatedAt: Date?
+    public var lastGradeUpdatedAt: Date?
 
     public init(
         id: UUID = UUID(),
@@ -102,7 +119,24 @@ public struct Course: Identifiable, Codable, Equatable, Sendable {
         lastGamifyXPUpdatedAt: Date? = nil,
         isGamifyCompleted: Bool = false,
         didAutoCompleteGamify: Bool = false,
-        excludeFromCumulativeGPA: Bool = false
+        excludeFromCumulativeGPA: Bool = false,
+        alias: String = "",
+        departmentTrackID: String? = nil,
+        startDate: Date? = nil,
+        endDate: Date? = nil,
+        lectureWeekday: Int? = nil,
+        lectureShiftCode: String = "",
+        plannedLectureCount: Int = 0,
+        practiceWeekday: Int? = nil,
+        practiceShiftCode: String = "",
+        plannedPracticeCount: Int = 0,
+        absenceLimitPercent: Double = 20,
+        excusedAbsencePenaltyWeight: Double = 0,
+        events: [AcademicEvent] = [],
+        deletedOccurrenceKeys: [String] = [],
+        notebook: CourseNotebook = CourseNotebook(),
+        lastDashboardUpdatedAt: Date? = nil,
+        lastGradeUpdatedAt: Date? = nil
     ) {
         let resolvedHasLecture = hasLecture ?? true
         let resolvedHasPractice = hasPractice ?? false
@@ -145,6 +179,22 @@ public struct Course: Identifiable, Codable, Equatable, Sendable {
         self.isGamifyCompleted = isGamifyCompleted
         self.didAutoCompleteGamify = didAutoCompleteGamify
         self.excludeFromCumulativeGPA = excludeFromCumulativeGPA
+        self.alias = alias
+        self.departmentTrackID = departmentTrackID
+        (self.startDate, self.endDate) = Semester.normalizedDateRange(start: startDate, end: endDate)
+        self.lectureWeekday = lectureWeekday
+        self.lectureShiftCode = lectureShiftCode
+        self.plannedLectureCount = max(0, plannedLectureCount)
+        self.practiceWeekday = practiceWeekday
+        self.practiceShiftCode = practiceShiftCode
+        self.plannedPracticeCount = max(0, plannedPracticeCount)
+        self.absenceLimitPercent = absenceLimitPercent.isFinite ? min(100, max(0, absenceLimitPercent)) : 20
+        self.excusedAbsencePenaltyWeight = excusedAbsencePenaltyWeight.isFinite ? min(2, max(0, excusedAbsencePenaltyWeight)) : 0
+        self.events = events
+        self.deletedOccurrenceKeys = deletedOccurrenceKeys
+        self.notebook = notebook
+        self.lastDashboardUpdatedAt = lastDashboardUpdatedAt
+        self.lastGradeUpdatedAt = lastGradeUpdatedAt
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -152,6 +202,11 @@ public struct Course: Identifiable, Codable, Equatable, Sendable {
         case hasLecture, hasPractice, lectureLecturer, lectureRoom, practiceLecturer, practiceRoom
         case credits, lastGamifyXPDelta, lastGamifyXPUpdatedAt, isGamifyCompleted, didAutoCompleteGamify
         case excludeFromCumulativeGPA
+        case alias, departmentTrackID, startDate, endDate
+        case lectureWeekday, lectureShiftCode, plannedLectureCount
+        case practiceWeekday, practiceShiftCode, plannedPracticeCount
+        case absenceLimitPercent, excusedAbsencePenaltyWeight
+        case events, deletedOccurrenceKeys, notebook, lastDashboardUpdatedAt, lastGradeUpdatedAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -194,6 +249,40 @@ public struct Course: Identifiable, Codable, Equatable, Sendable {
         isGamifyCompleted = try container.decodeIfPresent(Bool.self, forKey: .isGamifyCompleted) ?? false
         didAutoCompleteGamify = try container.decodeIfPresent(Bool.self, forKey: .didAutoCompleteGamify) ?? false
         excludeFromCumulativeGPA = try container.decodeIfPresent(Bool.self, forKey: .excludeFromCumulativeGPA) ?? false
+        alias = try container.decodeIfPresent(String.self, forKey: .alias) ?? ""
+        departmentTrackID = try container.decodeIfPresent(String.self, forKey: .departmentTrackID)
+        let decodedStart = try container.decodeIfPresent(Date.self, forKey: .startDate)
+        let decodedEnd = try container.decodeIfPresent(Date.self, forKey: .endDate)
+        (startDate, endDate) = Semester.normalizedDateRange(start: decodedStart, end: decodedEnd)
+        lectureWeekday = try container.decodeIfPresent(Int.self, forKey: .lectureWeekday)
+        lectureShiftCode = try container.decodeIfPresent(String.self, forKey: .lectureShiftCode) ?? ""
+        plannedLectureCount = max(0, try container.decodeIfPresent(Int.self, forKey: .plannedLectureCount) ?? 0)
+        practiceWeekday = try container.decodeIfPresent(Int.self, forKey: .practiceWeekday)
+        practiceShiftCode = try container.decodeIfPresent(String.self, forKey: .practiceShiftCode) ?? ""
+        plannedPracticeCount = max(0, try container.decodeIfPresent(Int.self, forKey: .plannedPracticeCount) ?? 0)
+        let rawAbsenceLimit = try container.decodeIfPresent(Double.self, forKey: .absenceLimitPercent) ?? 20
+        absenceLimitPercent = rawAbsenceLimit.isFinite ? min(100, max(0, rawAbsenceLimit)) : 20
+        let rawExcusedWeight = try container.decodeIfPresent(Double.self, forKey: .excusedAbsencePenaltyWeight) ?? 0
+        excusedAbsencePenaltyWeight = rawExcusedWeight.isFinite ? min(2, max(0, rawExcusedWeight)) : 0
+        events = try container.decodeIfPresent([AcademicEvent].self, forKey: .events) ?? []
+        deletedOccurrenceKeys = try container.decodeIfPresent([String].self, forKey: .deletedOccurrenceKeys) ?? []
+        notebook = try container.decodeIfPresent(CourseNotebook.self, forKey: .notebook) ?? CourseNotebook()
+        lastDashboardUpdatedAt = try container.decodeIfPresent(Date.self, forKey: .lastDashboardUpdatedAt)
+        lastGradeUpdatedAt = try container.decodeIfPresent(Date.self, forKey: .lastGradeUpdatedAt)
+    }
+
+    public var shortLabel: String {
+        let trimmedAlias = alias.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedAlias.isEmpty { return trimmedAlias }
+        let trimmedCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedCode.isEmpty { return trimmedCode }
+        return name
+    }
+
+    public var hasAttendanceTracking: Bool {
+        plannedLectureCount > 0 ||
+        plannedPracticeCount > 0 ||
+        events.contains(where: { $0.kind.isAttendanceTracked })
     }
 
     public static let maxXPValue: Double = 1_000_000
@@ -755,15 +844,35 @@ public struct AppData: Codable, Equatable, Sendable {
     public var semesters: [Semester]
     public var standardPreset: StandardPreset
     public var gamifyPreset: GamifyPreset
+    public var studentProfile: StudentProfile
+    public var shiftSchedules: [DepartmentShiftTrack]
+
+    private enum CodingKeys: String, CodingKey {
+        case semesters, standardPreset, gamifyPreset, studentProfile, shiftSchedules
+    }
 
     public init(
         semesters: [Semester] = [],
         standardPreset: StandardPreset = .defaultPreset,
-        gamifyPreset: GamifyPreset = .defaultPreset
+        gamifyPreset: GamifyPreset = .defaultPreset,
+        studentProfile: StudentProfile = StudentProfile(),
+        shiftSchedules: [DepartmentShiftTrack] = DepartmentShiftTrack.defaultTracks
     ) {
         self.semesters = semesters
         self.standardPreset = standardPreset
         self.gamifyPreset = gamifyPreset
+        self.studentProfile = studentProfile
+        self.shiftSchedules = shiftSchedules.isEmpty ? DepartmentShiftTrack.defaultTracks : shiftSchedules
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        semesters = try container.decodeIfPresent([Semester].self, forKey: .semesters) ?? []
+        standardPreset = try container.decodeIfPresent(StandardPreset.self, forKey: .standardPreset) ?? .defaultPreset
+        gamifyPreset = try container.decodeIfPresent(GamifyPreset.self, forKey: .gamifyPreset) ?? .defaultPreset
+        studentProfile = try container.decodeIfPresent(StudentProfile.self, forKey: .studentProfile) ?? StudentProfile()
+        let decodedTracks = try container.decodeIfPresent([DepartmentShiftTrack].self, forKey: .shiftSchedules) ?? []
+        shiftSchedules = decodedTracks.isEmpty ? DepartmentShiftTrack.defaultTracks : decodedTracks
     }
 }
 

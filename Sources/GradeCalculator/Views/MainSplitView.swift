@@ -12,6 +12,9 @@ struct MainSplitView: View {
 
     @State private var targetSemesterForNewCourse: Semester?
     @State private var editingSemester: Semester?
+    @State private var showNewEventSheet = false
+    @State private var newEventInitialDate = Date()
+    @State private var showProfileSheet = false
 
     var body: some View {
         NavigationSplitView {
@@ -21,27 +24,16 @@ struct MainSplitView: View {
                 onEditSemester: { semester in editingSemester = semester },
                 onAddCourse: { semester in
                     presentNewCourseSheet(for: semester)
-                }
+                },
+                onEditProfile: { showProfileSheet = true }
             )
             .navigationSplitViewColumnWidth(min: 240, ideal: 270, max: 340)
         } detail: {
-            if let course = store.course(for: store.selectedCourseID),
-               let semester = store.semester(containingCourseID: course.id) {
-                CourseDetailView(store: store, course: course, semester: semester)
-                    .id(course.id)
-            } else if let semester = store.semester(for: store.selectedSemesterID) {
-                SemesterDashboardView(
-                    store: store,
-                    semester: semester,
-                    onAddCourse: { presentNewCourseSheet(for: semester) },
-                    onEditSemester: { editingSemester = semester }
-                )
-                .id(semester.id)
-            } else {
-                emptyStateView
-            }
+            detailContent
+                .navigationTitle(detailTitle)
+                .navigationSubtitle(detailSubtitle)
         }
-        .toolbarBackground(.hidden, for: .windowToolbar)
+        .macOSWindowToolbarBackground()
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 if updateChecker.hasUnignoredUpdate {
@@ -51,12 +43,32 @@ struct MainSplitView: View {
                     }
                     .help(store.L("Có bản cập nhật", "Update Available"))
                 }
-                Button {
-                    presentNewCourseSheet()
+
+                Menu {
+                    Button {
+                        newEventInitialDate = Date()
+                        showNewEventSheet = true
+                    } label: {
+                        Label(store.L("Thêm sự kiện mới", "New Event"), systemImage: "calendar.badge.plus")
+                    }
+                    .disabled(store.data.totalCourseCount == 0)
+
+                    Button {
+                        presentNewCourseSheet()
+                    } label: {
+                        Label(store.L("Thêm lớp học mới", "Add Course"), systemImage: "book.closed")
+                    }
+                    .disabled(store.data.semesters.isEmpty)
+
+                    Button {
+                        showNewSemesterSheet = true
+                    } label: {
+                        Label(store.L("Tạo kỳ học mới", "New Semester"), systemImage: "folder.badge.plus")
+                    }
                 } label: {
-                    Label(store.L("Thêm lớp học", "Add Course"), systemImage: "plus")
+                    Label(store.L("Tạo mới", "Create"), systemImage: "plus")
                 }
-                .help(store.L("Thêm lớp học mới (⌘N)", "Add New Course (⌘N)"))
+                .help(store.L("Thêm sự kiện, lớp học hoặc kỳ học", "Add event, course, or semester"))
 
                 Button {
                     showPresetSettingsSheet = true
@@ -87,11 +99,22 @@ struct MainSplitView: View {
                     semesters: store.data.semesters,
                     initialSemesterID: defaultSemester.id,
                     editingCourse: nil,
-                    standardPreset: store.data.standardPreset
+                    standardPreset: store.data.standardPreset,
+                    shiftSchedules: store.data.shiftSchedules
                 ) { payload in
                     store.addCourse(payload)
                 }
             }
+        }
+        .sheet(isPresented: $showNewEventSheet) {
+            EventFormSheet(
+                store: store,
+                fixedCourseID: store.activeSection == .curriculum ? store.selectedCourseID : nil,
+                initialDate: newEventInitialDate
+            )
+        }
+        .sheet(isPresented: $showProfileSheet) {
+            StudentProfileSheet(store: store)
         }
         .sheet(isPresented: $showPresetSettingsSheet) {
             PresetSettingsView(
@@ -106,6 +129,14 @@ struct MainSplitView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .requestNewCourse)) { _ in
             presentNewCourseSheet()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .requestNewEvent)) { _ in
+            guard store.data.totalCourseCount > 0 else {
+                presentNewCourseSheet()
+                return
+            }
+            newEventInitialDate = Date()
+            showNewEventSheet = true
         }
         .alert(
             store.L("Thông báo dữ liệu", "Data Notice"),
@@ -126,6 +157,93 @@ struct MainSplitView: View {
             }
         } message: {
             Text(store.storageWarning ?? "")
+        }
+    }
+
+    @ViewBuilder
+    private var detailContent: some View {
+        switch store.activeSection {
+        case .dashboard:
+            StudentDashboardHomeView(
+                store: store,
+                onAddEvent: {
+                    newEventInitialDate = Date()
+                    showNewEventSheet = true
+                },
+                onAddCourse: { presentNewCourseSheet() },
+                onOpenSchedule: { store.selectSchedule() },
+                onEditProfile: { showProfileSheet = true }
+            )
+        case .schedule:
+            ScheduleCalendarView(
+                store: store,
+                onAddEvent: { date in
+                    newEventInitialDate = date
+                    showNewEventSheet = true
+                }
+            )
+        case .curriculum:
+            if let course = store.course(for: store.selectedCourseID),
+               let semester = store.semester(containingCourseID: course.id) {
+                CourseDetailView(store: store, course: course, semester: semester)
+                    .id(course.id)
+            } else if let semester = store.semester(for: store.selectedSemesterID) {
+                SemesterDashboardView(
+                    store: store,
+                    semester: semester,
+                    onAddCourse: { presentNewCourseSheet(for: semester) },
+                    onEditSemester: { editingSemester = semester }
+                )
+                .id(semester.id)
+            } else {
+                emptyStateView
+            }
+        }
+    }
+
+    private var detailTitle: String {
+        switch store.activeSection {
+        case .dashboard:
+            return store.L("Bảng điều khiển", "Student Dashboard")
+        case .schedule:
+            return store.L("Lịch biểu", "Schedule")
+        case .curriculum:
+            if let course = store.course(for: store.selectedCourseID) {
+                return course.name
+            }
+            if let semester = store.semester(for: store.selectedSemesterID) {
+                return semester.name
+            }
+            return "HANU Student Dashboard"
+        }
+    }
+
+    private var detailSubtitle: String {
+        switch store.activeSection {
+        case .dashboard:
+            if let sem = store.currentSemester() {
+                return sem.academicYear.isEmpty ? sem.name : "\(sem.name) · \(sem.academicYear)"
+            }
+            return ""
+        case .schedule:
+            return store.L("Tuần, Tháng & Hạn nộp", "Week, Month & Deadlines")
+        case .curriculum:
+            if let course = store.course(for: store.selectedCourseID),
+               let sem = store.semester(containingCourseID: course.id) {
+                let parts = [
+                    course.code.isEmpty ? nil : course.code,
+                    sem.name,
+                    course.credits.map { store.L("\($0) TC", "\($0) cr") }
+                ].compactMap { $0 }
+                return parts.joined(separator: " · ")
+            }
+            if let semester = store.semester(for: store.selectedSemesterID) {
+                return [
+                    semester.academicYear.isEmpty ? nil : semester.academicYear,
+                    semester.formattedDateRange(for: store.language)
+                ].compactMap { $0 }.joined(separator: " · ")
+            }
+            return ""
         }
     }
 

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" xml:space="preserve">
+<g id="DashboardAccents">
+	<rect id="ProgressBarTop" x="246" y="272" width="84" height="22" rx="11" ry="11" style="fill:#38BDF8;"/>
+	<rect id="ProgressBarMid" x="246" y="323" width="144" height="22" rx="11" ry="11" style="fill:#60A5FA;"/>
+	<rect id="ProgressBarBottom" x="246" y="374" width="204" height="22" rx="11" ry="11" style="fill:#34D399;"/>
+	<g transform="translate(46, 8)">
+		<path id="GradePlusSign" style="fill:#34D399;" d="M690.8379517,332c-5.6166992,0-9.1271362-3.5490112-9.1271362-9.6253357v-12.6903687h-12.0435791
+			c-6.1027832,0-9.6672363-3.3338928-9.6672363-8.7649536s3.5644531-8.7649536,9.6672363-8.7649536h12.0435791v-12.5290527
+			c0-6.0763245,3.510437-9.6253357,9.0731812-9.6253357c5.6707153,0,9.1271362,3.5490112,9.1271362,9.6253357v12.5290527h12.4216309
+			c6.1027832,0,9.6672363,3.2801208,9.6672363,8.7111816c0,5.4848328-3.5644531,8.8187256-9.6672363,8.8187256h-12.4216309
+			v12.6903687C699.9111328,328.4509888,696.4547119,332,690.8379517,332z"/>
+	</g>
+	<rect id="ScheduleCell1" x="275" y="644" width="34" height="34" rx="10" ry="10" style="fill:#2563EB;"/>
+	<rect id="ScheduleCell2" x="323" y="644" width="34" height="34" rx="10" ry="10" style="fill:#93C5FD;"/>
+	<rect id="ScheduleCell3" x="371" y="644" width="34" height="34" rx="10" ry="10" style="fill:#2563EB;"/>
+	<rect id="ScheduleCell4" x="275" y="696" width="34" height="34" rx="10" ry="10" style="fill:#93C5FD;"/>
+	<rect id="ScheduleCellToday" x="323" y="696" width="34" height="34" rx="10" ry="10" style="fill:#10B981;"/>
+	<rect id="ScheduleCell6" x="371" y="696" width="34" height="34" rx="10" ry="10" style="fill:#2563EB;"/>
+</g>
+</svg>

@@ -200,7 +200,7 @@ final class MacUpdateCoordinator {
             try Task.checkCancellation()
             phase = .extractingFull
             let extracted = dir.appendingPathComponent("full")
-            let staged = extracted.appendingPathComponent("Grade Calculator.app")
+            let staged = extracted.appendingPathComponent("HANU Student Dashboard.app")
             try await UpdateBackgroundWorker.extractAndValidateFull(
                 archive: archive,
                 extracted: extracted,
@@ -290,7 +290,7 @@ final class MacUpdateCoordinator {
         if open "$2"; then
           i=0
           while [ "$i" -lt 4 ]; do
-            if ps -Ao comm= | grep -F -x -- "$2/Contents/MacOS/GradeCalculator" >/dev/null 2>&1; then
+            if ps -Ao comm= | grep -F -x -- "$2/Contents/MacOS/HANUStudentDashboard" >/dev/null 2>&1; then
               started=1
               break
             fi

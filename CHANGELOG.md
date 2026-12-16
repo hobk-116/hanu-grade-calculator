@@ -2,7 +2,22 @@
 
 Tài liệu này ghi nhận các thay đổi đáng chú ý của dự án theo quy ước phiên bản (Semantic Versioning). Các thay đổi mới chưa gắn số phiên bản luôn đặt trong mục `Chưa phát hành` ở trên cùng.
 
-## [Chưa phát hành]
+## [0.3.0-beta.1] - 2026-12-16
+
+### Đã thêm
+
+- **Bảng điều khiển sinh viên (macOS và iPhone)**: Màn hình trung tâm hiển thị GPA kỳ hiện tại, tình trạng chuyên cần an toàn, hộp **Cần cập nhật trạng thái** (điểm danh, xác nhận nộp bài, xác nhận thi chỉ với 1 chạm), lịch **Hai ngày tới**, **Phần còn lại của tuần**, danh sách môn cần chú ý chuyên cần, và thẻ hướng dẫn thiết lập kỳ học đầu tiên khi mới cài ứng dụng trên iPhone.
+- **Lịch biểu & Thời gian biểu Ca học HANU**: Màn hình Lịch biểu hỗ trợ xem theo Tuần, Tháng và Danh sách với bộ lọc riêng cho Lí thuyết, Thực hành, Deadline và Thi; tích hợp bảng giờ Ca 1 đến Ca 7 cho 4 hệ đào tạo HANU (hỗ trợ ca ghép `Ca 4-5`, `Ca 6-7`) cùng nút **Tự sinh buổi học cả kỳ** bảo toàn các buổi đã điểm danh và chỉnh sửa thủ công.
+- **Theo dõi chuyên cần độc lập & Giả lập lịch**: Tách biệt hoàn toàn nghiệp vụ điểm danh với tính điểm (điểm danh không làm thay đổi đầu điểm Chuyên cần hay GPA), bổ sung mục **Giả lập lịch chuyên cần** để thử nghỉ thêm/muộn thêm buổi sắp tới mà không làm thay đổi dữ liệu thật.
+- **Deadline có Checklist & Trạng thái Thi riêng**: Tự động tính trạng thái `Quá hạn` theo thời gian thực khi quá hạn chưa nộp, hỗ trợ checklist công việc con trực tiếp trên sự kiện và bộ trạng thái thi riêng (`Sắp thi`, `Đã thi`, `Vắng thi`).
+- **Sổ tay môn học & Nhập dữ liệu từ Notion**: Thêm phân khu **Sổ tay** trong chi tiết môn (mã ghi danh sao chép 1 chạm, liên kết LMS/Drive/Tài liệu, nhóm/clan & thành viên, ghi chú) và công cụ nhập dữ liệu CSV/JSON từ Notion có xem trước trong Cài đặt.
+
+### Đã thay đổi
+
+- **Đổi tên & Biểu tượng mới**: Đổi tên hoàn toàn ứng dụng thành **HANU Student Dashboard** (tên hiển thị thu gọn trên màn hình chính iPhone là **Dashboard**), cập nhật bộ biểu tượng Liquid Glass nền trắng mặc định trên macOS, iPhone và Launch Screen. Dữ liệu macOS lưu tại `~/Library/Application Support/HANUStudentDashboard/store.json` (tự sao chép 1 lần từ thư mục `GradeCalculator` cũ nếu chưa có tệp mới); người dùng đăng nhập lại Đồng bộ Đám mây (E2EE) sau khi chuyển sang phiên bản `0.3.0`.
+- **Kiến trúc giao diện macOS & iPhone**: Tổ chức chi tiết môn học thành 2 phân khu **Điểm & Lịch** và **Sổ tay** trên cả hai nền tảng; mở rộng Cài đặt chuẩn Apple HIG; nâng cấp giao diện iPhone lên 4 tab (Bảng điều khiển, Lịch biểu, Học kỳ, Cài đặt) với một ngăn xếp điều hướng thống nhất cho tab Học kỳ (hỗ trợ tìm kiếm trực tiếp ở cả `Học kỳ này` và `Tất cả kỳ`), đồng bộ bộ chọn ca học dạng menu và bộ chọn năm học dạng cuộn.
+- **Chuẩn hóa trải nghiệm & Trợ năng**: Đồng nhất tên mục `Lịch biểu` trên cả macOS và iOS; áp dụng hiệu ứng mép cuộn mềm Liquid Glass trên macOS 26/27; hợp nhất thẻ môn học thành một nút duy nhất cho bàn phím và VoiceOver, ẩn nhãn chế độ dư trên thẻ mặc định/custom, hiển thị `-` thay cho `0,0` khi chưa nhập điểm, khử trùng lặp deadline quá hạn trên Bảng điều khiển, đồng bộ ngày khi chuyển tháng/tuần trên lịch và mở rộng vùng chạm tối thiểu `44×44pt` trên iOS.
+- **Đồng bộ đa thiết bị**: Nâng cấp cơ chế gộp đồng bộ ba chiều và hai chiều để tách riêng khối điểm số, điểm danh/sự kiện, sổ tay, hồ sơ và lịch ca học, tránh ghi đè lẫn nhau khi chỉnh sửa đồng thời trên nhiều thiết bị.
 
 ## [0.2.3] - 2026-12-16
 

@@ -8,19 +8,29 @@ struct CourseFormSheet: View {
     let initialSemesterID: UUID
     let editingCourse: Course?
     let standardPreset: StandardPreset
+    let shiftSchedules: [DepartmentShiftTrack]
     let onSave: (CourseFormPayload) -> Void
 
     @State private var selectedSemesterID: UUID
     @State private var name: String = ""
     @State private var code: String = ""
+    @State private var alias: String = ""
     @State private var group: String = ""
     @State private var subGroup: String = ""
+    @State private var departmentTrackID: String? = nil
     @State private var hasLecture: Bool = true
     @State private var hasPractice: Bool = false
     @State private var lectureLecturer: String = ""
     @State private var lectureRoom: String = ""
+    @State private var lectureWeekday: Int? = nil
+    @State private var lectureShiftCode: String = ""
+    @State private var plannedLectureCount: Int? = nil
     @State private var practiceLecturer: String = ""
     @State private var practiceRoom: String = ""
+    @State private var practiceWeekday: Int? = nil
+    @State private var practiceShiftCode: String = ""
+    @State private var plannedPracticeCount: Int? = nil
+    @State private var absenceLimitPercent: Double = 20
     @State private var credits: Int? = nil
     @State private var mode: GradingMode = .standard
     @State private var excludeFromCumulativeGPA: Bool = false
@@ -33,12 +43,14 @@ struct CourseFormSheet: View {
         initialSemesterID: UUID,
         editingCourse: Course?,
         standardPreset: StandardPreset,
+        shiftSchedules: [DepartmentShiftTrack] = DepartmentShiftTrack.defaultTracks,
         onSave: @escaping (CourseFormPayload) -> Void
     ) {
         self.semesters = semesters
         self.initialSemesterID = initialSemesterID
         self.editingCourse = editingCourse
         self.standardPreset = standardPreset
+        self.shiftSchedules = shiftSchedules
         self.onSave = onSave
         _selectedSemesterID = State(initialValue: initialSemesterID)
     }
@@ -75,7 +87,9 @@ struct CourseFormSheet: View {
                         TextField(AppLocalization.pick("Tên môn học", "Course name"), text: $name, prompt: Text(AppLocalization.pick("Tên môn (bắt buộc)", "Course name (required)")))
                             .focused($nameFocused)
                         TextField(AppLocalization.pick("Mã môn", "Code"), text: $code, prompt: Text(AppLocalization.pick("Mã môn", "Code")))
-                            .frame(width: 104)
+                            .frame(width: 96)
+                        TextField("Alias", text: $alias, prompt: Text("Alias"))
+                            .frame(width: 66)
                         OptionalIntDraftField(
                             placeholder: AppLocalization.pick("TC", "Cr"),
                             value: credits,
@@ -110,10 +124,32 @@ struct CourseFormSheet: View {
                     GridRow {
                         Text(AppLocalization.pick("Lí thuyết", "Lecture"))
                             .frame(width: 82, alignment: .trailing)
-                        HStack(spacing: 8) {
-                            TextField(AppLocalization.pick("GV lí thuyết", "Lecture instructor"), text: $lectureLecturer, prompt: Text(AppLocalization.pick("Giảng viên lí thuyết", "Lecture instructor")))
-                            TextField(AppLocalization.pick("Phòng LT", "Lecture room"), text: $lectureRoom, prompt: Text(AppLocalization.pick("Phòng (C802)", "Room (C802)")))
-                                .frame(width: 110)
+                        VStack(spacing: 6) {
+                            HStack(spacing: 8) {
+                                TextField(AppLocalization.pick("GV lí thuyết", "Lecture instructor"), text: $lectureLecturer, prompt: Text(AppLocalization.pick("Giảng viên lí thuyết", "Lecture instructor")))
+                                TextField(AppLocalization.pick("Phòng LT", "Lecture room"), text: $lectureRoom, prompt: Text(AppLocalization.pick("Phòng (C802)", "Room (C802)")))
+                                    .frame(width: 110)
+                            }
+                            HStack(spacing: 8) {
+                                Picker(AppLocalization.pick("Thứ LT", "Lec Day"), selection: $lectureWeekday) {
+                                    Text(AppLocalization.pick("Thứ…", "Day…")).tag(Optional<Int>.none)
+                                    ForEach(ScheduleWeekday.allCases) { day in
+                                        Text(day.localizedTitle()).tag(Optional(day.rawValue))
+                                    }
+                                }
+                                .labelsHidden()
+                                .frame(width: 100)
+                                TextField(AppLocalization.pick("Ca LT", "Lec Shift"), text: $lectureShiftCode, prompt: Text("Ca 2 / Ca 4-5"))
+                                OptionalIntDraftField(
+                                    placeholder: AppLocalization.pick("Số buổi", "Count"),
+                                    value: plannedLectureCount,
+                                    minValue: 0,
+                                    maxValue: 60,
+                                    alignment: .trailing,
+                                    accessibilityLabel: AppLocalization.pick("Tổng số buổi lí thuyết", "Lecture session count")
+                                ) { plannedLectureCount = $0 }
+                                .frame(width: 74)
+                            }
                         }
                     }
                 }
@@ -122,11 +158,56 @@ struct CourseFormSheet: View {
                     GridRow {
                         Text(AppLocalization.pick("Thực hành", "Practice"))
                             .frame(width: 82, alignment: .trailing)
-                        HStack(spacing: 8) {
-                            TextField(AppLocalization.pick("GV thực hành", "Practice instructor"), text: $practiceLecturer, prompt: Text(AppLocalization.pick("Giảng viên thực hành", "Practice instructor")))
-                            TextField(AppLocalization.pick("Phòng TH", "Practice room"), text: $practiceRoom, prompt: Text(AppLocalization.pick("Phòng (C402)", "Room (C402)")))
-                                .frame(width: 110)
+                        VStack(spacing: 6) {
+                            HStack(spacing: 8) {
+                                TextField(AppLocalization.pick("GV thực hành", "Practice instructor"), text: $practiceLecturer, prompt: Text(AppLocalization.pick("Giảng viên thực hành", "Practice instructor")))
+                                TextField(AppLocalization.pick("Phòng TH", "Practice room"), text: $practiceRoom, prompt: Text(AppLocalization.pick("Phòng (C402)", "Room (C402)")))
+                                    .frame(width: 110)
+                            }
+                            HStack(spacing: 8) {
+                                Picker(AppLocalization.pick("Thứ TH", "Tut Day"), selection: $practiceWeekday) {
+                                    Text(AppLocalization.pick("Thứ…", "Day…")).tag(Optional<Int>.none)
+                                    ForEach(ScheduleWeekday.allCases) { day in
+                                        Text(day.localizedTitle()).tag(Optional(day.rawValue))
+                                    }
+                                }
+                                .labelsHidden()
+                                .frame(width: 100)
+                                TextField(AppLocalization.pick("Ca TH", "Tut Shift"), text: $practiceShiftCode, prompt: Text("Ca 3"))
+                                OptionalIntDraftField(
+                                    placeholder: AppLocalization.pick("Số buổi", "Count"),
+                                    value: plannedPracticeCount,
+                                    minValue: 0,
+                                    maxValue: 60,
+                                    alignment: .trailing,
+                                    accessibilityLabel: AppLocalization.pick("Tổng số buổi thực hành", "Tutorial session count")
+                                ) { plannedPracticeCount = $0 }
+                                .frame(width: 74)
+                            }
                         }
+                    }
+                }
+
+                GridRow {
+                    Text(AppLocalization.pick("Hệ ca", "Track"))
+                        .frame(width: 82, alignment: .trailing)
+                    HStack(spacing: 8) {
+                        Picker(AppLocalization.pick("Hệ ca học", "Shift Track"), selection: $departmentTrackID) {
+                            Text(AppLocalization.pick("Theo hồ sơ mặc định", "Default Profile Track")).tag(Optional<String>.none)
+                            ForEach(shiftSchedules) { track in
+                                Text(track.name).tag(Optional(track.id))
+                            }
+                        }
+                        .labelsHidden()
+                        Stepper(value: Binding(
+                            get: { Int(absenceLimitPercent.rounded()) },
+                            set: { absenceLimitPercent = Double($0) }
+                        ), in: 0...100, step: 5) {
+                            Text(AppLocalization.pick("Vắng tối đa \(Int(absenceLimitPercent))%", "Max \(Int(absenceLimitPercent))%"))
+                                .font(.callout)
+                                .monospacedDigit()
+                        }
+                        .fixedSize()
                     }
                 }
 
@@ -187,7 +268,16 @@ struct CourseFormSheet: View {
                             practiceRoom: practiceRoom,
                             mode: mode,
                             customComponents: customPayload,
-                            excludeFromCumulativeGPA: excludeFromCumulativeGPA
+                            excludeFromCumulativeGPA: excludeFromCumulativeGPA,
+                            alias: alias,
+                            departmentTrackID: .some(departmentTrackID),
+                            lectureWeekday: .some(lectureWeekday),
+                            lectureShiftCode: lectureShiftCode,
+                            plannedLectureCount: plannedLectureCount ?? 0,
+                            practiceWeekday: .some(practiceWeekday),
+                            practiceShiftCode: practiceShiftCode,
+                            plannedPracticeCount: plannedPracticeCount ?? 0,
+                            absenceLimitPercent: absenceLimitPercent
                         )
                     )
                     dismiss()
@@ -198,19 +288,28 @@ struct CourseFormSheet: View {
             }
         }
         .padding(20)
-        .frame(width: mode == .custom ? 540 : 500)
+        .frame(width: mode == .custom ? 560 : 530)
         .onAppear {
             if let editingCourse {
                 name = editingCourse.name
                 code = editingCourse.code
+                alias = editingCourse.alias
                 group = editingCourse.group
                 subGroup = editingCourse.subGroup
+                departmentTrackID = editingCourse.departmentTrackID
                 hasLecture = editingCourse.hasLecture
                 hasPractice = editingCourse.hasPractice
                 lectureLecturer = editingCourse.lectureLecturer
                 lectureRoom = editingCourse.lectureRoom
+                lectureWeekday = editingCourse.lectureWeekday
+                lectureShiftCode = editingCourse.lectureShiftCode
+                plannedLectureCount = editingCourse.plannedLectureCount > 0 ? editingCourse.plannedLectureCount : nil
                 practiceLecturer = editingCourse.practiceLecturer
                 practiceRoom = editingCourse.practiceRoom
+                practiceWeekday = editingCourse.practiceWeekday
+                practiceShiftCode = editingCourse.practiceShiftCode
+                plannedPracticeCount = editingCourse.plannedPracticeCount > 0 ? editingCourse.plannedPracticeCount : nil
+                absenceLimitPercent = editingCourse.absenceLimitPercent
                 credits = editingCourse.credits
                 mode = editingCourse.mode
                 excludeFromCumulativeGPA = editingCourse.excludeFromCumulativeGPA

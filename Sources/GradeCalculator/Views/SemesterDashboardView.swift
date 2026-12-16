@@ -35,15 +35,18 @@ struct SemesterDashboardView: View {
                 coursesGridSection
             }
             .padding(DesignTokens.spaceL)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: 1140, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .macOSDetailScrollEdgeStyle()
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .sheet(item: $editingCourse) { course in
             CourseFormSheet(
                 semesters: store.data.semesters,
                 initialSemesterID: semester.id,
                 editingCourse: course,
-                standardPreset: store.data.standardPreset
+                standardPreset: store.data.standardPreset,
+                shiftSchedules: store.data.shiftSchedules
             ) { payload in
                 store.updateCourseFromForm(courseID: course.id, payload: payload)
             }
@@ -73,7 +76,7 @@ struct SemesterDashboardView: View {
         HStack(alignment: .firstTextBaseline, spacing: DesignTokens.spaceM) {
             VStack(alignment: .leading, spacing: DesignTokens.spaceXS) {
                 Text(semester.name)
-                    .font(.system(size: 26, weight: .bold))
+                    .font(.title.bold())
 
                 let subtitleParts = [
                     semester.academicYear.isEmpty ? nil : store.L("Năm học \(semester.academicYear)", "Academic year \(semester.academicYear)"),
@@ -100,8 +103,7 @@ struct SemesterDashboardView: View {
     }
 
     private var metricsBar: some View {
-        let columns = [GridItem(.adaptive(minimum: 185, maximum: 260), spacing: DesignTokens.spaceSM)]
-        return LazyVGrid(columns: columns, spacing: DesignTokens.spaceSM) {
+        MacBalancedMetricGrid {
             metricTile(
                 title: store.L("GPA học kỳ (Hệ 4)", "Semester GPA (4.0)"),
                 value: gpaSummary.gpa4.map { "\(GradeFormatter.formatScore($0, minFractionDigits: 2, maxFractionDigits: 2)) / 4.0" } ?? "-",
@@ -156,15 +158,8 @@ struct SemesterDashboardView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 14)
-        .padding(.vertical, DesignTokens.spaceSM)
-        .background(Color.primary.opacity(0.04))
-        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.radiusL))
-        .overlay {
-            RoundedRectangle(cornerRadius: DesignTokens.radiusL)
-                .strokeBorder(Color(nsColor: .separatorColor).opacity(0.5), lineWidth: 1)
-        }
+        .frame(minWidth: 145, maxWidth: .infinity, alignment: .leading)
+        .macSurfaceCard(cornerRadius: DesignTokens.radiusL, padding: 14)
     }
 
     private var filterAndSortBar: some View {
@@ -227,7 +222,7 @@ struct SemesterDashboardView: View {
         if semester.courses.isEmpty {
             VStack(spacing: DesignTokens.spaceSM) {
                 Image(systemName: "books.vertical")
-                    .font(.system(size: 32))
+                    .font(.largeTitle)
                     .foregroundStyle(.secondary)
                 Text(store.L("Kỳ học chưa có lớp nào", "No Courses in This Semester"))
                     .font(.headline)

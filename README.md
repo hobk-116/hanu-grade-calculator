@@ -1,8 +1,19 @@
-# HANU Grade Calculator
+# HANU Student Dashboard
 
-Ứng dụng theo dõi môn học, tính điểm thành phần và quy đổi GPA theo hệ 4 và hệ 10 viết bằng SwiftUI cho macOS và iPhone, hỗ trợ đồng bộ đám mây mã hóa đầu cuối (E2EE) thời gian thực qua Cloudflare Workers + D1 và di chuyển dữ liệu từ GitHub Secret Gist.
+Ứng dụng quản lý học tập toàn diện cho sinh viên HANU trên macOS và iPhone (viết bằng SwiftUI thuần), kết hợp Bảng điều khiển lịch học, điểm danh, hạn nộp bài tập, lịch thi và Sổ tay môn học với nền tảng tính điểm, quy đổi GPA hệ 4/hệ 10, chế độ Gamify XP và đồng bộ đám mây mã hóa đầu cuối (E2EE) qua Cloudflare Workers + D1.
 
 ## Tính năng chính
+
+### 1. Bảng điều khiển, Lịch học, Chuyên cần và Sổ tay môn học
+
+- **Bảng điều khiển trung tâm**: Hiển thị nhanh GPA học kỳ hiện tại, tình trạng chuyên cần an toàn, hộp **Cần cập nhật trạng thái** (điểm danh, nộp bài, xác nhận thi chỉ với 1 chạm), lịch **Hai ngày tới**, **Phần còn lại của tuần** và danh sách môn cảnh báo chuyên cần.
+- **Lịch biểu**: Hỗ trợ xem theo Tuần, Tháng và Danh sách với bộ lọc `Tất cả`, `Lí thuyết`, `Thực hành`, `Deadline`, `Thi` và `Deadline & Thi`, kèm bảng tra cứu **Thời Gian Biểu Ca Học HANU** (Ca 1 đến Ca 7 cho 4 hệ `FIT (2,5)`, `Tiêu Chuẩn (2)`, `Tiêu Chuẩn (2,5)`, `GDTC - QP (2)`, hỗ trợ cả ca ghép như `Ca 4-5`, `Ca 6-7`).
+- **Điểm danh độc lập hoàn toàn với tính điểm**: Quy tắc theo dõi chuyên cần (`Vắng không phép = 1,0`, `Muộn = 0,5`, `Vắng có phép = 0,0` có thể tùy chỉnh theo môn, ngưỡng vắng tùy chỉnh mặc định `20%`) chỉ phục vụ theo dõi điều kiện dự thi và **không** tự động thay đổi đầu điểm Chuyên cần hay GPA.
+- **Giả lập lịch chuyên cần & Tự sinh buổi học**: Mô phỏng nghỉ thêm/muộn thêm buổi sắp tới mà không thay đổi dữ liệu thật; tự sinh buổi học định kỳ cả kỳ theo Thứ và Ca học mà vẫn bảo toàn các buổi đã điểm danh hoặc chỉnh sửa tay.
+- **Deadline có Checklist & Trạng thái Thi riêng biệt**: Tự động nhận diện `Quá hạn` theo thời gian thực khi quá hạn nộp, hỗ trợ danh sách công việc con trực tiếp trên sự kiện, và tách riêng trạng thái thi (`Sắp thi`, `Đã thi`, `Vắng thi`).
+- **Sổ tay môn học & Nhập dữ liệu từ Notion**: Lưu mã ghi danh (sao chép 1 chạm), liên kết LMS/Drive/Tài liệu, Nhóm/Clan & thành viên, ghi chú môn học, và hỗ trợ nhập dữ liệu CSV/JSON từ Notion (`Main Database` & `Nhật ký điểm danh & deadlines`) có xem trước.
+
+### 2. Tính điểm và quy đổi GPA
 
 Ứng dụng quản lý các kỳ học và lớp học trên cả Mac lẫn iPhone với chung một tầng tính toán cốt lõi và ba chế độ tính điểm:
 
@@ -58,13 +69,13 @@ Chạy toàn bộ kiểm thử phần lõi và logic đồng bộ:
 swift test
 ```
 
-Đóng gói ứng dụng macOS `build/Grade Calculator.app` và tệp nén `build/GradeCalculator-0.2.0-macOS.zip`:
+Đóng gói ứng dụng macOS `build/HANU Student Dashboard.app` và tệp nén `build/HANUStudentDashboard-0.3.0-macOS.zip`:
 
 ```bash
 ./scripts/build_app.sh
 ```
 
-Đóng gói tệp iOS chưa ký `build/GradeCalculator-0.2.0-unsigned.ipa`:
+Đóng gói tệp iOS chưa ký `build/HANUStudentDashboard-0.3.0-unsigned.ipa`:
 
 ```bash
 ./scripts/build_ipa.sh
@@ -77,13 +88,18 @@ Sau khi đóng gói, tạo gói Delta từ bản macOS cũ và mới, rồi tạ
 ./scripts/build_release_manifest.sh
 ```
 
+## Nâng cấp từ bản Tính điểm (`0.2.x`) sang HANU Student Dashboard (`0.3.0`)
+
+- **macOS**: Do đổi tên gói ứng dụng và định danh gói sang `HANU Student Dashboard`, người dùng bản `0.2.x` cài trực tiếp tệp `HANUStudentDashboard-0.3.0-macOS.zip` một lần. Ở lần mở đầu tiên, ứng dụng tự sao chép dữ liệu cục bộ từ `~/Library/Application Support/GradeCalculator/store.json` sang `~/Library/Application Support/HANUStudentDashboard/store.json` (giữ nguyên bản cũ làm dự phòng) và yêu cầu đăng nhập lại Đồng bộ Đám mây.
+- **iPhone**: Do đổi định danh gói (`com.local.hanustudentdashboard`, tên hiển thị thu gọn trên màn hình chính là **Dashboard**), ứng dụng cài song song như ứng dụng mới; hãy đăng nhập lại Đồng bộ Đám mây (E2EE) hoặc xuất/nhập tệp `store.json` để đưa dữ liệu sang.
+
 ## Ký và cài đặt tệp `.ipa` lên iPhone
 
-Tệp xuất ra tại `build/GradeCalculator-0.2.0-unsigned.ipa` chưa ký mã để bạn tự ký bằng chứng chỉ sẵn có:
+Tệp xuất ra tại `build/HANUStudentDashboard-0.3.0-unsigned.ipa` chưa ký mã để bạn tự ký bằng chứng chỉ sẵn có:
 
-1. Ký trực tiếp bằng công cụ trên iPhone hoặc máy tính như Feather, ESign, Sideloadly, SideStore hoặc AltStore bằng cách nạp tệp `build/GradeCalculator-0.2.0-unsigned.ipa`, chọn chứng chỉ `.p12` cùng `.mobileprovision` (hoặc tài khoản Apple ID) rồi cài đặt.
+1. Ký trực tiếp bằng công cụ trên iPhone hoặc máy tính như Feather, ESign, Sideloadly, SideStore hoặc AltStore bằng cách nạp tệp `build/HANUStudentDashboard-0.3.0-unsigned.ipa`, chọn chứng chỉ `.p12` cùng `.mobileprovision` (hoặc tài khoản Apple ID) rồi cài đặt.
 2. Ký bằng Xcode: mở `GradeCalculatorIOS.xcodeproj`, chọn target `GradeCalculatorIOS`, vào mục Signing & Capabilities để chọn Team của bạn, cắm iPhone rồi nhấn Run.
-3. Ký bằng dòng lệnh trên Mac (khi đã nhập chứng chỉ vào Keychain và có tệp `embedded.mobileprovision`): giải nén `.ipa`, chép hồ sơ vào `Payload/Grade Calculator.app/embedded.mobileprovision`, chạy `codesign -f -s "<Tên chứng chỉ>" --entitlements entitlements.plist "Payload/Grade Calculator.app"` rồi nén lại thư mục `Payload` thành tệp `.ipa` đã ký.
+3. Ký bằng dòng lệnh trên Mac (khi đã nhập chứng chỉ vào Keychain và có tệp `embedded.mobileprovision`): giải nén `.ipa`, chép hồ sơ vào `Payload/HANU Student Dashboard.app/embedded.mobileprovision`, chạy `codesign -f -s "<Tên chứng chỉ>" --entitlements entitlements.plist "Payload/HANU Student Dashboard.app"` rồi nén lại thư mục `Payload` thành tệp `.ipa` đã ký.
 
 ## Giấy phép
 

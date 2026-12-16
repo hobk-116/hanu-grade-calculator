@@ -41,7 +41,7 @@ public enum AppLanguage: String, CaseIterable, Codable, Sendable, Identifiable {
 }
 
 public enum AppLocalization {
-    public static let defaultDefaultsKey = "GradeCalculator.appLanguage"
+    public static let defaultDefaultsKey = "HANUStudentDashboard.appLanguage"
     private static let languageLock = OSAllocatedUnfairLock<AppLanguage>(initialState: loadInitialLanguage())
 
     public static var currentLanguage: AppLanguage {

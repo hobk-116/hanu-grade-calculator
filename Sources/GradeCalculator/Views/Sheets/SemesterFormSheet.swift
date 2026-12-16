@@ -46,26 +46,20 @@ struct SemesterFormSheet: View {
                 GridRow {
                     Text(AppLocalization.pick("Năm học", "Academic Year"))
                     HStack(spacing: 8) {
-                        Picker(AppLocalization.pick("Từ năm", "Start Year"), selection: $startYear) {
-                            ForEach(availableStartYears, id: \.self) { year in
-                                Text(String(year)).tag(year)
-                            }
-                        }
-                        .labelsHidden()
-                        .monospacedDigit()
-                        .frame(width: 96)
+                        SemesterScrollableYearPicker(
+                            accessibilityLabel: AppLocalization.pick("Từ năm", "Start Year"),
+                            selection: $startYear,
+                            years: availableStartYears
+                        )
 
                         Text("-")
                             .foregroundStyle(.secondary)
 
-                        Picker(AppLocalization.pick("Đến năm", "End Year"), selection: $endYear) {
-                            ForEach(startYear...(startYear + 5), id: \.self) { year in
-                                Text(String(year)).tag(year)
-                            }
-                        }
-                        .labelsHidden()
-                        .monospacedDigit()
-                        .frame(width: 96)
+                        SemesterScrollableYearPicker(
+                            accessibilityLabel: AppLocalization.pick("Đến năm", "End Year"),
+                            selection: $endYear,
+                            years: Array(startYear...(startYear + 5))
+                        )
 
                         Spacer(minLength: 0)
                     }
@@ -75,11 +69,24 @@ struct SemesterFormSheet: View {
 
             Toggle(AppLocalization.pick("Có ngày bắt đầu", "Has start date"), isOn: $hasStartDate)
             if hasStartDate {
-                DatePicker(AppLocalization.pick("Ngày bắt đầu", "Start date"), selection: $startDate, displayedComponents: .date)
+                LabeledContent(AppLocalization.pick("Ngày bắt đầu", "Start date")) {
+                    MacModernDatePicker(
+                        selection: $startDate,
+                        includesTime: false,
+                        language: AppLocalization.currentLanguage
+                    )
+                }
             }
             Toggle(AppLocalization.pick("Có ngày kết thúc", "Has end date"), isOn: $hasEndDate)
             if hasEndDate {
-                DatePicker(AppLocalization.pick("Ngày kết thúc", "End date"), selection: $endDate, in: (hasStartDate ? startDate : .distantPast)..., displayedComponents: .date)
+                LabeledContent(AppLocalization.pick("Ngày kết thúc", "End date")) {
+                    MacModernDatePicker(
+                        selection: $endDate,
+                        minimumDate: hasStartDate ? startDate : nil,
+                        includesTime: false,
+                        language: AppLocalization.currentLanguage
+                    )
+                }
             }
 
             Divider()
@@ -122,6 +129,97 @@ struct SemesterFormSheet: View {
         }
         .onChange(of: startDate) { _, newValue in
             endDate = max(endDate, newValue)
+        }
+    }
+}
+
+private struct SemesterScrollableYearPicker: View {
+    let accessibilityLabel: String
+    @Binding var selection: Int
+    let years: [Int]
+
+    @State private var isPopoverPresented = false
+    @State private var hoveredYear: Int?
+
+    var body: some View {
+        Button {
+            isPopoverPresented.toggle()
+        } label: {
+            HStack(spacing: 6) {
+                Text(String(selection))
+                    .monospacedDigit()
+                    .foregroundStyle(.primary)
+                Spacer(minLength: 2)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .frame(width: 96)
+            .background(
+                Color(nsColor: .controlBackgroundColor),
+                in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(Color(nsColor: .separatorColor).opacity(0.65), lineWidth: 0.75)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(accessibilityLabel)
+        .popover(isPresented: $isPopoverPresented, arrowEdge: .bottom) {
+            ScrollViewReader { proxy in
+                ScrollView(.vertical) {
+                    VStack(spacing: 2) {
+                        ForEach(years, id: \.self) { year in
+                            let isSelected = year == selection
+                            let isHovered = hoveredYear == year
+                            Button {
+                                selection = year
+                                isPopoverPresented = false
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "checkmark")
+                                        .font(.caption.weight(.semibold))
+                                        .opacity(isSelected ? 1 : 0)
+                                    Text(String(year))
+                                        .font(.callout.weight(isSelected ? .semibold : .regular))
+                                        .monospacedDigit()
+                                    Spacer(minLength: 0)
+                                }
+                                .foregroundStyle(isSelected ? Color.white : Color.primary)
+                                .padding(.horizontal, 10)
+                                .frame(height: 30)
+                                .background {
+                                    if isSelected {
+                                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                            .fill(Color.accentColor)
+                                    } else if isHovered {
+                                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                            .fill(Color.primary.opacity(0.08))
+                                    }
+                                }
+                                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                            .id(year)
+                            .onHover { hovering in
+                                hoveredYear = hovering ? year : (hoveredYear == year ? nil : hoveredYear)
+                            }
+                        }
+                    }
+                    .padding(6)
+                }
+                .scrollIndicators(.visible)
+                .onAppear {
+                    DispatchQueue.main.async {
+                        proxy.scrollTo(selection, anchor: .center)
+                    }
+                }
+            }
+            .frame(width: 112, height: min(CGFloat(years.count) * 32 + 12, 200))
         }
     }
 }

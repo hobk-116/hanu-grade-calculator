@@ -22,14 +22,14 @@ xcodebuild \
     CODE_SIGNING_ALLOWED=NO \
     build
 
-APP_PATH="$DERIVED_DIR/Build/Products/Release-iphoneos/Grade Calculator.app"
+APP_PATH="$DERIVED_DIR/Build/Products/Release-iphoneos/HANU Student Dashboard.app"
 if [[ ! -d "$APP_PATH" ]]; then
     echo "Không tìm thấy gói ứng dụng iOS tại $APP_PATH" >&2
     exit 1
 fi
 
-RELEASE_VERSION="$(plutil -extract AppReleaseVersion raw "$APP_PATH/Info.plist" 2>/dev/null || plutil -extract CFBundleShortVersionString raw "$APP_PATH/Info.plist" 2>/dev/null || echo "0.2.0")"
-OUTPUT_IPA="$ROOT_DIR/build/GradeCalculator-${RELEASE_VERSION}-unsigned.ipa"
+RELEASE_VERSION="$(plutil -extract AppReleaseVersion raw "$APP_PATH/Info.plist" 2>/dev/null || plutil -extract CFBundleShortVersionString raw "$APP_PATH/Info.plist" 2>/dev/null || echo "0.3.0")"
+OUTPUT_IPA="$ROOT_DIR/build/HANUStudentDashboard-${RELEASE_VERSION}-unsigned.ipa"
 rm -f "$OUTPUT_IPA"
 
 mkdir -p "$STAGE_DIR/Payload"

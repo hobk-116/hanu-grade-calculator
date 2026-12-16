@@ -8,10 +8,26 @@ private struct IOSCourseMetadataItem: Identifiable {
     let value: String
 }
 
+private enum IOSCourseDetailTab: String, CaseIterable, Identifiable {
+    case gradesAndSchedule
+    case notebook
+
+    var id: String { rawValue }
+
+    func localizedTitle(for language: AppLanguage) -> String {
+        switch self {
+        case .gradesAndSchedule: return language.pick("Điểm & Lịch", "Grades & Schedule")
+        case .notebook: return language.pick("Sổ tay", "Notebook")
+        }
+    }
+}
+
 struct IOSCourseDetailView: View {
     @Bindable var store: GradeStore
     let courseID: UUID
+    @ScaledMetric(relativeTo: .largeTitle) private var heroScoreSize: CGFloat = 40
 
+    @State private var selectedTab: IOSCourseDetailTab = .gradesAndSchedule
     @State private var showEditCourseSheet = false
     @State private var isEditingComponents = false
     @State private var editingBackup: Course?
@@ -49,7 +65,7 @@ struct IOSCourseDetailView: View {
         .navigationTitle(course?.name ?? store.L("Chi tiết môn", "Course Details"))
         .navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)
-        .toolbar(.hidden, for: .tabBar)
+        .modifier(HideCourseTabBar())
         .toolbar {
             if course != nil {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -67,7 +83,8 @@ struct IOSCourseDetailView: View {
                     semesters: store.data.semesters,
                     initialSemesterID: parentID,
                     editingCourse: course,
-                    standardPreset: store.data.standardPreset
+                    standardPreset: store.data.standardPreset,
+                    shiftSchedules: store.data.shiftSchedules
                 ) { payload in
                     store.updateCourseFromForm(courseID: course.id, payload: payload)
                 }
@@ -79,39 +96,58 @@ struct IOSCourseDetailView: View {
     private func detailContent(_ course: Course) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: DesignTokens.spaceM) {
-                scoreSummaryCard(course)
-
-                if course.mode == .gamify {
-                    IOSGamifySection(
-                        store: store,
-                        course: course,
-                        isEditingGamify: $isEditingGamify,
-                        gamifyBackup: $gamifyBackup,
-                        newGamifyTitle: $newGamifyTitle,
-                        newGamifyXP: $newGamifyXP,
-                        xpFeedbackCount: $xpFeedbackCount,
-                        onDismissKeyboard: dismissKeyboard
-                    )
-                } else {
-                    IOSWeightedComponentsSection(
-                        store: store,
-                        course: course,
-                        isEditingComponents: $isEditingComponents,
-                        editingBackup: $editingBackup,
-                        draggingComponentID: $draggingComponentID,
-                        fieldErrors: $fieldErrors,
-                        onUpdateFieldError: updateFieldError,
-                        onDismissKeyboard: dismissKeyboard
-                    )
+                Picker(store.L("Phân khu", "Section"), selection: $selectedTab) {
+                    ForEach(IOSCourseDetailTab.allCases) { tab in
+                        Text(tab.localizedTitle(for: store.language)).tag(tab)
+                    }
                 }
+                .pickerStyle(.segmented)
 
-                IOSWhatIfSection(
-                    store: store,
-                    course: course,
-                    showWhatIf: $showWhatIf,
-                    simulatedScores: $simulatedScores,
-                    simulatedExtraXP: $simulatedExtraXP
-                )
+                switch selectedTab {
+                case .gradesAndSchedule:
+                    scoreSummaryCard(course)
+
+                    if course.mode == .gamify {
+                        IOSGamifySection(
+                            store: store,
+                            course: course,
+                            isEditingGamify: $isEditingGamify,
+                            gamifyBackup: $gamifyBackup,
+                            newGamifyTitle: $newGamifyTitle,
+                            newGamifyXP: $newGamifyXP,
+                            xpFeedbackCount: $xpFeedbackCount,
+                            onDismissKeyboard: dismissKeyboard
+                        )
+                    } else {
+                        IOSWeightedComponentsSection(
+                            store: store,
+                            course: course,
+                            isEditingComponents: $isEditingComponents,
+                            editingBackup: $editingBackup,
+                            draggingComponentID: $draggingComponentID,
+                            fieldErrors: $fieldErrors,
+                            onUpdateFieldError: updateFieldError,
+                            onDismissKeyboard: dismissKeyboard
+                        )
+                    }
+
+                    IOSWhatIfSection(
+                        store: store,
+                        course: course,
+                        showWhatIf: $showWhatIf,
+                        simulatedScores: $simulatedScores,
+                        simulatedExtraXP: $simulatedExtraXP
+                    )
+
+                    IOSCourseAttendanceSection(
+                        store: store,
+                        course: course,
+                        semester: semester
+                    )
+
+                case .notebook:
+                    IOSCourseNotebookSection(store: store, course: course)
+                }
             }
             .padding(DesignTokens.spaceM)
         }
@@ -128,7 +164,7 @@ struct IOSCourseDetailView: View {
                     let summary = store.gamifySummary(for: course)
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
                         Text(GradeFormatter.formatScore(summary.grade, minFractionDigits: 1, maxFractionDigits: 1))
-                            .font(.system(size: 40, weight: .bold))
+                            .font(.system(size: heroScoreSize, weight: .bold))
                             .monospacedDigit()
                             .contentTransition(.numericText())
                         Text("/ 10")
@@ -152,8 +188,9 @@ struct IOSCourseDetailView: View {
                 } else {
                     let summary = store.weightedSummary(for: course)
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        Text(GradeFormatter.formatScore(summary.accumulatedScore, minFractionDigits: 1, maxFractionDigits: 1))
-                            .font(.system(size: 40, weight: .bold))
+                        Text(summary.enteredCount == 0 ? "-" : GradeFormatter.formatScore(summary.accumulatedScore, minFractionDigits: 1, maxFractionDigits: 1))
+                            .font(.system(size: heroScoreSize, weight: .bold))
+                            .foregroundStyle(summary.enteredCount == 0 ? Color.secondary : Color.primary)
                             .monospacedDigit()
                             .contentTransition(.numericText())
                         Text("/ 10")
@@ -161,13 +198,6 @@ struct IOSCourseDetailView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Text(course.mode.displayName)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, DesignTokens.spaceXS)
-                        .background(Color(uiColor: .tertiarySystemFill))
-                        .clipShape(Capsule())
                 }
             }
 
@@ -265,5 +295,16 @@ struct IOSCourseDetailView: View {
 
     private func dismissKeyboard() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+}
+
+private struct HideCourseTabBar: ViewModifier {
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.toolbarVisibility(.hidden, for: .tabBar)
+        } else {
+            content.toolbar(.hidden, for: .tabBar)
+        }
     }
 }

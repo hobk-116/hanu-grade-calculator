@@ -10,6 +10,7 @@ struct IOSSemesterFormSheet: View {
     @State private var name = ""
     @State private var startYear: Int
     @State private var endYear: Int
+    @State private var isEditingAcademicYear = false
     @State private var hasStartDate = false
     @State private var hasEndDate = false
     @State private var startDate = Date()
@@ -37,26 +38,61 @@ struct IOSSemesterFormSheet: View {
                     HStack {
                         Text(AppLocalization.pick("Năm học", "Academic Year"))
                         Spacer()
-                        Picker(AppLocalization.pick("Từ năm", "Start Year"), selection: $startYear) {
-                            ForEach(availableStartYears, id: \.self) { year in
-                                Text(String(year)).tag(year)
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                isEditingAcademicYear.toggle()
                             }
-                        }
-                        .pickerStyle(.menu)
-                        .labelsHidden()
-                        .monospacedDigit()
-
-                        Text("-")
-                            .foregroundStyle(.secondary)
-
-                        Picker(AppLocalization.pick("Đến năm", "End Year"), selection: $endYear) {
-                            ForEach(startYear...(startYear + 5), id: \.self) { year in
-                                Text(String(year)).tag(year)
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text("\(String(startYear)) – \(String(endYear))")
+                                    .monospacedDigit()
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.caption.weight(.semibold))
                             }
+                            .foregroundStyle(isEditingAcademicYear ? Color.accentColor : Color.primary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         }
-                        .pickerStyle(.menu)
-                        .labelsHidden()
-                        .monospacedDigit()
+                        .buttonStyle(.plain)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                        .accessibilityLabel(AppLocalization.pick("Năm học", "Academic Year"))
+                        .accessibilityValue("\(startYear) – \(endYear)")
+                    }
+
+                    if isEditingAcademicYear {
+                        HStack(spacing: 0) {
+                            Picker(AppLocalization.pick("Từ năm", "Start Year"), selection: $startYear) {
+                                ForEach(availableStartYears, id: \.self) { year in
+                                    Text(String(year))
+                                        .monospacedDigit()
+                                        .tag(year)
+                                }
+                            }
+                            .pickerStyle(.wheel)
+                            .labelsHidden()
+                            .frame(maxWidth: .infinity)
+                            .clipped()
+
+                            Text("–")
+                                .font(.headline)
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 4)
+
+                            Picker(AppLocalization.pick("Đến năm", "End Year"), selection: $endYear) {
+                                ForEach(startYear...(startYear + 5), id: \.self) { year in
+                                    Text(String(year))
+                                        .monospacedDigit()
+                                        .tag(year)
+                                }
+                            }
+                            .pickerStyle(.wheel)
+                            .labelsHidden()
+                            .frame(maxWidth: .infinity)
+                            .clipped()
+                        }
+                        .frame(height: 140)
                     }
                     Toggle(AppLocalization.pick("Có ngày bắt đầu", "Has start date"), isOn: $hasStartDate)
                     if hasStartDate {

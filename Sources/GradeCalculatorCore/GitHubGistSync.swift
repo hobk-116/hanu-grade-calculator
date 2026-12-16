@@ -87,7 +87,7 @@ public actor KeychainGistTokenStorage: GistTokenStorage {
     private var didUserDenyAccess = false
 
     public init(
-        service: String = "com.local.gradecalculator.gist-sync",
+        service: String = "com.local.hanustudentdashboard.gist-sync",
         account: String = "github-token"
     ) {
         self.service = service
@@ -220,7 +220,7 @@ private final class GistRedirectDelegate: NSObject, URLSessionTaskDelegate, Send
 }
 
 public struct GitHubGistHTTPClient: GistRemoteClient {
-    public static let syncGistDescription = "Grade Calculator Sync Data"
+    public static let syncGistDescription = "HANU Student Dashboard Sync Data"
     public static let storeFileName = CoordinatedFileIO.storeFileName
 
     private let session: URLSession
@@ -458,7 +458,7 @@ public struct GistSyncMetadataStorage: @unchecked Sendable {
 
     public init(
         userDefaults: UserDefaults = .standard,
-        prefix: String = "GradeCalculator.gistSync"
+        prefix: String = "HANUStudentDashboard.gistSync"
     ) {
         self.userDefaults = userDefaults
         self.prefix = prefix

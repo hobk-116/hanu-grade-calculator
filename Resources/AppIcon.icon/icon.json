@@ -2,72 +2,74 @@
   "features" : [
     "refractivity"
   ],
-  "fill" : {
-    "linear-gradient" : [
-      "extended-srgb:0.22000,0.20000,0.58000,1.00000",
-      "extended-srgb:0.08000,0.07000,0.25000,1.00000"
-    ]
-  },
+  "fill-specializations" : [
+    {
+      "value" : {
+        "solid" : "extended-srgb:1.00000,1.00000,1.00000,1.00000"
+      }
+    },
+    {
+      "appearance" : "dark",
+      "value" : {
+        "linear-gradient" : [
+          "extended-srgb:0.12000,0.13500,0.19000,1.00000",
+          "extended-srgb:0.06500,0.07500,0.11500,1.00000"
+        ]
+      }
+    }
+  ],
   "groups" : [
     {
       "layers" : [
         {
           "glass" : false,
-          "image-name" : "3.gradeaccent.svg",
-          "name" : "GradeAccent"
+          "image-name" : "3.dashboard-accents.svg",
+          "name" : "DashboardAccents"
         }
       ],
       "shadow" : {
         "kind" : "neutral",
-        "opacity" : 0.25
+        "opacity" : 0.14
       },
-      "specular" : true,
-      "translucency" : {
-        "enabled" : true,
-        "value" : 0.3
-      }
+      "specular" : true
     },
     {
       "layers" : [
         {
           "glass" : false,
-          "image-name" : "2.keypad.svg",
-          "name" : "Keypad"
+          "image-name" : "2.dashboard-glyphs.svg",
+          "name" : "DashboardGlyphs"
         }
       ],
       "shadow" : {
         "kind" : "neutral",
-        "opacity" : 0.15
+        "opacity" : 0.22
       },
-      "specular" : false,
-      "translucency" : {
-        "enabled" : true,
-        "value" : 0.3
-      }
+      "specular" : true
     },
     {
       "layers" : [
         {
           "glass" : true,
-          "image-name" : "1.chassis.svg",
-          "name" : "Chassis"
+          "image-name" : "1.dashboard-base.svg",
+          "name" : "DashboardBase"
         }
       ],
       "lighting" : "individual",
-      "name" : "Group",
+      "name" : "DashboardCards",
       "refractivity" : {
-        "depth" : 0.13589843750000014,
+        "depth" : 0.14,
         "enabled" : true,
-        "strength" : 0.607109375
+        "strength" : 0.52
       },
       "shadow" : {
         "kind" : "neutral",
-        "opacity" : 0.45
+        "opacity" : 0.36
       },
       "specular" : true,
       "translucency" : {
         "enabled" : true,
-        "value" : 0.3
+        "value" : 0.22
       }
     }
   ],

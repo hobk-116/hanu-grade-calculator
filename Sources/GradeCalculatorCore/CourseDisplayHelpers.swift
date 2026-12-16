@@ -4,6 +4,7 @@ public enum CourseFilter: String, CaseIterable, Identifiable, Sendable {
     case all = "Tất cả"
     case incomplete = "Chưa nhập xong"
     case needsAttention = "Cần chú ý"
+    case attendanceRisk = "Nguy cơ chuyên cần"
     case gradeA = "Đạt A"
     public var id: String { rawValue }
 
@@ -12,6 +13,7 @@ public enum CourseFilter: String, CaseIterable, Identifiable, Sendable {
         case .all: return language.pick("Tất cả", "All")
         case .incomplete: return language.pick("Chưa nhập xong", "Incomplete")
         case .needsAttention: return language.pick("Cần chú ý", "Needs attention")
+        case .attendanceRisk: return language.pick("Nguy cơ chuyên cần", "Attendance Risk")
         case .gradeA: return language.pick("Đạt A", "Grade A")
         }
     }
@@ -50,12 +52,36 @@ public struct CourseFormPayload: Sendable {
     public var mode: GradingMode
     public var customComponents: [GradeComponent]?
     public var excludeFromCumulativeGPA: Bool
+    public var alias: String?
+    public var departmentTrackID: String??
+    public var startDate: Date??
+    public var endDate: Date??
+    public var lectureWeekday: Int??
+    public var lectureShiftCode: String?
+    public var plannedLectureCount: Int?
+    public var practiceWeekday: Int??
+    public var practiceShiftCode: String?
+    public var plannedPracticeCount: Int?
+    public var absenceLimitPercent: Double?
+    public var excusedAbsencePenaltyWeight: Double?
 
     public init(semesterID: UUID, name: String, code: String, group: String, subGroup: String,
                 credits: Int?, hasLecture: Bool, hasPractice: Bool, lectureLecturer: String,
                 lectureRoom: String, practiceLecturer: String, practiceRoom: String,
                 mode: GradingMode, customComponents: [GradeComponent]?,
-                excludeFromCumulativeGPA: Bool = false) {
+                excludeFromCumulativeGPA: Bool = false,
+                alias: String? = nil,
+                departmentTrackID: String?? = nil,
+                startDate: Date?? = nil,
+                endDate: Date?? = nil,
+                lectureWeekday: Int?? = nil,
+                lectureShiftCode: String? = nil,
+                plannedLectureCount: Int? = nil,
+                practiceWeekday: Int?? = nil,
+                practiceShiftCode: String? = nil,
+                plannedPracticeCount: Int? = nil,
+                absenceLimitPercent: Double? = nil,
+                excusedAbsencePenaltyWeight: Double? = nil) {
         self.semesterID = semesterID; self.name = name; self.code = code
         self.group = group; self.subGroup = subGroup; self.credits = credits
         self.hasLecture = hasLecture; self.hasPractice = hasPractice
@@ -63,6 +89,18 @@ public struct CourseFormPayload: Sendable {
         self.practiceLecturer = practiceLecturer; self.practiceRoom = practiceRoom
         self.mode = mode; self.customComponents = customComponents
         self.excludeFromCumulativeGPA = excludeFromCumulativeGPA
+        self.alias = alias
+        self.departmentTrackID = departmentTrackID
+        self.startDate = startDate
+        self.endDate = endDate
+        self.lectureWeekday = lectureWeekday
+        self.lectureShiftCode = lectureShiftCode
+        self.plannedLectureCount = plannedLectureCount
+        self.practiceWeekday = practiceWeekday
+        self.practiceShiftCode = practiceShiftCode
+        self.plannedPracticeCount = plannedPracticeCount
+        self.absenceLimitPercent = absenceLimitPercent
+        self.excusedAbsencePenaltyWeight = excusedAbsencePenaltyWeight
     }
 }
 
@@ -91,7 +129,9 @@ public extension GradeStore {
         }
         let courses = semester.courses.filter { course in
             guard query.isEmpty || course.name.localizedCaseInsensitiveContains(query)
-                    || course.code.localizedCaseInsensitiveContains(query) else { return false }
+                    || course.code.localizedCaseInsensitiveContains(query)
+                    || course.alias.localizedCaseInsensitiveContains(query)
+                    || course.events.contains(where: { $0.title.localizedCaseInsensitiveContains(query) }) else { return false }
             switch filter {
             case .all: return true
             case .incomplete:
@@ -103,6 +143,8 @@ public extension GradeStore {
                 let summary = weightedSummary(for: course)
                 return summary.isPassingImpossible || summary.letterGrade?.isPassing == false
                     || (summary.enteredCount > 0 && summary.accumulatedScore + 0.0001 < data.standardPreset.passingScore)
+            case .attendanceRisk:
+                return attendanceSummary(for: course, semester: semester).health.isWarning
             case .gradeA:
                 return score(course) + 0.0001 >= data.standardPreset.gradeATargetScore
             }
@@ -123,7 +165,19 @@ public extension GradeStore {
                   lectureRoom: payload.lectureRoom, practiceLecturer: payload.practiceLecturer,
                   practiceRoom: payload.practiceRoom, mode: payload.mode,
                   customComponents: payload.customComponents, credits: payload.credits,
-                  excludeFromCumulativeGPA: payload.excludeFromCumulativeGPA)
+                  excludeFromCumulativeGPA: payload.excludeFromCumulativeGPA,
+                  alias: payload.alias ?? "",
+                  departmentTrackID: payload.departmentTrackID ?? nil,
+                  startDate: payload.startDate ?? nil,
+                  endDate: payload.endDate ?? nil,
+                  lectureWeekday: payload.lectureWeekday ?? nil,
+                  lectureShiftCode: payload.lectureShiftCode ?? "",
+                  plannedLectureCount: payload.plannedLectureCount ?? 0,
+                  practiceWeekday: payload.practiceWeekday ?? nil,
+                  practiceShiftCode: payload.practiceShiftCode ?? "",
+                  plannedPracticeCount: payload.plannedPracticeCount ?? 0,
+                  absenceLimitPercent: payload.absenceLimitPercent ?? 20,
+                  excusedAbsencePenaltyWeight: payload.excusedAbsencePenaltyWeight ?? 0)
     }
 
     func updateCourseFromForm(courseID: UUID, payload: CourseFormPayload) {
@@ -133,6 +187,18 @@ public extension GradeStore {
             lectureRoom: payload.lectureRoom, practiceLecturer: payload.practiceLecturer,
             practiceRoom: payload.practiceRoom, mode: payload.mode,
             customComponents: payload.customComponents, credits: payload.credits,
-            excludeFromCumulativeGPA: payload.excludeFromCumulativeGPA)
+            excludeFromCumulativeGPA: payload.excludeFromCumulativeGPA,
+            alias: payload.alias,
+            departmentTrackID: payload.departmentTrackID,
+            startDate: payload.startDate,
+            endDate: payload.endDate,
+            lectureWeekday: payload.lectureWeekday,
+            lectureShiftCode: payload.lectureShiftCode,
+            plannedLectureCount: payload.plannedLectureCount,
+            practiceWeekday: payload.practiceWeekday,
+            practiceShiftCode: payload.practiceShiftCode,
+            plannedPracticeCount: payload.plannedPracticeCount,
+            absenceLimitPercent: payload.absenceLimitPercent,
+            excusedAbsencePenaltyWeight: payload.excusedAbsencePenaltyWeight)
     }
 }

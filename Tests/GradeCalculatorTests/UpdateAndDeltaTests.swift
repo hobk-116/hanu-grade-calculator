@@ -163,9 +163,9 @@ private final class ReleaseURLProtocol: URLProtocol, @unchecked Sendable {
 
 @Test func githubReleaseManifestAndInference() async throws {
     let base = "https://github.com/hobk-116/hanu-grade-calculator/releases/download/v0.1.3/"
-    let full = "GradeCalculator-0.1.3-macOS.zip"
-    let delta = "GradeCalculator-0.1.2-to-0.1.3-macOS.delta.zip"
-    let ipa = "GradeCalculator-0.1.3.ipa"
+    let full = "HANUStudentDashboard-0.1.3-macOS.zip"
+    let delta = "HANUStudentDashboard-0.1.2-to-0.1.3-macOS.delta.zip"
+    let ipa = "HANUStudentDashboard-0.1.3.ipa"
     let digest = String(repeating: "a", count: 64)
     func asset(_ name: String) -> [String: Any] {
         ["name": name, "browser_download_url": base + name, "size": 123, "digest": "sha256:" + digest]

@@ -50,6 +50,8 @@ struct IOSWeightedComponentsSection: View {
                         }
                     }
                     .font(.subheadline.weight(.medium))
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
             }
 

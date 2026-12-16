@@ -8,9 +8,9 @@ struct IOSSemesterListView: View {
     let referenceDate: Date
     let onSelectSettingsTab: () -> Void
 
-    @State private var navigationPath: [IOSRoute] = []
+    @Binding var navigationPath: [IOSRoute]
+    let searchText: String
     @State private var expandedSemesterIDs: Set<UUID> = []
-    @State private var searchText = ""
     @State private var showNewSemesterSheet = false
     @State private var editingSemester: Semester?
     @State private var newCourseTargetSemesterID: UUID?
@@ -29,7 +29,6 @@ struct IOSSemesterListView: View {
     }
 
     var body: some View {
-        NavigationStack(path: $navigationPath) {
             Group {
                 if store.data.semesters.isEmpty {
                     emptyHomeView
@@ -37,28 +36,6 @@ struct IOSSemesterListView: View {
                     semesterListContent
                 }
             }
-            .navigationTitle(store.L("Tính điểm", "Grades"))
-            .navigationDestination(for: IOSRoute.self) { route in
-                switch route {
-                case .semesterOverview(let semesterID):
-                    IOSSemesterOverviewView(
-                        store: store,
-                        semesterID: semesterID,
-                        onOpenCourse: { courseID in
-                            navigationPath.append(.courseDetail(courseID))
-                        },
-                        onEditSemester: { semester in
-                            editingSemester = semester
-                        },
-                        onAddCourse: { semester in
-                            presentNewCourse(for: semester.id)
-                        }
-                    )
-                case .courseDetail(let courseID):
-                    IOSCourseDetailView(store: store, courseID: courseID)
-                }
-            }
-            .searchable(text: $searchText, prompt: store.L("Tìm môn học hoặc mã môn", "Search courses or codes"))
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if store.canUndo {
@@ -105,7 +82,8 @@ struct IOSSemesterListView: View {
                         semesters: store.data.semesters,
                         initialSemesterID: fallbackID,
                         editingCourse: nil,
-                        standardPreset: store.data.standardPreset
+                        standardPreset: store.data.standardPreset,
+                        shiftSchedules: store.data.shiftSchedules
                     ) { payload in
                         if let created = store.addCourse(payload) {
                             navigationPath.append(.courseDetail(created.id))
@@ -119,7 +97,8 @@ struct IOSSemesterListView: View {
                         semesters: store.data.semesters,
                         initialSemesterID: parentID,
                         editingCourse: course,
-                        standardPreset: store.data.standardPreset
+                        standardPreset: store.data.standardPreset,
+                        shiftSchedules: store.data.shiftSchedules
                     ) { payload in
                         store.updateCourseFromForm(courseID: course.id, payload: payload)
                     }
@@ -181,7 +160,6 @@ struct IOSSemesterListView: View {
             } message: {
                 Text(store.storageWarning ?? "")
             }
-        }
     }
 
     private var emptyHomeView: some View {
@@ -346,6 +324,7 @@ struct IOSSemesterListView: View {
                     .font(.caption)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.trailing)
             }
         }
         .padding(.vertical, DesignTokens.spaceXS)
@@ -457,7 +436,8 @@ struct IOSSemesterListView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("\(semester.name), \(isExpanded ? store.L("đang mở", "expanded") : store.L("đang thu gọn", "collapsed"))")
+            .accessibilityLabel([semester.name, "GPA \(gpa.gpa4.map { GradeFormatter.formatScore($0, minFractionDigits: 2, maxFractionDigits: 2) } ?? "-")", semester.academicYear, semester.formattedDateRange(for: store.language) ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
+            .accessibilityValue(isExpanded ? store.L("Đang mở", "Expanded") : store.L("Đang thu gọn", "Collapsed"))
 
             HStack(alignment: .center, spacing: DesignTokens.spaceS) {
                 Text(store.L(
@@ -477,7 +457,8 @@ struct IOSSemesterListView: View {
                         .font(.subheadline.weight(.medium))
                 }
                 .buttonStyle(.bordered)
-                .controlSize(.small)
+                .controlSize(.regular)
+                .frame(minHeight: 44)
             }
             .padding(.top, 2)
         }
@@ -526,7 +507,9 @@ struct IOSSemesterListView: View {
         guard !trimmedSearch.isEmpty else { return semester.courses }
         return semester.courses.filter { course in
             course.name.localizedCaseInsensitiveContains(trimmedSearch) ||
-            course.code.localizedCaseInsensitiveContains(trimmedSearch)
+            course.code.localizedCaseInsensitiveContains(trimmedSearch) ||
+            course.alias.localizedCaseInsensitiveContains(trimmedSearch) ||
+            course.events.contains(where: { $0.title.localizedCaseInsensitiveContains(trimmedSearch) })
         }
     }
 

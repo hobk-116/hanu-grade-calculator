@@ -9,7 +9,7 @@ struct IOSWhatIfSection: View {
     @Binding var simulatedExtraXP: Double
 
     var body: some View {
-        DisclosureGroup(store.L("Thử kịch bản điểm", "What-If Scenario"), isExpanded: $showWhatIf) {
+        DisclosureGroup(isExpanded: $showWhatIf) {
             VStack(alignment: .leading, spacing: DesignTokens.spaceSM) {
                 Text(store.L("Chỉ dùng để xem thử, không làm thay đổi điểm thật.", "For preview only; does not change your actual grades."))
                     .font(.caption)
@@ -22,6 +22,9 @@ struct IOSWhatIfSection: View {
                 }
             }
             .padding(.top, DesignTokens.spaceS)
+        } label: {
+            Text(store.L("Thử kịch bản điểm", "What-If Scenario"))
+                .frame(minHeight: 44)
         }
         .padding(14)
         .background(Color(uiColor: .secondarySystemGroupedBackground))

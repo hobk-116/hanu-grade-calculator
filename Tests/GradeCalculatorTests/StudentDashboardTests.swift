@@ -1,0 +1,599 @@
+import Foundation
+import Testing
+@testable import GradeCalculatorCore
+
+@Suite struct StudentDashboardTests {
+    let now = Date(timeIntervalSince1970: 1_700_000_000)
+
+    func event(_ kind: AcademicEventKind = .lecture, _ status: AttendanceStatus = .unmarked) -> AcademicEvent {
+        AcademicEvent(title: "Buổi học", kind: kind, startDate: now.addingTimeInterval(-86_400), attendanceStatus: status)
+    }
+
+    @Test(arguments: [(AttendanceStatus.present, 0.0), (.late, 0.5), (.unexcusedAbsent, 1.0), (.excusedAbsent, 0.0)])
+    func penalty(status: AttendanceStatus, expected: Double) {
+        let course = Course(name: "Test", plannedLectureCount: 10, events: [event(.lecture, status)])
+        #expect(StudentDashboardEngine.calculateAttendance(for: course, referenceDate: now).penaltyUsed == expected)
+    }
+
+    @Test(arguments: [0.5, 1.0])
+    func excusedPenalty(weight: Double) {
+        let course = Course(name: "Test", plannedLectureCount: 10, excusedAbsencePenaltyWeight: weight, events: [event(.lecture, .excusedAbsent)])
+        #expect(StudentDashboardEngine.calculateAttendance(for: course, referenceDate: now).penaltyUsed == weight)
+    }
+
+    @Test func attendanceAndSimulation() {
+        let course = Course(name: "Test", plannedLectureCount: 10, events: [event(.lecture, .present), event(.tutorial, .late)])
+        let original = course
+        let summary = StudentDashboardEngine.calculateAttendance(for: course, referenceDate: now)
+        #expect(summary.penaltyUsed == 0.5)
+        #expect(summary.remainingPenaltyBudget == 1.5)
+        #expect(summary.canSkipCount == 1)
+        #expect(summary.canLateCount == 3)
+        #expect(summary.attendanceRateOnMarked == 0.75)
+        #expect(summary.progressRateOnPlanned == 0.2)
+        #expect(summary.health == .inProgress)
+        let projected = StudentDashboardEngine.simulateAttendance(for: course, extraUnexcused: 1, extraLate: 1, referenceDate: now)
+        #expect(projected.projectedPenaltyUsed == 2)
+        #expect(projected.projectedRemainingBudget == 0)
+        #expect(projected.projectedCanSkipCount == 0)
+        #expect(projected.projectedCanLateCount == 0)
+        #expect(projected.projectedHealth == .atRisk)
+        #expect(course == original)
+    }
+
+    @Test func attendanceHealthStates() {
+        func health(_ events: [AcademicEvent], planned: Int = 10, end: Date? = nil) -> CourseAttendanceHealth {
+            StudentDashboardEngine.calculateAttendance(for: Course(name: "Test", endDate: end, plannedLectureCount: planned, events: events), referenceDate: now, calendar: StudentDashboardEngine.hanuCalendar).health
+        }
+        #expect(health([]) == .notStarted)
+        #expect(health([event(.lecture, .present)]) == .inProgress)
+        #expect(health([event(.lecture, .unexcusedAbsent)]) == .atRisk)
+        #expect(health([event(.lecture, .unexcusedAbsent), event(.lecture, .unexcusedAbsent), event(.lecture, .late)]) == .retake)
+        #expect(health([event(.lecture, .present)], planned: 1) == .completed)
+        #expect(health([], end: now.addingTimeInterval(-172_800)) == .incompleteAfterEnd)
+    }
+
+    @Test func shiftsAndBadges() throws {
+        let expected: [(String, [String])] = [
+            ("fit-2.5", ["07:10-09:15", "09:30-11:35", "12:20-14:25", "14:40-16:45", "16:40-18:45", "18:55-21:00"]),
+            ("standard-2", ["05:30-07:10", "07:35-09:15", "09:30-11:10", "12:45-14:25", "14:40-16:20", "17:35-19:15", "19:30-21:10"]),
+            ("standard-2.5", ["05:30-07:10", "07:10-09:15", "09:30-11:35", "12:20-14:25", "14:40-16:45", "17:10-19:15", "19:30-21:35"]),
+            ("gdtc-qp-2", ["05:30-07:10", "07:20-09:00", "09:10-10:50", "13:10-14:40", "14:50-16:20", "16:30-18:20"])
+        ]
+        for (id, ranges) in expected {
+            let track = try #require(DepartmentShiftTrack.defaultTracks.first { $0.id == id })
+            #expect(track.slots.map(\.compactRange) == ranges)
+            for slot in track.slots {
+                let resolved = try #require(StudentDashboardEngine.resolveShiftInterval(shiftCode: "Ca \(slot.shiftNumber)", trackID: id, on: now))
+                #expect(resolved.formattedTimeRange == slot.formattedRange)
+            }
+        }
+        let combo = try #require(StudentDashboardEngine.resolveShiftInterval(shiftCode: "Ca 4-5", trackID: "standard-2", on: now))
+        #expect(combo.formattedTimeRange == "12:45 – 16:20")
+        let evening = try #require(StudentDashboardEngine.resolveShiftInterval(shiftCode: "Ca 6-7", trackID: "standard-2", on: now))
+        #expect(evening.formattedTimeRange == "17:35 – 21:10")
+        #expect(StudentDashboardEngine.formatScheduleBadge(shiftCode: "Ca 2", room: " ") == "Ca 2")
+        #expect(StudentDashboardEngine.formatScheduleBadge(room: "A") == "A")
+        #expect(StudentDashboardEngine.formatScheduleBadge() == nil)
+    }
+
+    @Test func recurrencePreservesChanges() throws {
+        var course = Course(name: "Test", startDate: now, lectureWeekday: 2, lectureShiftCode: "Ca 2", plannedLectureCount: 3)
+        course.events = StudentDashboardEngine.generateRecurringSessions(for: course, semester: nil, referenceDate: now)
+        #expect(course.events.count == 3)
+        course.events[0].attendanceStatus = .late
+        course.events[1].isManuallyEdited = true
+        course.events[1].title = "Đã sửa"
+        let marked = course.events[0]
+        let edited = course.events[1]
+        let removedKey = try #require(course.events[2].occurrenceKey)
+        course.events.remove(at: 2)
+        course.deletedOccurrenceKeys = [removedKey]
+        let regenerated = StudentDashboardEngine.generateRecurringSessions(for: course, semester: nil, referenceDate: now)
+        #expect(regenerated.count == 2)
+        #expect(regenerated.contains(marked))
+        #expect(regenerated.contains(edited))
+        course.events = regenerated
+        #expect(StudentDashboardEngine.generateRecurringSessions(for: course, semester: nil, referenceDate: now) == regenerated)
+    }
+
+    @Test func agendaAndFilters() {
+        var submitted = event(.deadline)
+        submitted.submissionStatus = .submitted
+        var completed = event(.exam)
+        completed.examStatus = .completed
+        let pending = event(.deadline)
+        let exam = event(.exam)
+        let lecture = event(.lecture)
+        let tutorial = event(.tutorial)
+        let future = AcademicEvent(title: "Tương lai", kind: .exam, startDate: now.addingTimeInterval(86_400))
+        let later = AcademicEvent(title: "Tuần này", kind: .lecture, startDate: now.addingTimeInterval(3 * 86_400))
+        let course = Course(name: "Course", alias: "ALIAS", events: [submitted, completed, pending, exam, lecture, tutorial, future, later])
+        let semesters = [Semester(name: "HK", academicYear: "2024-2025", courses: [course])]
+        let agenda = StudentDashboardEngine.buildAgenda(semesters: semesters, referenceDate: now)
+        #expect(Set(agenda.needsAttention.map(\.id)) == Set([pending.id, exam.id, lecture.id, tutorial.id]))
+        #expect(Set(agenda.nextTwoDays.map(\.id)).isDisjoint(with: Set(agenda.thisWeek.map(\.id))))
+        #expect(StudentDashboardEngine.allEvents(in: semesters, searchQuery: "alias").count == 8)
+        #expect(StudentDashboardEngine.allEvents(in: semesters, searchQuery: "Tương lai").map(\.id) == [future.id])
+        for filter in ScheduleEventFilter.allCases {
+            let found = StudentDashboardEngine.allEvents(in: semesters, filter: filter)
+            let expected = course.events.filter { event in
+                switch filter {
+                case .all: true
+                case .lecture: event.kind == .lecture
+                case .tutorial: event.kind == .tutorial
+                case .deadline: event.kind == .deadline
+                case .exam: event.kind == .exam
+                case .deadlineAndExam: event.kind == .deadline || event.kind == .exam
+                }
+            }
+            #expect(Set(found.map(\.id)) == Set(expected.map(\.id)))
+        }
+    }
+
+    @Test func csvAndLegacyDefaults() throws {
+        let rows = NotionImportService.parseCSVRows(from: "Name,Notes\r\n\"A, B\",\"first\nsecond\"\r\n")
+        try #require(rows.count == 1)
+        #expect(rows[0]["Name"] == "A, B")
+        #expect(rows[0]["Notes"] == "first\nsecond")
+        let id = UUID()
+        let json = """
+        {"semesters":[{"id":"\(UUID())","name":"HK","academicYear":"2025-2026","courses":[{"id":"\(id)","name":"Test"}]}]}
+        """
+        let data = try JSONDecoder().decode(AppData.self, from: Data(json.utf8))
+        let course = try #require(data.semesters.first?.courses.first)
+        #expect(data.studentProfile == StudentProfile())
+        #expect(data.shiftSchedules == DepartmentShiftTrack.defaultTracks)
+        #expect(course.alias == "")
+        #expect(course.events.isEmpty)
+        #expect(course.notebook == CourseNotebook())
+    }
+
+    @Test @MainActor func migration() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let legacy = root.appendingPathComponent("old.json")
+        let target = root.appendingPathComponent("new.json")
+        let bytes = Data("{}".utf8)
+        try bytes.write(to: legacy)
+        let migrated = GradeStore.migrateLegacyStoreIfNeeded(from: legacy, to: target)
+        #expect(migrated.didMigrate)
+        #expect(try Data(contentsOf: legacy) == bytes)
+        #expect(try Data(contentsOf: target) == bytes)
+        try Data("bad".utf8).write(to: legacy)
+        #expect(!GradeStore.migrateLegacyStoreIfNeeded(from: legacy, to: target).didMigrate)
+        #expect(try Data(contentsOf: target) == bytes)
+        let corrupt = GradeStore.migrateLegacyStoreIfNeeded(from: legacy, to: root.appendingPathComponent("other.json"))
+        #expect(!corrupt.didMigrate)
+        #expect(corrupt.lockPersistence)
+        #expect(corrupt.warning != nil)
+    }
+
+    @Test @MainActor func gradesAndAttendanceStrictlyIndependent() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let defaultsSuite = "test.independence.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: defaultsSuite))
+        defer { defaults.removePersistentDomain(forName: defaultsSuite) }
+
+        let store = GradeStore(
+            storageURL: root.appendingPathComponent("store.json"),
+            bookmarkDefaults: defaults
+        )
+        let semester = store.addSemester(
+            name: "Học kỳ 1",
+            academicYear: "2026-2027",
+            startDate: now.addingTimeInterval(-30 * 86_400),
+            endDate: now.addingTimeInterval(60 * 86_400)
+        )
+        let course = try #require(store.addCourse(
+            toSemesterID: semester.id,
+            name: "Calculus",
+            code: "MAT101",
+            group: "01",
+            subGroup: "",
+            mode: .standard,
+            credits: 3,
+            alias: "CAL",
+            departmentTrackID: DepartmentShiftTrack.fit25ID,
+            lectureWeekday: 2,
+            lectureShiftCode: "Ca 2",
+            plannedLectureCount: 5
+        ))
+        // Nhập điểm Chuyên cần, Giữa kỳ, Cuối kỳ
+        for (idx, score) in [9.0, 8.0, 8.5].enumerated() {
+            store.updateComponentScore(courseID: course.id, componentID: course.components[idx].id, score: score)
+        }
+        let baselineCourse = try #require(store.course(for: course.id))
+        let baselineWeighted = store.weightedSummary(for: baselineCourse)
+        let baselineSemGPA = store.semesterGPASummary(for: try #require(store.semester(for: semester.id)))
+        let baselineCumGPA = store.cumulativeGPASummary()
+
+        // Sinh buổi học, đánh dấu nhiều buổi vắng không phép (đẩy lên trạng thái cấm thi), thêm deadline quá hạn & vắng thi
+        _ = store.generateRecurringSessions(forCourseID: course.id, referenceDate: now)
+        let generated = try #require(store.course(for: course.id)).events
+        #expect(generated.count == 5)
+        for ev in generated.prefix(3) {
+            store.setAttendanceStatus(courseID: course.id, eventID: ev.id, status: .unexcusedAbsent)
+        }
+        store.addEvent(toCourseID: course.id, event: AcademicEvent(
+            title: "BTL Quá hạn",
+            kind: .deadline,
+            startDate: now.addingTimeInterval(-3600),
+            submissionStatus: .pending
+        ))
+        store.addEvent(toCourseID: course.id, event: AcademicEvent(
+            title: "Final Exam",
+            kind: .exam,
+            startDate: now.addingTimeInterval(-7200),
+            examStatus: .absent
+        ))
+
+        let afterCourse = try #require(store.course(for: course.id))
+        let attendance = store.attendanceSummary(for: afterCourse, referenceDate: now)
+        #expect(attendance.health == .retake)
+
+        // Xác minh bất biến: điểm thành phần Chuyên cần, tổng kết môn và GPA hoàn toàn không bị thay đổi.
+        #expect(afterCourse.components[0].score == 9.0)
+        #expect(store.weightedSummary(for: afterCourse) == baselineWeighted)
+        #expect(store.semesterGPASummary(for: try #require(store.semester(for: semester.id))) == baselineSemGPA)
+        #expect(store.cumulativeGPASummary() == baselineCumGPA)
+    }
+
+    @Test @MainActor func checklistUndoDeleteOccurrenceAndRiskFilter() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let defaultsSuite = "test.checklist.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: defaultsSuite))
+        defer { defaults.removePersistentDomain(forName: defaultsSuite) }
+
+        let store = GradeStore(
+            storageURL: root.appendingPathComponent("store.json"),
+            bookmarkDefaults: defaults
+        )
+        let semester = store.addSemester(
+            name: "Học kỳ 1",
+            academicYear: "2026-2027",
+            startDate: now,
+            endDate: now.addingTimeInterval(60 * 86_400)
+        )
+        let risky = try #require(store.addCourse(
+            toSemesterID: semester.id,
+            name: "Enterprise Information Systems",
+            code: "FIT301",
+            group: "01",
+            subGroup: "",
+            mode: .standard,
+            alias: "EIS",
+            lectureWeekday: 2,
+            lectureShiftCode: "Ca 2",
+            plannedLectureCount: 3
+        ))
+        let safe = try #require(store.addCourse(
+            toSemesterID: semester.id,
+            name: "Data Structures",
+            code: "FIT201",
+            group: "01",
+            subGroup: "",
+            mode: .standard,
+            alias: "DSA",
+            plannedLectureCount: 10
+        ))
+
+        // Sinh 3 buổi, xóa buổi đầu và kiểm tra sinh lại không tạo lại buổi đã xóa
+        _ = store.generateRecurringSessions(forCourseID: risky.id, referenceDate: now)
+        let firstGenerated = try #require(store.course(for: risky.id)?.events.first)
+        store.deleteEvent(courseID: risky.id, eventID: firstGenerated.id)
+        _ = store.generateRecurringSessions(forCourseID: risky.id, referenceDate: now)
+        #expect(store.course(for: risky.id)?.events.count == 2)
+
+        // Đánh dấu vắng không phép để đẩy sang nguy cơ chuyên cần
+        let remainingSession = try #require(store.course(for: risky.id)?.events.first)
+        store.setAttendanceStatus(courseID: risky.id, eventID: remainingSession.id, status: .unexcusedAbsent)
+
+        let deadline = AcademicEvent(title: "Midterm Report", kind: .deadline, startDate: now.addingTimeInterval(86_400))
+        store.addEvent(toCourseID: risky.id, event: deadline)
+        store.addChecklistItem(courseID: risky.id, eventID: deadline.id, title: "Viết chương 1")
+        store.addChecklistItem(courseID: risky.id, eventID: deadline.id, title: "Nộp PDF")
+
+        let itemID = try #require(store.course(for: risky.id)?.events.first(where: { $0.id == deadline.id })?.checklist.first?.id)
+        store.toggleChecklistItem(courseID: risky.id, eventID: deadline.id, itemID: itemID)
+        let afterToggle = try #require(store.course(for: risky.id)?.events.first(where: { $0.id == deadline.id }))
+        #expect(afterToggle.checklistProgress.completed == 1)
+        #expect(afterToggle.checklistProgress.total == 2)
+
+        store.undo()
+        let afterUndo = try #require(store.course(for: risky.id)?.events.first(where: { $0.id == deadline.id }))
+        #expect(afterUndo.checklistProgress.completed == 0)
+
+        let currentSem = try #require(store.semester(for: semester.id))
+        let atRisk = store.filteredAndSortedCourses(in: currentSem, filter: .attendanceRisk, sortOrder: .defaultOrder)
+        #expect(atRisk.map(\.id) == [risky.id])
+        #expect(!atRisk.map(\.id).contains(safe.id))
+
+        // Tìm theo alias và tên sự kiện
+        let byAlias = store.filteredAndSortedCourses(in: currentSem, filter: .all, sortOrder: .defaultOrder, searchQuery: "EIS")
+        #expect(byAlias.map(\.id) == [risky.id])
+        let byEvent = store.filteredAndSortedCourses(in: currentSem, filter: .all, sortOrder: .defaultOrder, searchQuery: "Midterm Report")
+        #expect(byEvent.map(\.id) == [risky.id])
+    }
+
+    @Test @MainActor func notionCSVAndJSONImportIntegration() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let defaultsSuite = "test.notion.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: defaultsSuite))
+        defer { defaults.removePersistentDomain(forName: defaultsSuite) }
+
+        let store = GradeStore(
+            storageURL: root.appendingPathComponent("store.json"),
+            bookmarkDefaults: defaults
+        )
+
+        let mainCSV = """
+        Tên môn,Mã môn,Alias,Khoa,Kỳ Học,Năm Học,Nhóm,Tổ,Giảng viên (Lecture),Ca (Lecture),Phòng (Lecture),Tổng Lecture,Tổng Tutorials,Enrollment Key
+        Enterprise Information Systems,FIT301,EIS,"FIT (2,5)",Học kỳ 1,2026-2027,01,02,Thầy A,Ca 2,C402,15,15,EIS2026
+        Chạy bền,PE101,CB,"GDTC - QP (2)",Học kỳ 1,2026-2027,02,,Cô B,Ca 4-5,Sân vận động,10,0,
+        [TEMP DUPLICATE - SAFE TO TRASH],TMP,TMP,"FIT (2,5)",Học kỳ 1,2026-2027,,,,,,,,
+        """
+        let logCSV = """
+        Buổi,Môn học,Loại,Thời gian,Trạng thái,Trạng thái nộp,Nộp trên,Link
+        EIS - Lecture 01,"Enterprise Information Systems (https://www.notion.so/abc123)",Lí thuyết,15/09/2026,Có mặt,,,
+        EIS Midterm Assignment,"Enterprise Information Systems (https://www.notion.so/abc123)",Deadline,20/10/2026 23:59,,Đã nộp,LMS,https://lms.hanu.vn/assign/1
+        Final Exam EIS,"Enterprise Information Systems (https://www.notion.so/abc123)",Thi,15/12/2026 07:10 → 09:15,Vắng thi,,,
+        [TEMP DUPLICATE - SAFE TO TRASH],EIS,Lí thuyết,16/09/2026,Có mặt,,,
+        """
+
+        let preview = try NotionImportService.buildPreview(
+            from: [
+                ("Main Database.csv", Data(mainCSV.utf8)),
+                ("Nhật ký điểm danh & deadlines.csv", Data(logCSV.utf8))
+            ],
+            against: store.data
+        )
+        #expect(preview.newSemesterCount == 1)
+        #expect(preview.newCourseCount == 2)
+        #expect(preview.newEventCount == 3)
+        #expect(preview.skippedTempRecords == 2)
+
+        let result = store.applyNotionImport(preview)
+        #expect(result.createdCourses == 2)
+        #expect(result.createdEvents == 3)
+
+        let eis = try #require(store.data.semesters.first?.courses.first(where: { $0.alias == "EIS" }))
+        let pe = try #require(store.data.semesters.first?.courses.first(where: { $0.alias == "CB" }))
+        #expect(eis.departmentTrackID == DepartmentShiftTrack.fit25ID)
+        #expect(eis.notebook.enrollmentKey == "EIS2026")
+        #expect(eis.excludeFromCumulativeGPA == false)
+        #expect(pe.departmentTrackID == DepartmentShiftTrack.gdtcQP2ID)
+        #expect(pe.excludeFromCumulativeGPA == true)
+        #expect(eis.events.count == 3)
+        #expect(eis.events.first(where: { $0.kind == .deadline })?.submissionStatus == .submitted)
+        #expect(eis.events.first(where: { $0.kind == .exam })?.examStatus == .absent)
+
+        // Nhập lại cùng dữ liệu -> không tạo trùng sự kiện
+        let secondPreview = try NotionImportService.buildPreview(
+            from: [
+                ("Main Database.csv", Data(mainCSV.utf8)),
+                ("Nhật ký điểm danh & deadlines.csv", Data(logCSV.utf8))
+            ],
+            against: store.data
+        )
+        #expect(secondPreview.newEventCount == 0)
+        #expect(secondPreview.skippedDuplicateEventCount == 3)
+
+        // Kiểm tra định dạng JSON xuất từ Notion
+        let jsonExport = """
+        [
+          {
+            "Tên môn": "Special Subject 1",
+            "Mã môn": "FIT401",
+            "Alias": "SS1",
+            "Khoa": "FIT (2,5)",
+            "Kỳ Học": "Học kỳ 1",
+            "Năm Học": "2026-2027"
+          }
+        ]
+        """
+        let jsonPreview = try NotionImportService.buildPreview(
+            from: [("main.json", Data(jsonExport.utf8))],
+            against: store.data
+        )
+        #expect(jsonPreview.newCourseCount == 1)
+    }
+
+    @Test func threeWayAndTwoWayMergePreservesIndependentEdits() throws {
+        let semID = UUID()
+        let courseID = UUID()
+        let evKeepID = UUID()
+        let evDeleteOrEditID = UUID()
+        let evDeleteUnchangedID = UUID()
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        let t1 = t0.addingTimeInterval(600)
+
+        let baseCourse = Course(
+            id: courseID,
+            name: "Web Engineering",
+            code: "FIT310",
+            mode: .standard,
+            components: [
+                GradeComponent(id: UUID(), name: "Chuyên cần", weightPercent: 10, score: nil),
+                GradeComponent(id: UUID(), name: "Giữa kỳ", weightPercent: 30, score: 7.0),
+                GradeComponent(id: UUID(), name: "Cuối kỳ", weightPercent: 60, score: nil)
+            ],
+            events: [
+                AcademicEvent(id: evKeepID, title: "Lec 01", kind: .lecture, startDate: t0, attendanceStatus: .unmarked, updatedAt: t0),
+                AcademicEvent(id: evDeleteOrEditID, title: "Lec 02", kind: .lecture, startDate: t0.addingTimeInterval(86_400), attendanceStatus: .unmarked, updatedAt: t0),
+                AcademicEvent(id: evDeleteUnchangedID, title: "Lec 03", kind: .lecture, startDate: t0.addingTimeInterval(172_800), attendanceStatus: .unmarked, updatedAt: t0)
+            ],
+            notebook: CourseNotebook(enrollmentKey: "OLD", notes: "Base", updatedAt: t0)
+        )
+        let baseData = AppData(
+            semesters: [Semester(id: semID, name: "HK1", academicYear: "2026-2027", courses: [baseCourse])]
+        )
+
+        // Máy Local: nhập thêm điểm Cuối kỳ + xóa evDeleteOrEditID & evDeleteUnchangedID + sinh 1 buổi occurrenceKey
+        var localData = baseData
+        localData.semesters[0].courses[0].components[2].score = 8.5
+        localData.semesters[0].courses[0].events.removeAll { $0.id == evDeleteOrEditID || $0.id == evDeleteUnchangedID }
+        localData.semesters[0].courses[0].events.append(
+            AcademicEvent(
+                id: UUID(),
+                title: "Web - Lecture 04",
+                kind: .lecture,
+                startDate: t0.addingTimeInterval(259_200),
+                attendanceStatus: .unmarked,
+                occurrenceKey: "lecture:2026-09-14:s2",
+                updatedAt: t0
+            )
+        )
+
+        // Máy Remote: không sửa điểm, nhưng điểm danh evKeepID + sửa evDeleteOrEditID + sửa notebook + sinh cùng occurrenceKey (khác UUID) + sửa hồ sơ
+        var remoteData = baseData
+        remoteData.studentProfile = StudentProfile(fullName: "Nguyễn Văn A", studentID: "2201040001", className: "2C-22", updatedAt: t1)
+        remoteData.semesters[0].courses[0].events[0].attendanceStatus = .present
+        remoteData.semesters[0].courses[0].events[0].updatedAt = t1
+        remoteData.semesters[0].courses[0].events[1].attendanceStatus = .late
+        remoteData.semesters[0].courses[0].events[1].updatedAt = t1
+        remoteData.semesters[0].courses[0].events.append(
+            AcademicEvent(
+                id: UUID(),
+                title: "Web - Lecture 04",
+                kind: .lecture,
+                startDate: t0.addingTimeInterval(259_200),
+                attendanceStatus: .present,
+                occurrenceKey: "lecture:2026-09-14:s2",
+                updatedAt: t1
+            )
+        )
+        remoteData.semesters[0].courses[0].notebook.enrollmentKey = "NEW-KEY"
+        remoteData.semesters[0].courses[0].notebook.updatedAt = t1
+
+        #expect(remoteData.isEffectivelyEmpty == false)
+        let profileOnly = AppData(studentProfile: StudentProfile(fullName: "SV"))
+        #expect(profileOnly.isEffectivelyEmpty == false)
+
+        let merged = AppDataMerger.mergeThreeWay(base: baseData, local: localData, remote: remoteData)
+        let mergedCourse = try #require(merged.semesters.first?.courses.first)
+
+        // Điểm số từ Local được giữ nguyên
+        #expect(mergedCourse.components[2].score == 8.5)
+        // Điểm danh & sổ tay & hồ sơ từ Remote được giữ nguyên
+        #expect(merged.studentProfile.fullName == "Nguyễn Văn A")
+        #expect(mergedCourse.notebook.enrollmentKey == "NEW-KEY")
+        #expect(mergedCourse.events.first(where: { $0.id == evKeepID })?.attendanceStatus == .present)
+        // Xóa trên Local + không đổi trên Remote -> chấp nhận xóa
+        #expect(mergedCourse.events.contains(where: { $0.id == evDeleteUnchangedID }) == false)
+        // Xóa trên Local + đã sửa trên Remote -> bảo toàn bản sửa
+        #expect(mergedCourse.events.first(where: { $0.id == evDeleteOrEditID })?.attendanceStatus == .late)
+        // Cùng occurrenceKey khác UUID giữa 2 máy -> gộp thành 1 buổi và giữ trạng thái đã điểm danh
+        let occMatches = mergedCourse.events.filter { $0.occurrenceKey == "lecture:2026-09-14:s2" }
+        #expect(occMatches.count == 1)
+        #expect(occMatches.first?.attendanceStatus == .present)
+    }
+
+    @Test func auditRegressionsShiftChangeNotionParsingAndEventFieldMerge() throws {
+        // 1. Đổi ca học và sinh lại lịch: dọn sạch buổi tự sinh chưa điểm danh của ca cũ, giữ buổi đã điểm danh
+        var course = Course(name: "Algorithms", alias: "ALG", startDate: now, lectureWeekday: 2, lectureShiftCode: "Ca 2", plannedLectureCount: 3)
+        course.events = StudentDashboardEngine.generateRecurringSessions(for: course, semester: nil, referenceDate: now)
+        #expect(course.events.count == 3)
+        course.events[0].attendanceStatus = .present
+        let preservedID = course.events[0].id
+
+        course.lectureShiftCode = "Ca 4-5"
+        let regenerated = StudentDashboardEngine.generateRecurringSessions(for: course, semester: nil, referenceDate: now)
+        #expect(regenerated.count == 3)
+        #expect(regenerated.contains(where: { $0.id == preservedID && $0.attendanceStatus == .present }))
+        #expect(regenerated.filter { $0.attendanceStatus == .unmarked }.allSatisfy { ($0.occurrenceKey ?? "").contains(":s4-5") })
+
+        // 2. CSV tiếng Anh: "Unexcused Absence" không bị nhận nhầm thành excusedAbsent; cảnh báo ngoặc kép chưa đóng
+        let cal = StudentDashboardEngine.hanuCalendar
+        let sem1Start = try #require(cal.date(from: DateComponents(year: 2025, month: 9, day: 1)))
+        let sem1End = try #require(cal.date(from: DateComponents(year: 2025, month: 12, day: 31)))
+        let sem2Start = try #require(cal.date(from: DateComponents(year: 2026, month: 2, day: 1)))
+        let sem2End = try #require(cal.date(from: DateComponents(year: 2026, month: 5, day: 31)))
+
+        var multiSemData = AppData(semesters: [
+            Semester(name: "HK1", academicYear: "2025-2026", courses: [Course(name: "Calculus", code: "MAT101", alias: "CAL")], startDate: sem1Start, endDate: sem1End),
+            Semester(name: "HK2", academicYear: "2025-2026", courses: [Course(name: "Calculus", code: "MAT101", alias: "CAL")], startDate: sem2Start, endDate: sem2End)
+        ])
+        let englishLogCSV = """
+        Buổi,Môn học,Loại,Thời gian,Trạng thái
+        CAL - Lecture 01,Calculus,Lecture,10/03/2026 07:10,Unexcused Absence
+        CAL - Lecture 02,Calculus,Lecture,17/03/2026 07:10,Excused Absence
+        """
+        let preview = try NotionImportService.buildPreview(
+            from: [("log.csv", Data(englishLogCSV.utf8))],
+            against: multiSemData
+        )
+        _ = NotionImportService.applyImport(preview: preview, into: &multiSemData)
+        // Ngày 10/03/2026 và 17/03/2026 phải gắn vào HK2, không gắn nhầm sang HK1
+        #expect(multiSemData.semesters[0].courses[0].events.isEmpty)
+        #expect(multiSemData.semesters[1].courses[0].events.count == 2)
+        #expect(multiSemData.semesters[1].courses[0].events[0].attendanceStatus == .unexcusedAbsent)
+        #expect(multiSemData.semesters[1].courses[0].events[1].attendanceStatus == .excusedAbsent)
+
+        let brokenCSV = "Name,Notes\n\"Unclosed,hello"
+        #expect(NotionImportService.parseCSVRowsValidated(from: brokenCSV).hadUnclosedQuote == true)
+
+        // 3. Merge từng trường của sự kiện: máy 1 đổi giờ/phòng, máy 2 điểm danh sau đó -> giữ cả hai
+        let evID = UUID()
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        let t1 = t0.addingTimeInterval(300)
+        let t2 = t0.addingTimeInterval(600)
+        let baseEvent = AcademicEvent(id: evID, title: "Lec 1", kind: .lecture, startDate: t0, roomOverride: "C402", attendanceStatus: .unmarked, updatedAt: t0)
+        let baseCourse = Course(
+            id: UUID(),
+            name: "SE",
+            components: [GradeComponent(id: UUID(), name: "GK", weightPercent: 100, score: 7.0)],
+            events: [baseEvent],
+            lastGradeUpdatedAt: t0
+        )
+        let semID = UUID()
+        let baseApp = AppData(semesters: [Semester(id: semID, name: "HK1", academicYear: "2026-2027", courses: [baseCourse])])
+
+        var localApp = baseApp
+        localApp.semesters[0].courses[0].events[0].roomOverride = "C808"
+        localApp.semesters[0].courses[0].events[0].startDate = t0.addingTimeInterval(3600)
+        localApp.semesters[0].courses[0].events[0].updatedAt = t1
+
+        var remoteApp = baseApp
+        remoteApp.semesters[0].courses[0].events[0].attendanceStatus = .present
+        remoteApp.semesters[0].courses[0].events[0].updatedAt = t2
+        remoteApp.semesters[0].courses[0].components[0].score = 8.0
+        remoteApp.semesters[0].courses[0].lastGradeUpdatedAt = t2
+
+        let merged3 = AppDataMerger.mergeThreeWay(base: baseApp, local: localApp, remote: remoteApp)
+        let mergedEv = try #require(merged3.semesters[0].courses[0].events.first)
+        #expect(mergedEv.roomOverride == "C808")
+        #expect(mergedEv.startDate == t0.addingTimeInterval(3600))
+        #expect(mergedEv.attendanceStatus == .present)
+
+        // 4. Gộp 2 chiều (không baseline): máy Remote sửa điểm 7->8 (lastGradeUpdatedAt mới hơn) không bị bản Local chỉ điểm danh ghi đè
+        let merged2 = AppDataMerger.merge(local: localApp, remote: remoteApp)
+        #expect(merged2.semesters[0].courses[0].components[0].score == 8.0)
+
+        // 5. Thực tế Notion: tag kép "Deadline, Thi" + Trạng thái nộp = "Đã Nộp", và bỏ qua dòng "[TEMP DUPLICATE - SAFE TO TRASH]"
+        let realWorldNotionCSV = """
+        Buổi,Môn học,Loại,Thời gian,Trạng thái,Trạng thái nộp
+        (Submission & Interview) E-Business,E-Business,"Deadline, Thi",08/12/2026 14:00 -> 15:30,None,Đã Nộp
+        [TEMP DUPLICATE - SAFE TO TRASH],E-Business,Lecture,09/12/2026 07:10,None,None
+        """
+        let mixedPreview = try NotionImportService.buildPreview(
+            from: [
+                ("main.csv", Data("Tên môn,Mã môn,Kỳ Học\nE-Business,61FIT3EBU,Fall 2026\n[TEMP DUPLICATE - SAFE TO TRASH],TEMP,Fall 2026\n".utf8)),
+                ("log.csv", Data(realWorldNotionCSV.utf8))
+            ],
+            against: AppData()
+        )
+        #expect(mixedPreview.newCourseCount == 1)
+        #expect(mixedPreview.newEventCount == 1)
+        let importedSubmission = try #require(mixedPreview.events.first)
+        #expect(importedSubmission.kind == .deadline)
+        #expect(importedSubmission.submissionStatus == .submitted)
+    }
+}

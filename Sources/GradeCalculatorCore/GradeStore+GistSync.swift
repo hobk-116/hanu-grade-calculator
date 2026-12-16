@@ -238,7 +238,7 @@ public extension GradeStore {
                     return nil
                 }
 
-                if !localChanged || data.isEffectivelyEmpty {
+                if !localChanged || (lastSyncedGistData == nil && data.isEffectivelyEmpty) {
                     applyRemoteGistData(remoteData)
                     let savedBytes = try encoder.encode(data)
                     applyGistConnectedState(gistID: snapshot.gistID, etag: snapshot.etag, syncedData: savedBytes)
@@ -249,13 +249,14 @@ public extension GradeStore {
                     return nil
                 }
 
-                // Cả hai máy cùng có thay đổi -> sao lưu cục bộ rồi gộp an toàn và đẩy lên Gist.
+                // Cả hai máy cùng có thay đổi -> sao lưu cục bộ rồi gộp ba chiều an toàn và đẩy lên Gist.
                 _ = CoordinatedFileIO.writeBackup(
                     data: localBytes,
                     prefix: "gist-conflict",
                     in: storageURL.deletingLastPathComponent()
                 )
-                let merged = AppDataMerger.merge(local: data, remote: remoteData)
+                let baseData = lastSyncedGistData.flatMap { try? decoder.decode(AppData.self, from: $0) }
+                let merged = AppDataMerger.mergeThreeWay(base: baseData, local: data, remote: remoteData)
                 applyRemoteGistData(merged)
                 let mergedBytes = try encoder.encode(merged)
                 let appliedGeneration = mutationGeneration

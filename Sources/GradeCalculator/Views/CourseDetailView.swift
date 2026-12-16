@@ -1,22 +1,48 @@
 import SwiftUI
 import GradeCalculatorCore
 
+private enum CourseDetailTab: String, CaseIterable, Identifiable {
+    case gradesAndSchedule
+    case notebook
+
+    var id: String { rawValue }
+
+    func localizedTitle(for language: AppLanguage) -> String {
+        switch self {
+        case .gradesAndSchedule: return language.pick("Điểm & Lịch", "Grades & Schedule")
+        case .notebook: return language.pick("Sổ tay", "Notebook")
+        }
+    }
+}
+
 struct CourseDetailView: View {
     @Bindable var store: GradeStore
     let course: Course
     let semester: Semester
+    @ScaledMetric(relativeTo: .largeTitle) private var heroScoreSize: CGFloat = 40
 
+    @State private var selectedTab: CourseDetailTab = .gradesAndSchedule
     @State private var isEditing = false
     @State private var nameDraft = ""
     @State private var codeDraft = ""
+    @State private var aliasDraft = ""
     @State private var groupDraft = ""
     @State private var subGroupDraft = ""
+    @State private var departmentTrackIDDraft: String? = nil
     @State private var hasLectureDraft = true
     @State private var hasPracticeDraft = false
     @State private var lectureLecturerDraft = ""
     @State private var lectureRoomDraft = ""
+    @State private var lectureWeekdayDraft: Int? = nil
+    @State private var lectureShiftDraft = ""
+    @State private var plannedLectureDraft: Int? = nil
     @State private var practiceLecturerDraft = ""
     @State private var practiceRoomDraft = ""
+    @State private var practiceWeekdayDraft: Int? = nil
+    @State private var practiceShiftDraft = ""
+    @State private var plannedPracticeDraft: Int? = nil
+    @State private var absenceLimitDraft: Double = 20
+    @State private var excusedWeightDraft: Double = 0
     @State private var creditsDraft: Int? = nil
     @State private var excludeFromCumulativeGPADraft = false
     @State private var showWhatIf = false
@@ -32,24 +58,41 @@ struct CourseDetailView: View {
                     courseEditPanel
                 }
 
-                scoreSummaryCard
+                switch selectedTab {
+                case .gradesAndSchedule:
+                    scoreSummaryCard
 
-                if course.mode == .gamify {
-                    GamifyView(store: store, course: course)
-                } else {
-                    WeightedComponentsView(
+                    if course.mode == .gamify {
+                        GamifyView(store: store, course: course)
+                    } else {
+                        WeightedComponentsView(
+                            store: store,
+                            course: course,
+                            isEditing: $isEditing
+                        )
+                    }
+
+                    whatIfSimulationSection
+
+                    Divider()
+                        .padding(.vertical, DesignTokens.spaceXS)
+
+                    CourseAttendanceAndEventsView(
                         store: store,
                         course: course,
-                        isEditing: $isEditing
+                        semester: semester
                     )
-                }
 
-                whatIfSimulationSection
+                case .notebook:
+                    CourseNotebookView(store: store, course: course)
+                }
             }
             .padding(DesignTokens.spaceL)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: 1080, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .macOSDetailScrollEdgeStyle()
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onAppear {
             syncDraftsFromCourse()
         }
@@ -69,53 +112,83 @@ struct CourseDetailView: View {
     }
 
     private var headerSection: some View {
-        HStack(alignment: .firstTextBaseline, spacing: DesignTokens.spaceM) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(course.name)
-                        .font(.system(size: 24, weight: .bold))
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: DesignTokens.spaceM) {
+                headerTitleColumn
+                Spacer(minLength: DesignTokens.spaceS)
+                sectionSegmentedPicker
+                editToggleButton
+            }
 
-                    if !course.code.isEmpty {
-                        Text(course.code)
-                            .font(.callout.weight(.medium))
-                            .foregroundStyle(.secondary)
-                    }
+            VStack(alignment: .leading, spacing: DesignTokens.spaceS) {
+                HStack(alignment: .firstTextBaseline, spacing: DesignTokens.spaceM) {
+                    headerTitleColumn
+                    Spacer(minLength: DesignTokens.spaceS)
+                    editToggleButton
                 }
+                sectionSegmentedPicker
+            }
+        }
+    }
 
-                if !isEditing {
-                    let items = metadataItems()
-                    if items.isEmpty {
-                        Text("\(semester.name)\(semester.academicYear.isEmpty ? "" : " (\(semester.academicYear))")")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        MetadataStrip(items: items)
-                    }
+    private var headerTitleColumn: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(course.name)
+                    .font(.title2.bold())
+
+                if !course.code.isEmpty {
+                    Text(course.code)
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(.secondary)
                 }
             }
 
-            Spacer(minLength: DesignTokens.spaceS)
-
-            if isEditing {
-                Button(store.L("Xong", "Done")) {
-                    commitMetadataEdits()
-                    withAnimation(.easeOut(duration: 0.16)) {
-                        isEditing = false
-                    }
+            if !isEditing {
+                let items = metadataItems()
+                if items.isEmpty {
+                    Text("\(semester.name)\(semester.academicYear.isEmpty ? "" : " (\(semester.academicYear))")")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                } else {
+                    MetadataStrip(items: items)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(nameDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .fixedSize()
-            } else {
-                Button(store.L("Chỉnh sửa", "Edit")) {
-                    syncDraftsFromCourse()
-                    withAnimation(.easeOut(duration: 0.16)) {
-                        isEditing = true
-                    }
-                }
-                .buttonStyle(.bordered)
-                .fixedSize()
             }
+        }
+    }
+
+    private var sectionSegmentedPicker: some View {
+        Picker(store.L("Phân khu", "Section"), selection: $selectedTab) {
+            ForEach(CourseDetailTab.allCases) { tab in
+                Text(tab.localizedTitle(for: store.language)).tag(tab)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+    }
+
+    @ViewBuilder
+    private var editToggleButton: some View {
+        if isEditing {
+            Button(store.L("Xong", "Done")) {
+                commitMetadataEdits()
+                withAnimation(.easeOut(duration: 0.16)) {
+                    isEditing = false
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(nameDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .fixedSize()
+        } else {
+            Button(store.L("Chỉnh sửa", "Edit")) {
+                syncDraftsFromCourse()
+                withAnimation(.easeOut(duration: 0.16)) {
+                    isEditing = true
+                }
+            }
+            .buttonStyle(.bordered)
+            .fixedSize()
         }
     }
 
@@ -124,7 +197,9 @@ struct CourseDetailView: View {
             HStack(spacing: 10) {
                 editField(store.L("Tên môn học", "Course Name"), text: $nameDraft, placeholder: store.L("Bắt buộc", "Required"))
                 editField(store.L("Mã môn học", "Course Code"), text: $codeDraft, placeholder: "INT3306")
-                    .frame(width: 140)
+                    .frame(width: 120)
+                editField(store.L("Alias", "Alias"), text: $aliasDraft, placeholder: "CAL")
+                    .frame(width: 78)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(store.L("Tín chỉ", "Credits"))
                         .font(.caption)
@@ -209,6 +284,47 @@ struct CourseDetailView: View {
             Divider()
 
             HStack(spacing: DesignTokens.spaceM) {
+                Picker(store.L("Khoa / Hệ ca học", "Shift Track"), selection: Binding(
+                    get: { departmentTrackIDDraft },
+                    set: { newValue in
+                        departmentTrackIDDraft = newValue
+                        commitMetadataEdits()
+                    }
+                )) {
+                    Text(store.L("Theo hồ sơ mặc định", "Use Default Profile Track")).tag(Optional<String>.none)
+                    ForEach(store.data.shiftSchedules) { track in
+                        Text(track.name).tag(Optional(track.id))
+                    }
+                }
+                .frame(maxWidth: 260)
+
+                Stepper(value: Binding(
+                    get: { Int(absenceLimitDraft.rounded()) },
+                    set: { newValue in
+                        absenceLimitDraft = Double(newValue)
+                        commitMetadataEdits()
+                    }
+                ), in: 0...100, step: 5) {
+                    Text(store.L("Ngưỡng vắng: \(Int(absenceLimitDraft))%", "Absence Limit: \(Int(absenceLimitDraft))%"))
+                        .font(.callout)
+                        .monospacedDigit()
+                }
+
+                Toggle(store.L("Tính vắng có phép (0,5)", "Count Excused (0.5)"), isOn: Binding(
+                    get: { excusedWeightDraft > 0 },
+                    set: { enabled in
+                        excusedWeightDraft = enabled ? 0.5 : 0
+                        commitMetadataEdits()
+                    }
+                ))
+                .toggleStyle(.checkbox)
+
+                Spacer(minLength: 0)
+            }
+
+            Divider()
+
+            HStack(spacing: DesignTokens.spaceM) {
                 Text(store.L("Chế độ tính điểm", "Grading Mode"))
                     .font(.callout.weight(.medium))
                     .foregroundStyle(.secondary)
@@ -228,7 +344,7 @@ struct CourseDetailView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(width: 250)
+                .fixedSize()
             }
 
             Toggle(
@@ -262,32 +378,122 @@ struct CourseDetailView: View {
     }
 
     private func lectureFieldsRow(roomWidth: CGFloat) -> some View {
-        HStack(spacing: 8) {
-            editField(store.L("GV lí thuyết", "Lecture Instructor"), text: $lectureLecturerDraft, placeholder: store.L("Tùy chọn", "Optional"))
-            editField(store.L("Phòng LT", "Lecture Room"), text: $lectureRoomDraft, placeholder: "C802")
-                .frame(width: roomWidth)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                editField(store.L("GV lí thuyết", "Lecture Instructor"), text: $lectureLecturerDraft, placeholder: store.L("Tùy chọn", "Optional"))
+                editField(store.L("Phòng LT", "Lecture Room"), text: $lectureRoomDraft, placeholder: "C802")
+                    .frame(width: roomWidth)
+            }
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(store.L("Thứ LT", "Lec Day"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Picker(store.L("Thứ LT", "Lec Day"), selection: Binding(
+                        get: { lectureWeekdayDraft },
+                        set: { lectureWeekdayDraft = $0; commitMetadataEdits() }
+                    )) {
+                        Text("–").tag(Optional<Int>.none)
+                        ForEach(ScheduleWeekday.allCases) { day in
+                            Text(day.localizedTitle(for: store.language)).tag(Optional(day.rawValue))
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 105)
+                }
+                editField(store.L("Ca LT", "Lec Shift"), text: $lectureShiftDraft, placeholder: "Ca 2 / Ca 4-5")
+                    .frame(width: 115)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(store.L("Số buổi LT", "Lec Sessions"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    OptionalIntDraftField(
+                        placeholder: "15",
+                        value: plannedLectureDraft,
+                        minValue: 0,
+                        maxValue: 60,
+                        alignment: .trailing,
+                        accessibilityLabel: store.L("Tổng số buổi lí thuyết", "Planned Lecture Sessions")
+                    ) { newVal in
+                        plannedLectureDraft = newVal
+                        commitMetadataEdits()
+                    }
+                }
+                .frame(width: 72)
+                Spacer(minLength: 0)
+            }
         }
     }
 
     private func practiceFieldsRow(roomWidth: CGFloat) -> some View {
-        HStack(spacing: 8) {
-            editField(store.L("GV thực hành", "Practice Instructor"), text: $practiceLecturerDraft, placeholder: store.L("Tùy chọn", "Optional"))
-            editField(store.L("Phòng TH", "Practice Room"), text: $practiceRoomDraft, placeholder: "C402")
-                .frame(width: roomWidth)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                editField(store.L("GV thực hành", "Practice Instructor"), text: $practiceLecturerDraft, placeholder: store.L("Tùy chọn", "Optional"))
+                editField(store.L("Phòng TH", "Practice Room"), text: $practiceRoomDraft, placeholder: "C402")
+                    .frame(width: roomWidth)
+            }
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(store.L("Thứ TH", "Tut Day"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Picker(store.L("Thứ TH", "Tut Day"), selection: Binding(
+                        get: { practiceWeekdayDraft },
+                        set: { practiceWeekdayDraft = $0; commitMetadataEdits() }
+                    )) {
+                        Text("–").tag(Optional<Int>.none)
+                        ForEach(ScheduleWeekday.allCases) { day in
+                            Text(day.localizedTitle(for: store.language)).tag(Optional(day.rawValue))
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 105)
+                }
+                editField(store.L("Ca TH", "Tut Shift"), text: $practiceShiftDraft, placeholder: "Ca 3")
+                    .frame(width: 115)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(store.L("Số buổi TH", "Tut Sessions"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    OptionalIntDraftField(
+                        placeholder: "15",
+                        value: plannedPracticeDraft,
+                        minValue: 0,
+                        maxValue: 60,
+                        alignment: .trailing,
+                        accessibilityLabel: store.L("Tổng số buổi thực hành", "Planned Tutorial Sessions")
+                    ) { newVal in
+                        plannedPracticeDraft = newVal
+                        commitMetadataEdits()
+                    }
+                }
+                .frame(width: 72)
+                Spacer(minLength: 0)
+            }
         }
     }
 
     private func syncDraftsFromCourse() {
         nameDraft = course.name
         codeDraft = course.code
+        aliasDraft = course.alias
         groupDraft = course.group
         subGroupDraft = course.subGroup
+        departmentTrackIDDraft = course.departmentTrackID
         hasLectureDraft = course.hasLecture
         hasPracticeDraft = course.hasPractice
         lectureLecturerDraft = course.lectureLecturer
         lectureRoomDraft = course.lectureRoom
+        lectureWeekdayDraft = course.lectureWeekday
+        lectureShiftDraft = course.lectureShiftCode
+        plannedLectureDraft = course.plannedLectureCount > 0 ? course.plannedLectureCount : nil
         practiceLecturerDraft = course.practiceLecturer
         practiceRoomDraft = course.practiceRoom
+        practiceWeekdayDraft = course.practiceWeekday
+        practiceShiftDraft = course.practiceShiftCode
+        plannedPracticeDraft = course.plannedPracticeCount > 0 ? course.plannedPracticeCount : nil
+        absenceLimitDraft = course.absenceLimitPercent
+        excusedWeightDraft = course.excusedAbsencePenaltyWeight
         creditsDraft = course.credits
         excludeFromCumulativeGPADraft = course.excludeFromCumulativeGPA
     }
@@ -298,21 +504,32 @@ struct CourseDetailView: View {
         store.updateCourseFromForm(
             courseID: course.id,
             payload: CourseFormPayload(
-            semesterID: semester.id,
-            name: trimmedName,
-            code: codeDraft,
-            group: groupDraft,
-            subGroup: subGroupDraft,
-            credits: creditsDraft,
-            hasLecture: hasLectureDraft,
-            hasPractice: hasPracticeDraft,
-            lectureLecturer: lectureLecturerDraft,
-            lectureRoom: lectureRoomDraft,
-            practiceLecturer: practiceLecturerDraft,
-            practiceRoom: practiceRoomDraft,
-            mode: course.mode,
-            customComponents: nil,
-            excludeFromCumulativeGPA: excludeFromCumulativeGPADraft)
+                semesterID: semester.id,
+                name: trimmedName,
+                code: codeDraft,
+                group: groupDraft,
+                subGroup: subGroupDraft,
+                credits: creditsDraft,
+                hasLecture: hasLectureDraft,
+                hasPractice: hasPracticeDraft,
+                lectureLecturer: lectureLecturerDraft,
+                lectureRoom: lectureRoomDraft,
+                practiceLecturer: practiceLecturerDraft,
+                practiceRoom: practiceRoomDraft,
+                mode: course.mode,
+                customComponents: nil,
+                excludeFromCumulativeGPA: excludeFromCumulativeGPADraft,
+                alias: aliasDraft,
+                departmentTrackID: .some(departmentTrackIDDraft),
+                lectureWeekday: .some(lectureWeekdayDraft),
+                lectureShiftCode: lectureShiftDraft,
+                plannedLectureCount: plannedLectureDraft ?? 0,
+                practiceWeekday: .some(practiceWeekdayDraft),
+                practiceShiftCode: practiceShiftDraft,
+                plannedPracticeCount: plannedPracticeDraft ?? 0,
+                absenceLimitPercent: absenceLimitDraft,
+                excusedAbsencePenaltyWeight: excusedWeightDraft
+            )
         )
     }
 
@@ -341,7 +558,7 @@ struct CourseDetailView: View {
             let summary = store.gamifySummary(for: course)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(GradeFormatter.formatScore(summary.grade, minFractionDigits: 1, maxFractionDigits: 1))
-                    .font(.system(size: 40, weight: .bold))
+                    .font(.system(size: heroScoreSize, weight: .bold))
                     .monospacedDigit()
                     .contentTransition(.numericText())
                 Text("/ 10")
@@ -351,9 +568,10 @@ struct CourseDetailView: View {
         } else {
             let summary = store.weightedSummary(for: course)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(GradeFormatter.formatScore(summary.accumulatedScore, minFractionDigits: 1, maxFractionDigits: 1))
-                    .font(.system(size: 40, weight: .bold))
+                Text(summary.enteredCount == 0 ? "-" : GradeFormatter.formatScore(summary.accumulatedScore, minFractionDigits: 1, maxFractionDigits: 1))
+                    .font(.system(size: heroScoreSize, weight: .bold))
                     .monospacedDigit()
+                    .foregroundStyle(summary.enteredCount == 0 ? Color.secondary : Color.primary)
                     .contentTransition(.numericText())
                 Text("/ 10")
                     .font(.body)

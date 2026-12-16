@@ -9,10 +9,10 @@
 
 ## Nghiệp vụ lõi và dữ liệu
 
-- `Sources/GradeCalculatorCore` là nguồn quy tắc tính toán duy nhất cho cả macOS và iOS. Mọi thay đổi công thức tính điểm, quy đổi GPA hệ 4 hoặc cơ chế lưu trữ phải nằm trong module này kèm kiểm thử đơn vị trong `Tests/GradeCalculatorTests`.
-- Giữ nguyên ba chế độ tính điểm (Mặc định, Gamify hỗ trợ 1 chữ số thập phân cho cả điểm và XP, Custom) cùng thang quy đổi điểm chữ và GPA hệ 4 hiện hành trừ khi người dùng yêu cầu đổi.
+- `Sources/GradeCalculatorCore` là nguồn quy tắc tính toán duy nhất cho cả macOS và iOS. Mọi thay đổi công thức tính điểm, quy đổi GPA hệ 4, quy tắc chuyên cần/lịch biểu hoặc cơ chế lưu trữ phải nằm trong module này kèm kiểm thử đơn vị trong `Tests/GradeCalculatorTests`.
+- Giữ nguyên ba chế độ tính điểm (Mặc định, Gamify hỗ trợ 1 chữ số thập phân cho cả điểm và XP, Custom) cùng thang quy đổi điểm chữ và GPA hệ 4 hiện hành trừ khi người dùng yêu cầu đổi. Ghi điểm và điểm danh là 2 tính năng hoàn toàn độc lập: trạng thái điểm danh không bao giờ tự tính hay tác động đến đầu điểm Chuyên cần hoặc GPA.
 - Mọi đầu điểm thành phần, điểm tổng kết môn và điểm quy đổi Gamify khi tính toán luôn được làm tròn đến 1 chữ số thập phân theo quy tắc nửa lên (`< 0.05` làm tròn xuống, `>= 0.05` làm tròn lên, ví dụ `4.95 -> 5.0 -> Đạt`) trước khi nhân hệ số, quy đổi điểm chữ và tính GPA; giá trị người dùng nhập ở ô điểm thành phần vẫn giữ nguyên không tự sửa khi lưu.
-- Bảo toàn tương thích ngược với tệp `store.json` hiện có (`~/Library/Application Support/GradeCalculator/store.json` trên Mac). Khi thêm trường mới vào mô hình, luôn dùng `decodeIfPresent` với giá trị mặc định an toàn; không tự ý ghi đè khi tệp bị lỗi đọc.
+- Bảo toàn tương thích ngược với tệp `store.json` hiện có (`~/Library/Application Support/HANUStudentDashboard/store.json` trên Mac, tự sao chép 1 lần từ `GradeCalculator/store.json` cũ nếu chưa có tệp mới). Khi thêm trường mới vào mô hình, luôn dùng `decodeIfPresent` với giá trị mặc định an toàn; không tự ý ghi đè khi tệp bị lỗi đọc.
 - Không đưa dữ liệu điểm cá nhân (`store.json`), bí mật, token, file `.env` hay chứng chỉ ký (`.p12`, `.mobileprovision`) vào kho Git. Dùng dữ liệu giả khi viết kiểm thử.
 
 ## Giao diện SwiftUI

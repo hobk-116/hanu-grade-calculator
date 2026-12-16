@@ -88,7 +88,7 @@ with tempfile.TemporaryDirectory() as tmp:
         entries.append(entry)
     manifest = {"formatVersion": 1, "fromVersion": from_version, "fromBuild": from_build, "toVersion": to_version, "toBuild": to_build, "appBundleName": new.name, "entries": entries}
     (stage / "delta-manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    output = (args.output or Path(f"build/GradeCalculator-{from_version}-to-{to_version}-macOS.delta.zip")).resolve()
+    output = (args.output or Path(f"build/HANUStudentDashboard-{from_version}-to-{to_version}-macOS.delta.zip")).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["/usr/bin/ditto", "-c", "-k", "--sequesterRsrc", str(stage), str(output)], check=True)
     print(f"Gói Delta: {output}\nDung lượng: {output.stat().st_size} byte")

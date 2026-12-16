@@ -2,7 +2,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "GradeCalculator",
+    name: "HANUStudentDashboard",
     platforms: [
         .macOS(.v14),
         .iOS(.v17)
@@ -13,8 +13,8 @@ let package = Package(
             targets: ["GradeCalculatorCore"]
         ),
         .executable(
-            name: "GradeCalculator",
-            targets: ["GradeCalculator"]
+            name: "HANUStudentDashboard",
+            targets: ["HANUStudentDashboard"]
         )
     ],
     targets: [
@@ -23,7 +23,7 @@ let package = Package(
             path: "Sources/GradeCalculatorCore"
         ),
         .executableTarget(
-            name: "GradeCalculator",
+            name: "HANUStudentDashboard",
             dependencies: ["GradeCalculatorCore"],
             path: "Sources/GradeCalculator"
         ),

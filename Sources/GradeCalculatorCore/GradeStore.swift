@@ -1,6 +1,12 @@
 import Foundation
 import Observation
 
+public enum PrimaryNavigationSection: String, Equatable, Sendable {
+    case dashboard
+    case schedule
+    case curriculum
+}
+
 @MainActor
 @Observable
 public final class GradeStore {
@@ -14,6 +20,7 @@ public final class GradeStore {
             AppLocalization.currentLanguage = language
         }
     }
+    public var activeSection: PrimaryNavigationSection = .dashboard
     public var selectedCourseID: UUID?
     public var selectedSemesterID: UUID?
     public var storageWarning: String?
@@ -72,11 +79,11 @@ public final class GradeStore {
         bookmarkDefaults: UserDefaults = .standard,
         gistTokenStorage: any GistTokenStorage = KeychainGistTokenStorage(),
         gistClient: any GistRemoteClient = GitHubGistHTTPClient(),
-        gistMetadataPrefix: String = "GradeCalculator.gistSync",
+        gistMetadataPrefix: String = "HANUStudentDashboard.gistSync",
         languageKey: String = AppLocalization.defaultDefaultsKey,
         cloudSecretStorage: any CloudSyncSecretStorage = KeychainCloudSyncSecretStorage(),
         cloudClient: any CloudVaultRemoteClient = CloudflareVaultHTTPClient(),
-        cloudMetadataPrefix: String = "GradeCalculator.cloudSync",
+        cloudMetadataPrefix: String = "HANUStudentDashboard.cloudSync",
         defaultCloudServerURL: URL? = nil
     ) {
         self.languageDefaults = bookmarkDefaults
@@ -85,6 +92,7 @@ public final class GradeStore {
         self.language = initialLanguage
         AppLocalization.currentLanguage = initialLanguage
 
+        let isUsingDefaultStorage = (storageURL == nil)
         let resolvedURL = storageURL ?? Self.defaultStorageURL()
         self.storageURL = resolvedURL
         self.gistMetadata = GistSyncMetadataStorage(
@@ -115,13 +123,30 @@ public final class GradeStore {
         self.encoder = encoder
         self.decoder = JSONDecoder()
 
+        var migrationWarning: String?
+        var migrationLocked = false
+        if isUsingDefaultStorage {
+            let migration = Self.migrateLegacyStoreIfNeeded(
+                from: Self.legacyStorageURL(),
+                to: resolvedURL,
+                decoder: decoder
+            )
+            migrationWarning = migration.warning
+            migrationLocked = migration.lockPersistence
+        }
+
         let loadResult = Self.loadData(from: resolvedURL, decoder: decoder, presenter: nil)
         self.data = loadResult.data
-        self.storageWarning = loadResult.warning
-        self.isPersistenceLocked = loadResult.lockPersistence
+        if let loadWarning = loadResult.warning, let migrationWarning {
+            self.storageWarning = "\(migrationWarning) \(loadWarning)"
+        } else {
+            self.storageWarning = loadResult.warning ?? migrationWarning
+        }
+        self.isPersistenceLocked = loadResult.lockPersistence || migrationLocked
         let initialSemester = Self.resolveCurrentSemester(in: loadResult.data.semesters, referenceDate: Date(), preferredID: nil, calendar: .current)
         self.selectedSemesterID = initialSemester?.id
         self.selectedCourseID = nil
+        self.activeSection = .dashboard
 
         let savedGistID = gistMetadata.gistID.trimmingCharacters(in: .whitespacesAndNewlines)
         if !savedGistID.isEmpty {
@@ -139,8 +164,69 @@ public final class GradeStore {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory())
         return appSupport
+            .appendingPathComponent("HANUStudentDashboard", isDirectory: true)
+            .appendingPathComponent("store.json")
+    }
+
+    public static func legacyStorageURL() -> URL {
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSTemporaryDirectory())
+        return appSupport
             .appendingPathComponent("GradeCalculator", isDirectory: true)
             .appendingPathComponent("store.json")
+    }
+
+    /// Di chuyển 1 lần (chỉ sao chép, giữ nguyên bản cũ làm dự phòng) khi chuyển từ GradeCalculator sang HANUStudentDashboard.
+    /// Ghi độc quyền (.withoutOverwriting) trong phối hợp tệp để không bao giờ ghi đè store.json đích vừa được tạo song song.
+    @discardableResult
+    public static func migrateLegacyStoreIfNeeded(
+        from legacyURL: URL,
+        to targetURL: URL,
+        decoder: JSONDecoder = JSONDecoder()
+    ) -> (didMigrate: Bool, warning: String?, lockPersistence: Bool) {
+        let fm = FileManager.default
+        guard !fm.fileExists(atPath: targetURL.path),
+              fm.fileExists(atPath: legacyURL.path) else {
+            return (false, nil, false)
+        }
+
+        do {
+            guard let raw = try CoordinatedFileIO.coordinatedRead(at: legacyURL, presenter: nil) else {
+                return (false, nil, false)
+            }
+            _ = try decoder.decode(AppData.self, from: raw)
+
+            let folder = targetURL.deletingLastPathComponent()
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+
+            var coordError: NSError?
+            var writeError: Error?
+            var alreadyExists = false
+
+            let coordinator = NSFileCoordinator(filePresenter: nil)
+            coordinator.coordinate(writingItemAt: targetURL, options: [], error: &coordError) { coordinatedURL in
+                do {
+                    try raw.write(to: coordinatedURL, options: .withoutOverwriting)
+                } catch let err as CocoaError where err.code == .fileWriteFileExists {
+                    alreadyExists = true
+                } catch {
+                    writeError = error
+                }
+            }
+
+            if alreadyExists {
+                return (false, nil, false)
+            }
+            if let coordError { throw coordError }
+            if let writeError { throw writeError }
+            return (true, nil, false)
+        } catch {
+            let warning = AppLocalization.pick(
+                "Phát hiện tệp dữ liệu cũ từ Tính điểm nhưng không thể di chuyển an toàn (\(error.localizedDescription)). Đã tạm khóa tự động ghi đè để bảo vệ dữ liệu.",
+                "Found legacy Grade Calculator data but could not migrate safely (\(error.localizedDescription)). Auto-save has been locked to protect your data."
+            )
+            return (false, warning, true)
+        }
     }
 
     static func loadData(
@@ -316,12 +402,22 @@ public final class GradeStore {
 
     // MARK: - Selection & Undo
 
+    public func selectDashboard() {
+        activeSection = .dashboard
+    }
+
+    public func selectSchedule() {
+        activeSection = .schedule
+    }
+
     public func selectSemester(id: UUID) {
+        activeSection = .curriculum
         selectedSemesterID = id
         selectedCourseID = nil
     }
 
     public func selectCourse(id: UUID) {
+        activeSection = .curriculum
         selectedCourseID = id
         selectedSemesterID = semester(containingCourseID: id)?.id
     }

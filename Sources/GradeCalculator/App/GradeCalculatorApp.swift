@@ -89,7 +89,7 @@ struct GradeCalculatorApp: App {
                 showNewCourseSheet: $showNewCourseSheet,
                 showPresetSettingsSheet: $showPresetSettingsSheet
             )
-            .frame(minWidth: 780, minHeight: 520)
+            .frame(minWidth: 860, minHeight: 560)
             .onAppear {
                 appDelegate.store = store
                 UserDefaults.standard.set([store.language.rawValue], forKey: "AppleLanguages")
@@ -112,7 +112,7 @@ struct GradeCalculatorApp: App {
                 appDelegate.localizeMainMenu(for: newLanguage)
             }
         }
-        .defaultSize(width: 980, height: 660)
+        .defaultSize(width: 1180, height: 760)
         .commands {
             CommandGroup(after: .appInfo) {
                 Button(store.L("Kiểm tra cập nhật…", "Check for Updates…")) {
@@ -130,6 +130,11 @@ struct GradeCalculatorApp: App {
                     showNewSemesterSheet = true
                 }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
+
+                Button(store.L("Sự kiện / Hạn nộp mới", "New Event / Deadline")) {
+                    NotificationCenter.default.post(name: .requestNewEvent, object: nil)
+                }
+                .keyboardShortcut("n", modifiers: [.command, .option])
             }
             CommandGroup(replacing: .undoRedo) {
                 Button(store.L("Hoàn tác", "Undo")) {
@@ -167,6 +172,7 @@ struct GradeCalculatorApp: App {
 
 extension Notification.Name {
     static let requestNewCourse = Notification.Name("requestNewCourse")
+    static let requestNewEvent = Notification.Name("requestNewEvent")
     static let requestToggleEditCourse = Notification.Name("requestToggleEditCourse")
     static let requestSearchCourses = Notification.Name("requestSearchCourses")
 }

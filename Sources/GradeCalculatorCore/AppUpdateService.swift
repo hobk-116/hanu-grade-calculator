@@ -63,7 +63,7 @@ public struct GitHubReleaseHTTPClient: UpdateRemoteClient {
         guard UpdateSecurityPolicy.isAllowedDownloadURL(url) else { throw UpdateCheckError.disallowedURL }
         var request = URLRequest(url: url)
         request.setValue(accept, forHTTPHeaderField: "Accept")
-        request.setValue("GradeCalculator/\(AppVersion.current().shortString)", forHTTPHeaderField: "User-Agent")
+        request.setValue("HANUStudentDashboard/\(AppVersion.current().shortString)", forHTTPHeaderField: "User-Agent")
         if let etag { request.setValue(etag, forHTTPHeaderField: "If-None-Match") }
         do {
             let delegate = AllowedHostRedirectDelegate()
@@ -92,7 +92,7 @@ public struct GitHubReleaseHTTPClient: UpdateRemoteClient {
         let full = assets.first { $0.name.hasSuffix("-macOS.zip") && !$0.name.hasSuffix(".delta.zip") }?.artifact
         let ipa = assets.first { $0.name.hasSuffix(".ipa") }?.artifact
         let deltas: [DeltaUpdateArtifact] = assets.compactMap { asset in
-            let prefix = "GradeCalculator-"
+            let prefix = "HANUStudentDashboard-"
             let suffix = "-macOS.delta.zip"
             guard asset.name.hasPrefix(prefix), asset.name.hasSuffix(suffix) else { return nil }
             let middle = asset.name.dropFirst(prefix.count).dropLast(suffix.count)
@@ -183,7 +183,7 @@ public enum UpdateCheckState: Equatable, Sendable {
     private var checkGeneration = 0
     private var manualInFlight = false
     private func key(_ name: String) -> String { "\(prefix).\(name)" }
-    public init(userDefaults: UserDefaults = .standard, prefix: String = "GradeCalculator.updates",
+    public init(userDefaults: UserDefaults = .standard, prefix: String = "HANUStudentDashboard.updates",
                 client: any UpdateRemoteClient = GitHubReleaseHTTPClient(), currentVersion: AppVersion = .current(),
                 now: @escaping () -> Date = Date.init) {
         self.defaults = userDefaults; self.prefix = prefix; self.client = client; self.currentVersion = currentVersion; self.now = now

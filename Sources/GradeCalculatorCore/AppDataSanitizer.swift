@@ -22,6 +22,10 @@ extension GradeStore {
             clean.gamifyPreset.tiers.sort { $0.minXP < $1.minXP }
         }
 
+        if clean.shiftSchedules.isEmpty {
+            clean.shiftSchedules = DepartmentShiftTrack.defaultTracks
+        }
+
         for sIdx in clean.semesters.indices {
             for cIdx in clean.semesters[sIdx].courses.indices {
                 if let credits = clean.semesters[sIdx].courses[cIdx].credits {
@@ -49,6 +53,33 @@ extension GradeStore {
                         clean.semesters[sIdx].courses[cIdx].components[compIdx].score = score.isFinite
                             ? min(10, max(0, score))
                             : nil
+                    }
+                }
+                let rawLimit = clean.semesters[sIdx].courses[cIdx].absenceLimitPercent
+                clean.semesters[sIdx].courses[cIdx].absenceLimitPercent = rawLimit.isFinite ? min(100, max(0, rawLimit)) : 20
+                let rawExcused = clean.semesters[sIdx].courses[cIdx].excusedAbsencePenaltyWeight
+                clean.semesters[sIdx].courses[cIdx].excusedAbsencePenaltyWeight = rawExcused.isFinite ? min(2, max(0, rawExcused)) : 0
+                clean.semesters[sIdx].courses[cIdx].plannedLectureCount = max(0, clean.semesters[sIdx].courses[cIdx].plannedLectureCount)
+                clean.semesters[sIdx].courses[cIdx].plannedPracticeCount = max(0, clean.semesters[sIdx].courses[cIdx].plannedPracticeCount)
+                let (normStart, normEnd) = Semester.normalizedDateRange(
+                    start: clean.semesters[sIdx].courses[cIdx].startDate,
+                    end: clean.semesters[sIdx].courses[cIdx].endDate
+                )
+                clean.semesters[sIdx].courses[cIdx].startDate = normStart
+                clean.semesters[sIdx].courses[cIdx].endDate = normEnd
+                if let w = clean.semesters[sIdx].courses[cIdx].lectureWeekday, !(1...7).contains(w) {
+                    clean.semesters[sIdx].courses[cIdx].lectureWeekday = nil
+                }
+                if let w = clean.semesters[sIdx].courses[cIdx].practiceWeekday, !(1...7).contains(w) {
+                    clean.semesters[sIdx].courses[cIdx].practiceWeekday = nil
+                }
+                clean.semesters[sIdx].courses[cIdx].deletedOccurrenceKeys = Array(
+                    Set(clean.semesters[sIdx].courses[cIdx].deletedOccurrenceKeys)
+                ).sorted()
+                for eIdx in clean.semesters[sIdx].courses[cIdx].events.indices {
+                    if let end = clean.semesters[sIdx].courses[cIdx].events[eIdx].endDate,
+                       end < clean.semesters[sIdx].courses[cIdx].events[eIdx].startDate {
+                        clean.semesters[sIdx].courses[cIdx].events[eIdx].endDate = clean.semesters[sIdx].courses[cIdx].events[eIdx].startDate
                     }
                 }
             }
