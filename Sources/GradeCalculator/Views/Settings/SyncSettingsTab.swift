@@ -11,6 +11,7 @@ private enum CloudAuthTab: Int, CaseIterable, Identifiable {
 
 struct SyncSettingsTab: View {
     @Bindable var store: GradeStore
+    var isEmbedded: Bool = false
 
     // Cloud Sync state
     @State private var authTab: CloudAuthTab = .signIn
@@ -45,36 +46,15 @@ struct SyncSettingsTab: View {
     @State private var confirmDisconnectGist = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: DesignTokens.spaceM) {
-                cloudSyncSection
-
-                Divider()
-
-                DisclosureGroup(isExpanded: $isGistExpanded) {
-                    gistSyncSection
-                        .padding(.top, DesignTokens.spaceS)
-                } label: {
-                    HStack(spacing: DesignTokens.spaceS) {
-                        Image(systemName: "arrow.triangle.branch")
-                            .foregroundStyle(.secondary)
-                        Text(store.L(
-                            "Di chuyển dữ liệu cũ từ GitHub Secret Gist",
-                            "Legacy Migration: GitHub Secret Gist"
-                        ))
-                            .font(.callout.weight(.semibold))
-                        if store.isGistSyncConfigured {
-                            Text(store.L("Đang bật", "Active"))
-                                .font(.caption2.weight(.medium))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color.accentColor.opacity(0.15))
-                                .clipShape(Capsule())
-                        }
-                    }
+        Group {
+            if isEmbedded {
+                syncContent
+            } else {
+                ScrollView {
+                    syncContent
+                        .padding(DesignTokens.spaceS)
                 }
             }
-            .padding(DesignTokens.spaceS)
         }
         .onAppear {
             if gistIDInput.isEmpty && !store.gistID.isEmpty {
@@ -149,6 +129,37 @@ struct SyncSettingsTab: View {
                 "Dữ liệu hiện có trên Mac và Secret Gist trên GitHub đều được giữ nguyên.",
                 "Existing data on your Mac and the Secret Gist on GitHub will be preserved."
             ))
+        }
+    }
+
+    private var syncContent: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.spaceM) {
+            cloudSyncSection
+
+            Divider()
+
+            DisclosureGroup(isExpanded: $isGistExpanded) {
+                gistSyncSection
+                    .padding(.top, DesignTokens.spaceS)
+            } label: {
+                HStack(spacing: DesignTokens.spaceS) {
+                    Image(systemName: "arrow.triangle.branch")
+                        .foregroundStyle(.secondary)
+                    Text(store.L(
+                        "Di chuyển dữ liệu cũ từ GitHub Secret Gist",
+                        "Legacy Migration: GitHub Secret Gist"
+                    ))
+                        .font(.callout.weight(.semibold))
+                    if store.isGistSyncConfigured {
+                        Text(store.L("Đang bật", "Active"))
+                            .font(.caption2.weight(.medium))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.accentColor.opacity(0.15))
+                            .clipShape(Capsule())
+                    }
+                }
+            }
         }
     }
 

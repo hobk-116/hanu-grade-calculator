@@ -13,6 +13,7 @@ public extension GradeStore {
             endDate: endDate
         )
         data.semesters.append(semester)
+        data.semesters = Semester.sortedByDefaultOrder(data.semesters)
         selectedSemesterID = semester.id
         selectedCourseID = nil
         _ = save()
@@ -32,6 +33,7 @@ public extension GradeStore {
         let range = Semester.normalizedDateRange(start: startDate, end: endDate)
         data.semesters[idx].startDate = range.start
         data.semesters[idx].endDate = range.end
+        data.semesters = Semester.sortedByDefaultOrder(data.semesters)
         _ = autoCompleteEndedGamifyCourses()
         _ = save()
     }

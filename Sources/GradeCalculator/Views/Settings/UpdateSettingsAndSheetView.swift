@@ -5,6 +5,7 @@ struct UpdateSettingsTab: View {
     @Bindable var store: GradeStore
     @Bindable var updateChecker: AppUpdateChecker
     @Bindable var updateCoordinator: MacUpdateCoordinator
+    var isEmbedded: Bool = false
     @State private var installError: String?
 
     private func size(_ bytes: Int64) -> String {
@@ -12,38 +13,46 @@ struct UpdateSettingsTab: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Label(store.L("Phiên bản \(updateChecker.currentVersion.displayString)", "Version \(updateChecker.currentVersion.displayString)"), systemImage: "app.badge")
-                    .font(.headline)
-                    .monospacedDigit()
-                Toggle(store.L("Tự động kiểm tra cập nhật khi mở ứng dụng", "Automatically check for updates on launch"), isOn: $updateChecker.autoCheckEnabled)
-                if let date = updateChecker.lastCheckedAt {
-                    Text(store.L(
-                        "Kiểm tra gần nhất: \(date.formatted(Date.FormatStyle(date: .numeric, time: .shortened).locale(store.language.locale)))",
-                        "Last checked: \(date.formatted(Date.FormatStyle(date: .numeric, time: .shortened).locale(store.language.locale)))"
-                    ))
-                        .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+        if isEmbedded {
+            updateContent
+        } else {
+            ScrollView {
+                updateContent
+                    .padding(16)
+            }
+        }
+    }
+
+    private var updateContent: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Label(store.L("Phiên bản \(updateChecker.currentVersion.displayString)", "Version \(updateChecker.currentVersion.displayString)"), systemImage: "app.badge")
+                .font(.headline)
+                .monospacedDigit()
+            Toggle(store.L("Tự động kiểm tra cập nhật khi mở ứng dụng", "Automatically check for updates on launch"), isOn: $updateChecker.autoCheckEnabled)
+            if let date = updateChecker.lastCheckedAt {
+                Text(store.L(
+                    "Kiểm tra gần nhất: \(date.formatted(Date.FormatStyle(date: .numeric, time: .shortened).locale(store.language.locale)))",
+                    "Last checked: \(date.formatted(Date.FormatStyle(date: .numeric, time: .shortened).locale(store.language.locale)))"
+                ))
+                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            }
+            HStack {
+                Button(store.L("Kiểm tra cập nhật ngay", "Check for Updates Now")) {
+                    Task { await updateChecker.checkForUpdates(manual: true) }
                 }
-                HStack {
-                    Button(store.L("Kiểm tra cập nhật ngay", "Check for Updates Now")) {
-                        Task { await updateChecker.checkForUpdates(manual: true) }
-                    }
-                    if case .checking = updateChecker.state { ProgressView().controlSize(.small) }
-                    if case .upToDate = updateChecker.state {
-                        Text(store.L("Ứng dụng đã cập nhật.", "You're up to date.")).foregroundStyle(.secondary)
-                    }
-                }
-                if case let .failed(message) = updateChecker.state {
-                    Text(message).foregroundStyle(.red)
-                }
-                if let release = updateChecker.availableRelease {
-                    releaseDetails(release)
+                if case .checking = updateChecker.state { ProgressView().controlSize(.small) }
+                if case .upToDate = updateChecker.state {
+                    Text(store.L("Ứng dụng đã cập nhật.", "You're up to date.")).foregroundStyle(.secondary)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
+            if case let .failed(message) = updateChecker.state {
+                Text(message).foregroundStyle(.red)
+            }
+            if let release = updateChecker.availableRelease {
+                releaseDetails(release)
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func releaseDetails(_ release: ReleaseUpdateInfo) -> some View {

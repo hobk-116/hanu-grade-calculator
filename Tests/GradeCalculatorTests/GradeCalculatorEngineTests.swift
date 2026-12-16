@@ -702,9 +702,10 @@ struct GradeCalculatorEngineTests {
         let cgr = try #require(store.addCourse(toSemesterID: sem3.id, name: "Graphics", code: "61FIT3CGR", group: "", subGroup: "", mode: .standard, credits: 3, excludeFromCumulativeGPA: true))
         setAllScores(cgr, score: 10.0)
 
-        // GPA tích lũy chỉ tính: pop2 (3cr, 2.0) + cal1 (3cr, 1.0) = 6cr, TBTL = 1.5
+        // GPA tích lũy chỉ tính: pop2 (3cr, 2.0) + cal1 (3cr, 1.0) = 6cr, TBTL = 1.5; đạt từ D+ trở lên chỉ có pop2 (3cr)
         let cumulative = store.cumulativeGPASummary()
         #expect(cumulative.gradedCredits == 6)
+        #expect(cumulative.passedCredits == 3)
         #expect(cumulative.gradedCourseCount == 2)
         #expect(abs((cumulative.gpa4 ?? 0) - 1.5) < 0.001)
 
@@ -731,6 +732,7 @@ struct GradeCalculatorEngineTests {
         )
         let cumulativeAfter = store.cumulativeGPASummary()
         #expect(cumulativeAfter.gradedCredits == 9)
+        #expect(cumulativeAfter.passedCredits == 6)
         #expect(abs((cumulativeAfter.gpa4 ?? 0) - (21.0 / 9.0)) < 0.001)
 
         // Kiểm tra tương thích JSON cũ không có trường excludeFromCumulativeGPA
@@ -743,5 +745,52 @@ struct GradeCalculatorEngineTests {
         """.data(using: .utf8)!
         let decoded = try JSONDecoder().decode(Course.self, from: legacyJSON)
         #expect(decoded.excludeFromCumulativeGPA == false)
+    }
+
+    @Test("Sắp xếp học kỳ mặc định theo năm học rồi đến kỳ học (HK1/Fall -> HK2/Spring -> HK3/Summer)")
+    @MainActor
+    func defaultSemesterSortOrder() throws {
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("grade_sort_\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let store = GradeStore(storageURL: tempURL, bookmarkDefaults: defaults)
+        _ = store.addSemester(name: "Spring 2027", academicYear: "2026-2027")
+        _ = store.addSemester(name: "Summer 2026", academicYear: "2025-2026")
+        _ = store.addSemester(name: "Học kỳ 2", academicYear: "2024-2025")
+        _ = store.addSemester(name: "Fall 2026", academicYear: "2026-2027")
+        _ = store.addSemester(name: "Fall 2025", academicYear: "2025-2026")
+        _ = store.addSemester(name: "Học kỳ 1", academicYear: "2024-2025")
+        _ = store.addSemester(name: "Spring 2026", academicYear: "2025-2026")
+
+        let ordered = store.data.semesters.map { "\($0.academicYear)|\($0.name)" }
+        #expect(ordered == [
+            "2024-2025|Học kỳ 1",
+            "2024-2025|Học kỳ 2",
+            "2025-2026|Fall 2025",
+            "2025-2026|Spring 2026",
+            "2025-2026|Summer 2026",
+            "2026-2027|Fall 2026",
+            "2026-2027|Spring 2027"
+        ])
+
+        // Cùng năm học nhưng tên tùy ý -> sắp xếp theo startDate tăng dần, không xếp theo chữ cái
+        let cal = Calendar(identifier: .gregorian)
+        let sep = cal.date(from: DateComponents(year: 2027, month: 9, day: 1))!
+        let dec = cal.date(from: DateComponents(year: 2027, month: 12, day: 1))!
+        _ = store.addSemester(name: "Đợt A", academicYear: "2027-2028", startDate: dec, endDate: dec)
+        _ = store.addSemester(name: "Đợt Z", academicYear: "2027-2028", startDate: sep, endDate: sep)
+        let customYearNames = store.data.semesters
+            .filter { $0.academicYear == "2027-2028" }
+            .map(\.name)
+        #expect(customYearNames == ["Đợt Z", "Đợt A"])
+
+        let parsed = Semester.academicYearRange(from: "2025-2026")
+        #expect(parsed.start == 2025 && parsed.end == 2026)
+        #expect(Semester.formatAcademicYear(start: parsed.start, end: parsed.end) == "2025-2026")
     }
 }

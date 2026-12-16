@@ -9,7 +9,6 @@ struct IOSSettingsView: View {
     let updateChecker: AppUpdateChecker
     let isEmbeddedInTab: Bool
 
-    @State private var selectedSection = 0
     @State private var standardDraft: StandardPreset
     @State private var gamifyDraft: GamifyPreset
     @State private var pickerPresenter = IOSDocumentPickerPresenter()
@@ -68,41 +67,7 @@ struct IOSSettingsView: View {
     }
 
     private var settingsContent: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: DesignTokens.spaceS) {
-                Text(store.L("Ngôn ngữ", "Language"))
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Picker(store.L("Ngôn ngữ", "Language"), selection: $store.language) {
-                    ForEach(AppLanguage.allCases) { lang in
-                        Text(lang.flaggedTitle).tag(lang)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .frame(maxWidth: 230)
-                .accessibilityLabel(store.L("Ngôn ngữ ứng dụng", "App Language"))
-            }
-            .padding(.horizontal, DesignTokens.spaceM)
-            .padding(.top, DesignTokens.spaceS)
-
-            Picker(store.L("Mục cài đặt", "Settings Section"), selection: $selectedSection) {
-                Text(store.L("Đồng bộ", "Sync")).tag(0)
-                Text(store.L("Mặc định", "Default")).tag(1)
-                Text("Gamify").tag(2)
-                Text(store.L("Cập nhật", "Updates")).tag(3)
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, DesignTokens.spaceM)
-            .padding(.vertical, DesignTokens.spaceS)
-
-            switch selectedSection {
-            case 0: syncSettingsForm
-            case 1: standardPresetForm
-            case 2: gamifyPresetForm
-            default: IOSUpdateSettingsForm(updateChecker: updateChecker, language: store.language)
-            }
-        }
+        systemSettingsForm
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle(store.L("Cài đặt", "Settings"))
         .navigationBarTitleDisplayMode(.inline)
@@ -197,8 +162,72 @@ struct IOSSettingsView: View {
         }
     }
 
-    private var syncSettingsForm: some View {
+    private var standardSummary: String {
+        let pass = GradeFormatter.formatScore(store.data.standardPreset.passingScore)
+        let targetA = GradeFormatter.formatScore(store.data.standardPreset.gradeATargetScore)
+        return store.L("Qua môn \(pass) · Đạt A \(targetA)", "Pass \(pass) · Grade A \(targetA)")
+    }
+
+    private var gamifySummary: String {
+        let tiers = store.data.gamifyPreset.tiers.count
+        let passXP = GradeFormatter.formatScore(store.data.gamifyPreset.passingXP)
+        return store.L("\(tiers) hạng · Qua môn \(passXP) XP", "\(tiers) ranks · Pass \(passXP) XP")
+    }
+
+    private var systemSettingsForm: some View {
         Form {
+            Section(store.L("Chung", "General")) {
+                Picker(selection: $store.language) {
+                    ForEach(AppLanguage.allCases) { lang in
+                        Text(lang.flaggedTitle).tag(lang)
+                    }
+                } label: {
+                    Label(store.L("Ngôn ngữ", "Language"), systemImage: "globe")
+                }
+                .pickerStyle(.menu)
+                .accessibilityLabel(store.L("Ngôn ngữ ứng dụng", "App Language"))
+            }
+
+            Section(store.L("Thang điểm", "Grading")) {
+                NavigationLink {
+                    standardPresetForm
+                        .onAppear { standardDraft = store.data.standardPreset }
+                        .navigationTitle(store.L("Preset Mặc định", "Default Preset"))
+                        .navigationBarTitleDisplayMode(.inline)
+                } label: {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(store.L("Preset Mặc định (và Custom)", "Default (and Custom) Preset"))
+                            Text(standardSummary)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
+                    } icon: {
+                        Image(systemName: "slider.horizontal.3")
+                    }
+                }
+
+                NavigationLink {
+                    gamifyPresetForm
+                        .onAppear { gamifyDraft = store.data.gamifyPreset }
+                        .navigationTitle(store.L("Preset Gamify", "Gamify Preset"))
+                        .navigationBarTitleDisplayMode(.inline)
+                } label: {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(store.L("Preset Gamify (XP & Hạng)", "Gamify Preset (XP & Rank)"))
+                            Text(gamifySummary)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
+                    } icon: {
+                        Image(systemName: "trophy")
+                    }
+                }
+            }
+
             cloudSyncSection
 
             Section {
@@ -268,6 +297,8 @@ struct IOSSettingsView: View {
                         .textSelection(.enabled)
                 }
             }
+
+            IOSUpdateSettingsForm(updateChecker: updateChecker, language: store.language, isEmbedded: true)
         }
     }
 

@@ -265,6 +265,129 @@ public struct Semester: Identifiable, Codable, Equatable, Sendable {
         return calendar.startOfDay(for: referenceDate) > calendar.startOfDay(for: endDate)
     }
 
+    public static func sortedByDefaultOrder(_ semesters: [Semester]) -> [Semester] {
+        semesters.sorted(by: isOrderedBefore)
+    }
+
+    public static func isOrderedBefore(_ lhs: Semester, _ rhs: Semester) -> Bool {
+        let lhsKey = sortKey(for: lhs)
+        let rhsKey = sortKey(for: rhs)
+        if lhsKey.year != rhsKey.year {
+            return lhsKey.year < rhsKey.year
+        }
+        if lhsKey.term != rhsKey.term {
+            return lhsKey.term < rhsKey.term
+        }
+        if lhsKey.startDate != rhsKey.startDate {
+            return lhsKey.startDate < rhsKey.startDate
+        }
+        if lhsKey.endDate != rhsKey.endDate {
+            return lhsKey.endDate < rhsKey.endDate
+        }
+        return false
+    }
+
+    public static func academicYearRange(
+        from text: String,
+        referenceDate: Date = .now,
+        calendar: Calendar = .current
+    ) -> (start: Int, end: Int) {
+        let years = text.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
+        if years.count >= 2 {
+            let start = years[0]
+            let end = max(start, years[1])
+            return (start, end)
+        }
+        if let only = years.first {
+            return (only, only + 1)
+        }
+        let year = calendar.component(.year, from: referenceDate)
+        let month = calendar.component(.month, from: referenceDate)
+        let start = month >= 8 ? year : year - 1
+        return (start, start + 1)
+    }
+
+    public static func formatAcademicYear(start: Int, end: Int) -> String {
+        "\(start)-\(max(start, end))"
+    }
+
+    private struct SortKey {
+        let year: Int
+        let term: Int
+        let startDate: Date
+        let endDate: Date
+    }
+
+    private static func sortKey(for semester: Semester) -> SortKey {
+        let primaryDate = semester.startDate ?? semester.endDate
+        let year: Int = {
+            let parsed = parsedAcademicYearSortKey(semester.academicYear)
+            if parsed < Int.max - 1 {
+                return parsed
+            }
+            if let primaryDate {
+                return Calendar.current.component(.year, from: primaryDate)
+            }
+            return parsed
+        }()
+
+        let explicitTerm = parsedTermSortRank(semester.name)
+        let term: Int = {
+            if explicitTerm != Int.max {
+                return explicitTerm
+            }
+            if let primaryDate {
+                let month = Calendar.current.component(.month, from: primaryDate)
+                switch month {
+                case 8...12: return 1
+                case 1...5: return 2
+                default: return 3
+                }
+            }
+            return Int.max
+        }()
+
+        return SortKey(
+            year: year,
+            term: term,
+            startDate: primaryDate ?? .distantFuture,
+            endDate: semester.endDate ?? primaryDate ?? .distantFuture
+        )
+    }
+
+    private static func parsedAcademicYearSortKey(_ text: String) -> Int {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return Int.max }
+        let digits = trimmed.split(whereSeparator: { !$0.isNumber })
+        for token in digits {
+            if let value = Int(token) {
+                return value
+            }
+        }
+        return Int.max - 1
+    }
+
+    private static func parsedTermSortRank(_ name: String) -> Int {
+        let lower = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let rules: [(Int, [String])] = [
+            (1, ["học kỳ 1", "hoc ky 1", "hk1", "hk 1", "kỳ 1", "ky 1", "semester 1", "term 1", "fall", "autumn"]),
+            (2, ["học kỳ 2", "hoc ky 2", "hk2", "hk 2", "kỳ 2", "ky 2", "semester 2", "term 2", "spring"]),
+            (3, ["học kỳ 3", "hoc ky 3", "hk3", "hk 3", "kỳ 3", "ky 3", "semester 3", "term 3", "summer", "học kỳ hè", "hoc ky he", "kỳ hè", "ky he"]),
+            (4, ["học kỳ 4", "hoc ky 4", "hk4", "hk 4", "kỳ 4", "ky 4", "semester 4", "term 4", "winter"])
+        ]
+        for (rank, keywords) in rules {
+            if keywords.contains(where: { lower.contains($0) }) {
+                return rank
+            }
+        }
+        for token in lower.split(whereSeparator: { !$0.isNumber }) {
+            if let value = Int(token), (1...12).contains(value) {
+                return value
+            }
+        }
+        return Int.max
+    }
+
     public var formattedDateRange: String? {
         formattedDateRange(for: AppLocalization.currentLanguage)
     }

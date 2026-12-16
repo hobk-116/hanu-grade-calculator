@@ -8,18 +8,56 @@ struct IOSSemesterFormSheet: View {
     let onSave: (String, String, Date?, Date?) -> Void
 
     @State private var name = ""
-    @State private var academicYear = ""
+    @State private var startYear: Int
+    @State private var endYear: Int
     @State private var hasStartDate = false
     @State private var hasEndDate = false
     @State private var startDate = Date()
     @State private var endDate = Date()
+
+    init(semester: Semester?, onSave: @escaping (String, String, Date?, Date?) -> Void) {
+        self.semester = semester
+        self.onSave = onSave
+        let range = Semester.academicYearRange(from: semester?.academicYear ?? "")
+        _startYear = State(initialValue: range.start)
+        _endYear = State(initialValue: range.end)
+    }
+
+    private var availableStartYears: [Int] {
+        let lower = min(2015, startYear)
+        let upper = max(2035, startYear)
+        return Array(lower...upper)
+    }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section(AppLocalization.pick("Thông tin kỳ học", "Semester Info")) {
                     TextField(AppLocalization.pick("Tên kỳ học (vd: Spring 2027)", "Semester name (e.g. Spring 2027)"), text: $name)
-                    TextField(AppLocalization.pick("Năm học (vd: 2026-2027)", "Academic year (e.g. 2026-2027)"), text: $academicYear)
+                    HStack {
+                        Text(AppLocalization.pick("Năm học", "Academic Year"))
+                        Spacer()
+                        Picker(AppLocalization.pick("Từ năm", "Start Year"), selection: $startYear) {
+                            ForEach(availableStartYears, id: \.self) { year in
+                                Text(String(year)).tag(year)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .labelsHidden()
+                        .monospacedDigit()
+
+                        Text("-")
+                            .foregroundStyle(.secondary)
+
+                        Picker(AppLocalization.pick("Đến năm", "End Year"), selection: $endYear) {
+                            ForEach(startYear...(startYear + 5), id: \.self) { year in
+                                Text(String(year)).tag(year)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .labelsHidden()
+                        .monospacedDigit()
+                    }
                     Toggle(AppLocalization.pick("Có ngày bắt đầu", "Has start date"), isOn: $hasStartDate)
                     if hasStartDate {
                         DatePicker(AppLocalization.pick("Ngày bắt đầu", "Start date"), selection: $startDate, displayedComponents: .date)
@@ -43,16 +81,22 @@ struct IOSSemesterFormSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(semester == nil ? AppLocalization.pick("Tạo", "Create") : AppLocalization.pick("Lưu", "Save")) {
-                        onSave(name, academicYear, hasStartDate ? startDate : nil, hasEndDate ? endDate : nil)
+                        let formattedYear = Semester.formatAcademicYear(start: startYear, end: endYear)
+                        onSave(name, formattedYear, hasStartDate ? startDate : nil, hasEndDate ? endDate : nil)
                         dismiss()
                     }
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
+            .onChange(of: startYear) { _, newValue in
+                endYear = newValue + 1
+            }
             .onAppear {
                 if let semester {
                     name = semester.name
-                    academicYear = semester.academicYear
+                    let range = Semester.academicYearRange(from: semester.academicYear)
+                    startYear = range.start
+                    endYear = range.end
                     hasStartDate = semester.startDate != nil
                     hasEndDate = semester.endDate != nil
                     startDate = semester.startDate ?? semester.endDate ?? Date()

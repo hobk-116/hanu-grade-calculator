@@ -8,12 +8,27 @@ struct SemesterFormSheet: View {
     let onSave: (String, String, Date?, Date?) -> Void
 
     @State private var name: String = ""
-    @State private var academicYear: String = ""
+    @State private var startYear: Int
+    @State private var endYear: Int
     @State private var hasStartDate = false
     @State private var hasEndDate = false
     @State private var startDate = Date()
     @State private var endDate = Date()
     @FocusState private var nameFocused: Bool
+
+    init(semester: Semester?, onSave: @escaping (String, String, Date?, Date?) -> Void) {
+        self.semester = semester
+        self.onSave = onSave
+        let range = Semester.academicYearRange(from: semester?.academicYear ?? "")
+        _startYear = State(initialValue: range.start)
+        _endYear = State(initialValue: range.end)
+    }
+
+    private var availableStartYears: [Int] {
+        let lower = min(2015, startYear)
+        let upper = max(2035, startYear)
+        return Array(lower...upper)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -30,8 +45,30 @@ struct SemesterFormSheet: View {
                 }
                 GridRow {
                     Text(AppLocalization.pick("Năm học", "Academic Year"))
-                    TextField(AppLocalization.pick("Năm học", "Academic Year"), text: $academicYear, prompt: Text(AppLocalization.pick("Ví dụ: 2026-2027", "e.g. 2026-2027")))
+                    HStack(spacing: 8) {
+                        Picker(AppLocalization.pick("Từ năm", "Start Year"), selection: $startYear) {
+                            ForEach(availableStartYears, id: \.self) { year in
+                                Text(String(year)).tag(year)
+                            }
+                        }
                         .labelsHidden()
+                        .monospacedDigit()
+                        .frame(width: 96)
+
+                        Text("-")
+                            .foregroundStyle(.secondary)
+
+                        Picker(AppLocalization.pick("Đến năm", "End Year"), selection: $endYear) {
+                            ForEach(startYear...(startYear + 5), id: \.self) { year in
+                                Text(String(year)).tag(year)
+                            }
+                        }
+                        .labelsHidden()
+                        .monospacedDigit()
+                        .frame(width: 96)
+
+                        Spacer(minLength: 0)
+                    }
                 }
             }
             .textFieldStyle(.roundedBorder)
@@ -56,7 +93,8 @@ struct SemesterFormSheet: View {
                 Button(semester == nil
                        ? AppLocalization.pick("Tạo kỳ học", "Create Semester")
                        : AppLocalization.pick("Lưu", "Save")) {
-                    onSave(name, academicYear, hasStartDate ? startDate : nil, hasEndDate ? endDate : nil)
+                    let formattedYear = Semester.formatAcademicYear(start: startYear, end: endYear)
+                    onSave(name, formattedYear, hasStartDate ? startDate : nil, hasEndDate ? endDate : nil)
                     dismiss()
                 }
                 .buttonStyle(.borderedProminent)
@@ -69,13 +107,18 @@ struct SemesterFormSheet: View {
         .onAppear {
             if let semester {
                 name = semester.name
-                academicYear = semester.academicYear
+                let range = Semester.academicYearRange(from: semester.academicYear)
+                startYear = range.start
+                endYear = range.end
                 hasStartDate = semester.startDate != nil
                 hasEndDate = semester.endDate != nil
                 startDate = semester.startDate ?? semester.endDate ?? Date()
                 endDate = max(semester.endDate ?? startDate, startDate)
             }
             nameFocused = true
+        }
+        .onChange(of: startYear) { _, newValue in
+            endYear = newValue + 1
         }
         .onChange(of: startDate) { _, newValue in
             endDate = max(endDate, newValue)

@@ -16,7 +16,8 @@ struct SidebarView: View {
     @State private var coursePendingDelete: Course?
     @State private var searchText: String = ""
     @State private var dropTargetSemesterID: UUID?
-    @State private var collapsedSemesterIDs: Set<UUID> = []
+    @State private var expandedSemesterIDs: Set<UUID> = []
+    @State private var didInitializeExpansion = false
     @State private var isSearchPresented = false
 
     private var trimmedSearch: String {
@@ -24,7 +25,8 @@ struct SidebarView: View {
     }
 
     var body: some View {
-        List(selection: Binding<SidebarSelection?>(
+        ScrollViewReader { proxy in
+            List(selection: Binding<SidebarSelection?>(
                 get: {
                     if let courseID = store.selectedCourseID {
                         return .course(courseID)
@@ -47,11 +49,12 @@ struct SidebarView: View {
             )) {
                 ForEach(store.data.semesters) { semester in
                     let filteredCourses = matchingCourses(in: semester)
-                    let isExpanded = !collapsedSemesterIDs.contains(semester.id) || !trimmedSearch.isEmpty
+                    let isExpanded = expandedSemesterIDs.contains(semester.id) || !trimmedSearch.isEmpty
                     if trimmedSearch.isEmpty || !filteredCourses.isEmpty {
                         Section {
                             semesterHeaderRow(semester)
                                 .tag(SidebarSelection.semester(semester.id))
+                                .id(SidebarSelection.semester(semester.id))
 
                             if isExpanded {
                                 if semester.courses.isEmpty {
@@ -119,6 +122,19 @@ struct SidebarView: View {
             .onReceive(NotificationCenter.default.publisher(for: .requestSearchCourses)) { _ in
                 isSearchPresented = true
             }
+            .onAppear {
+                guard !didInitializeExpansion else { return }
+                didInitializeExpansion = true
+                let now = Date()
+                let openIDs = Set(store.data.semesters.filter { $0.contains(date: now) }.map(\.id))
+                expandedSemesterIDs = openIDs
+                if let targetID = store.data.semesters.first(where: { openIDs.contains($0.id) })?.id
+                    ?? store.selectedSemesterID {
+                    DispatchQueue.main.async {
+                        proxy.scrollTo(SidebarSelection.semester(targetID), anchor: .top)
+                    }
+                }
+            }
             .onDeleteCommand {
                 coursePendingDelete = store.course(for: store.selectedCourseID)
             }
@@ -137,6 +153,7 @@ struct SidebarView: View {
                 .padding(.vertical, 10)
                 .background(.bar)
             }
+        }
         .confirmationDialog(
             store.L("Xóa kỳ học?", "Delete Semester?"),
             isPresented: Binding(isPresent: $semesterPendingDelete),
@@ -190,10 +207,10 @@ struct SidebarView: View {
 
     private func toggleSemesterExpanded(_ semesterID: UUID) {
         withAnimation(.easeOut(duration: 0.16)) {
-            if collapsedSemesterIDs.contains(semesterID) {
-                collapsedSemesterIDs.remove(semesterID)
+            if expandedSemesterIDs.contains(semesterID) {
+                expandedSemesterIDs.remove(semesterID)
             } else {
-                collapsedSemesterIDs.insert(semesterID)
+                expandedSemesterIDs.insert(semesterID)
             }
         }
     }
@@ -201,7 +218,7 @@ struct SidebarView: View {
     private func semesterHeaderRow(_ semester: Semester) -> some View {
         let isDashboardActive = store.selectedCourseID == nil && store.selectedSemesterID == semester.id
         let isDropTarget = dropTargetSemesterID == semester.id
-        let isCollapsed = collapsedSemesterIDs.contains(semester.id) && trimmedSearch.isEmpty
+        let isCollapsed = !expandedSemesterIDs.contains(semester.id) && trimmedSearch.isEmpty
 
         return HStack(spacing: 6) {
             Button {

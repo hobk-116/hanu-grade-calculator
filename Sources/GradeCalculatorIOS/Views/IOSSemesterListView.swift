@@ -340,8 +340,8 @@ struct IOSSemesterListView: View {
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
                 Text(store.L(
-                    "\(cumulativeGPA.completedCourseCount)/\(cumulativeGPA.totalCourseCount) môn, \(cumulativeGPA.gradedCredits) TC đã hoàn tất",
-                    "\(cumulativeGPA.completedCourseCount)/\(cumulativeGPA.totalCourseCount) courses, \(cumulativeGPA.gradedCredits) completed cr"
+                    "\(cumulativeGPA.gradedCredits) TC đã học, \(cumulativeGPA.passedCredits) TC đã tích lũy",
+                    "\(cumulativeGPA.gradedCredits) attempted cr, \(cumulativeGPA.passedCredits) earned cr"
                 ))
                     .font(.caption)
                     .monospacedDigit()

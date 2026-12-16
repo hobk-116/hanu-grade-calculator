@@ -61,9 +61,9 @@ struct MainSplitView: View {
                 Button {
                     showPresetSettingsSheet = true
                 } label: {
-                    Label(store.L("Cài đặt", "Settings"), systemImage: "slider.horizontal.3")
+                    Label(store.L("Cài đặt", "Settings"), systemImage: "gearshape")
                 }
-                .help(store.L("Cài đặt Preset điểm và đồng bộ (⌘,)", "Settings for Presets and Sync (⌘,)"))
+                .help(store.L("Cài đặt ứng dụng (⌘,)", "App Settings (⌘,)"))
             }
         }
         .sheet(isPresented: $showNewSemesterSheet) {
@@ -94,7 +94,12 @@ struct MainSplitView: View {
             }
         }
         .sheet(isPresented: $showPresetSettingsSheet) {
-            PresetSettingsSheet(store: store, updateChecker: updateChecker, updateCoordinator: updateCoordinator)
+            PresetSettingsView(
+                store: store,
+                updateChecker: updateChecker,
+                updateCoordinator: updateCoordinator,
+                allowsClose: true
+            )
         }
         .sheet(isPresented: $showUpdateSheet) {
             UpdateAvailableSheet(store: store, updateChecker: updateChecker, updateCoordinator: updateCoordinator)

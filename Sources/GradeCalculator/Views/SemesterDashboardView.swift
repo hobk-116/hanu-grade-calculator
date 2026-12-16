@@ -133,7 +133,7 @@ struct SemesterDashboardView: View {
                     title: store.L("GPA tích lũy", "Cumulative GPA"),
                     value: cumulativeGPA.gpa4.map { "\(GradeFormatter.formatScore($0, minFractionDigits: 2, maxFractionDigits: 2)) / 4.0" } ?? "-",
                     subtitle: cumulativeGPA.gradedCredits > 0
-                        ? store.L("\(cumulativeGPA.gradedCredits) tín chỉ đã hoàn tất", "\(cumulativeGPA.gradedCredits) completed credits")
+                        ? store.L("\(cumulativeGPA.gradedCredits) TC đã học, \(cumulativeGPA.passedCredits) TC đã tích lũy", "\(cumulativeGPA.gradedCredits) attempted cr, \(cumulativeGPA.passedCredits) earned cr")
                         : store.L("Chưa có môn hoàn tất", "No completed courses")
                 )
             }

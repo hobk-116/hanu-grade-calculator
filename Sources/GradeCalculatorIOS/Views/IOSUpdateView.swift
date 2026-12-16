@@ -4,10 +4,21 @@ import GradeCalculatorCore
 struct IOSUpdateSettingsForm: View {
     @Bindable var updateChecker: AppUpdateChecker
     var language: AppLanguage = AppLocalization.currentLanguage
+    var isEmbedded: Bool = false
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        Form {
+        if isEmbedded {
+            updateSections
+        } else {
+            Form {
+                updateSections
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var updateSections: some View {
             Section(language.pick("Phiên bản", "Version")) {
                 LabeledContent(language.pick("Phiên bản hiện tại", "Current Version"), value: updateChecker.currentVersion.displayString)
                     .monospacedDigit()
@@ -61,7 +72,6 @@ struct IOSUpdateSettingsForm: View {
                     "On iPhone, download the .ipa from the Release page and sign/install it with Feather, ESign, Sideloadly, SideStore, AltStore, or Xcode to preserve your data."
                 ))
             }
-        }
     }
 
     @ViewBuilder

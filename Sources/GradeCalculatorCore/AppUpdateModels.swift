@@ -3,8 +3,8 @@ import Foundation
 public enum AppReleaseConfig {
     public static let owner = "hobk-116"
     public static let repo = "hanu-grade-calculator"
-    public static let fallbackVersion = "0.2.2"
-    public static let fallbackBuild = 10
+    public static let fallbackVersion = "0.2.3"
+    public static let fallbackBuild = 11
     public static let macBundleIdentifier = "com.local.gradecalculator"
     public static let releasesPageURL = URL(string: "https://github.com/hobk-116/hanu-grade-calculator/releases")!
     public static let latestReleaseAPIURL = URL(string: "https://api.github.com/repos/hobk-116/hanu-grade-calculator/releases/latest")!

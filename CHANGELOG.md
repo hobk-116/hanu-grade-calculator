@@ -4,6 +4,15 @@ Tài liệu này ghi nhận các thay đổi đáng chú ý của dự án theo 
 
 ## [Chưa phát hành]
 
+## [0.2.3] - 2026-12-16
+
+### Đã thay đổi
+
+- Tự động sắp xếp danh sách học kỳ theo thời gian (năm học, ngày bắt đầu và thứ tự kỳ học, không xếp theo chữ cái) và bổ sung bộ chọn khoảng năm học trên cả macOS và iOS.
+- Trên macOS, mặc định thu gọn tất cả các học kỳ ở thanh bên trừ học kỳ đang trong thời gian mở.
+- Hiển thị đồng thời `TC đã học` và `TC đã tích lũy` (tính các môn đạt từ `D+` trở lên) trong thẻ GPA tích lũy trên cả macOS và iOS.
+- Thiết kế lại giao diện Cài đặt theo chuẩn Apple Human Interface Guidelines: dùng `Form` phân nhóm chuẩn trên cả macOS và iOS cùng 2 lối vào chỉnh sửa Preset Mặc định và Preset Gamify kèm tóm tắt cấu hình hiện tại.
+
 ## [0.2.2] - 2026-12-16
 
 ### Đã thêm

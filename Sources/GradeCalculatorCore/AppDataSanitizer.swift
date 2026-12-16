@@ -54,6 +54,8 @@ extension GradeStore {
             }
         }
 
+        clean.semesters = Semester.sortedByDefaultOrder(clean.semesters)
+
         let joinedWarning = warnings.isEmpty ? nil : warnings.joined(separator: " ")
         return (clean, joinedWarning)
     }

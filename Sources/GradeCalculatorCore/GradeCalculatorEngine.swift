@@ -27,10 +27,33 @@ public struct GPASummary: Equatable, Sendable {
     public let average10: Double?
     public let totalCredits: Int
     public let gradedCredits: Int
+    public let passedCredits: Int
     public let completedCourseCount: Int
     public let gradedCourseCount: Int
     public let totalCourseCount: Int
     public let coursesMissingCredits: Int
+
+    public init(
+        gpa4: Double?,
+        average10: Double?,
+        totalCredits: Int,
+        gradedCredits: Int,
+        passedCredits: Int = 0,
+        completedCourseCount: Int,
+        gradedCourseCount: Int,
+        totalCourseCount: Int,
+        coursesMissingCredits: Int
+    ) {
+        self.gpa4 = gpa4
+        self.average10 = average10
+        self.totalCredits = totalCredits
+        self.gradedCredits = gradedCredits
+        self.passedCredits = passedCredits
+        self.completedCourseCount = completedCourseCount
+        self.gradedCourseCount = gradedCourseCount
+        self.totalCourseCount = totalCourseCount
+        self.coursesMissingCredits = coursesMissingCredits
+    }
 }
 
 public enum GradeCalculatorEngine {
@@ -314,6 +337,7 @@ public enum GradeCalculatorEngine {
     ) -> GPASummary {
         var totalCredits = 0
         var gradedCredits = 0
+        var passedCredits = 0
         var completedCourseCount = 0
         var gradedCourseCount = 0
         var coursesMissingCredits = 0
@@ -409,6 +433,9 @@ public enum GradeCalculatorEngine {
                 weightedGPA4Sum += letter.gpa4 * Double(c)
                 weightedScore10Sum += item.score10 * Double(c)
                 gradedCredits += c
+                if letter.isPassing {
+                    passedCredits += c
+                }
             } else {
                 coursesMissingCredits += 1
             }
@@ -430,6 +457,7 @@ public enum GradeCalculatorEngine {
             average10: average10,
             totalCredits: totalCredits,
             gradedCredits: gradedCredits,
+            passedCredits: passedCredits,
             completedCourseCount: completedCourseCount,
             gradedCourseCount: gradedCourseCount,
             totalCourseCount: courses.count,
