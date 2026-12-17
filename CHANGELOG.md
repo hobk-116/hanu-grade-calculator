@@ -2,6 +2,42 @@
 
 Tài liệu này ghi nhận các thay đổi đáng chú ý của dự án theo quy ước phiên bản (Semantic Versioning). Các thay đổi mới chưa gắn số phiên bản luôn đặt trong mục `Chưa phát hành` ở trên cùng.
 
+## [Chưa phát hành]
+
+## [0.3.0-beta.2] - 2026-12-17
+
+### Đã thêm
+
+- **View lịch tuần theo lưới giờ kiểu Notion Calendar (macOS và iOS)**: Thay thế mặc định chế độ xem Tuần bằng lưới thời gian theo giờ (`05:00 - 23:00`, tự mở rộng khi có sự kiện ngoài khung giờ) kèm dải sự kiện cả ngày, đường chỉ thời gian hiện tại, tự chia cột khi trùng giờ và nút chuyển nhanh giữa **Lưới giờ** và **Dạng thẻ** cũ. Hỗ trợ nhấn khối để sửa hoặc mở popup nổi gọn bên trái/phải (macOS, có nút mở rộng sang biểu mẫu đầy đủ), nhấn giữ/chuột phải để đổi trạng thái nhanh, kéo chuột hoặc nhấn đúp ô trống (macOS) / chạm ô trống (iOS) để tạo sự kiện làm tròn theo mốc `00, 15, 30, 45` phút; hỗ trợ thu phóng trục giờ bằng pinch (macOS/iOS) hoặc `Command + cuộn` (macOS), trượt ngày bằng `Shift + cuộn` (macOS) hoặc vuốt ngang 1/3 ngày (iOS, cuộn/vuốt nhanh nhảy tối đa 1 tuần), cùng bộ chọn giờ dạng wheel trong lịch popover macOS.
+- **Đánh dấu vắng không trừ chuyên cần**: Bổ sung tùy chọn `Không trừ CC` khi chọn vắng có phép hoặc vắng không phép, giúp theo dõi buổi nghỉ hợp lệ mà không làm giảm số buổi được phép vắng.
+- **Trạng thái Nộp muộn cho Deadline**: Thêm tùy chọn **Nộp muộn** trên Bảng điều khiển, Lịch biểu, chi tiết môn học và hỗ trợ ánh xạ tự động khi nhập dữ liệu từ Notion.
+- **Đổi trạng thái ngay trên Bảng điều khiển**: Cho phép bấm trực tiếp vào pill trạng thái ở các sự kiện trên Bảng điều khiển (macOS và iPhone) để cập nhật điểm danh, nộp bài hoặc trạng thái thi qua menu nhanh.
+
+### Đã thay đổi
+
+- **Cuộn ngang lưới giờ macOS mượt theo hướng iOS**: Dự phóng thẳng vận tốc vuốt trên trackpad về cột ngày đích ngay khi nhấc tay và hãm mượt liên tục bằng nhịp đồng bộ màn hình thay cho kiểu trôi tự do rồi mới giật làm tròn; hỗ trợ vuốt chồng giữa chừng và chuyển ngày mượt khi giữ `Shift + cuộn`.
+- **Đường kẻ lưới mảnh đồng nhất và khối sự kiện mờ đục hoàn toàn (macOS và iOS)**: Bỏ các vạch chia 30 phút và đường kẻ trên hàng tiêu đề thứ, thống nhất một độ mảnh và sắc độ nhẹ cho toàn bộ đường kẻ dọc, ngang theo nền Sáng/Tối; phủ nền mờ đục 100% cho khối sự kiện và nhãn cả ngày để đường lưới không lộ xuyên qua khối lịch.
+- **Lịch Tháng toàn khung kiểu Notion Calendar và Apple Calendar (macOS)**: Bỏ khung chi tiết ngày bên cạnh để lịch Tháng mở rộng toàn bộ chiều ngang và chiều cao khung nhìn, hiển thị đầy đủ các ngày trong tuần kèm thẻ sự kiện trực tiếp trong từng ô ngày, làm nổi bật ngày hôm nay và gộp nút xem thêm khi một ngày có nhiều sự kiện.
+- **Đồng bộ tiêu đề thứ giữa chế độ Tuần và Tháng (macOS)**: Căn giữa chính xác số ngày trong vòng tròn đỏ và giữ cùng một đường baseline cho hàng tiêu đề thứ ở chế độ **Tuần**, đồng thời đồng bộ chiều cao, nền, nhãn thứ và màu sắc cho hàng tiêu đề thứ của chế độ **Tháng**.
+- **Tự cuộn và tô đỏ ngày mục tiêu trong Danh sách (macOS và iOS)**: Khi mở chế độ **Danh sách**, khung nhìn tự động cuộn thẳng tới ngày hôm nay (hoặc sang ngày kế tiếp có lịch nếu toàn bộ sự kiện trong ngày hôm nay đã kết thúc) và tô đỏ tiêu đề của chính ngày mục tiêu đó.
+- **Đồng nhất giao diện 3 chế độ Lịch biểu (macOS và iOS)**: Hợp nhất thanh điều khiển trên cùng cho cả **Tuần**, **Tháng** và **Danh sách** để chuyển chế độ không bị nhảy bố cục; cố định tiêu đề thanh điều hướng iPhone dạng gọn, bỏ tiêu đề tháng trùng lặp trên iOS, sửa lỗi viết hoa nhầm chữ `năm` trong tiêu đề tháng macOS và bổ sung nút **Hôm nay** cùng bộ đếm sự kiện cho **Danh sách**.
+- **Tinh gọn thẻ chỉ số trên Bảng điều khiển (macOS và iOS)**: Giữ nguyên biểu tượng phân loại, đồng bộ chiều cao 4 thẻ chỉ số và rút gọn nhãn hiển thị, lược bỏ các dòng chữ giải thích dư thừa.
+- **Ẩn chuyên cần cho môn đã hoàn tất hoặc chưa đạt**: Tự động ẩn dòng trạng thái chuyên cần trên thẻ môn học (macOS và iPhone) khi môn đã ghi đủ toàn bộ đầu điểm hoặc đã đánh dấu hoàn tất Gamify.
+- **Lọc gọn Cảnh báo chuyên cần**: Các môn đã ghi hết đầu điểm hoặc đã hoàn tất sẽ không còn xuất hiện trong mục **Cảnh báo chuyên cần** trên Bảng điều khiển và bộ lọc **Nguy cơ chuyên cần** của học kỳ.
+- **Gọn giao diện iPhone & thẻ môn học**: Đổi nhãn tab đầu tiên trên thanh điều hướng iPhone thành **Tổng quan**, đổi nhãn chữ `Gamify` trên thẻ môn học (macOS và iOS) thành biểu tượng tay cầm chơi game, bổ sung nhãn rõ ràng cho biểu mẫu thông tin lớp học và tự động điền **Alias** từ 3 ký tự cuối của mã môn học.
+
+### Đã sửa
+
+- **Tăng tốc tải Danh sách và giảm lag Lưới giờ (macOS và iOS)**: Chuyển danh sách sự kiện sang tải lười theo phần hiển thị, tính trước bản đồ sự kiện theo ngày kèm định dạng thời gian dùng chung thay cho lọc lặp nhiều lần; thu gọn vùng vẽ lưới giờ về đúng kích thước khung nhìn, chỉ cập nhật đúng trục đang cuộn, gộp lưu độ cao giờ khi thu phóng và dùng mã phiên bản dữ liệu gọn nhẹ để tránh so sánh lại toàn bộ danh sách sự kiện.
+
+### Đã gỡ bỏ
+
+- **Đồng bộ GitHub Secret Gist**: Gỡ bỏ hoàn toàn tùy chọn đồng bộ GitHub Gist cũ khỏi macOS và iOS, sử dụng đồng bộ đám mây mã hóa đầu cuối (E2EE) làm phương thức đồng bộ chính thức.
+
+### Tài liệu & Bảo trì
+
+- **Bản đồ mã nguồn & tối ưu truy vấn cho agent**: Bổ sung bản đồ giao diện, lõi nghiệp vụ, Worker và kiểm thử để rút ngắn thao tác định vị mã nguồn, tinh gọn chỉ dẫn đọc tài liệu đầu phiên, thêm các mốc phân vùng trong các tệp mã dài và bổ sung script kiểm tra đường dẫn bản đồ.
+
 ## [0.3.0-beta.1] - 2026-12-16
 
 ### Đã thêm

@@ -144,7 +144,7 @@ public extension GradeStore {
                 return summary.isPassingImpossible || summary.letterGrade?.isPassing == false
                     || (summary.enteredCount > 0 && summary.accumulatedScore + 0.0001 < data.standardPreset.passingScore)
             case .attendanceRisk:
-                return attendanceSummary(for: course, semester: semester).health.isWarning
+                return !isCourseFinalized(course) && attendanceSummary(for: course, semester: semester).health.isWarning
             case .gradeA:
                 return score(course) + 0.0001 >= data.standardPreset.gradeATargetScore
             }
@@ -155,6 +155,11 @@ public extension GradeStore {
         case .scoreAsc: return courses.sorted { score($0) < score($1) }
         case .nameAsc: return courses.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         }
+    }
+
+    /// Trả về `true` khi môn học đã chốt kết quả cuối cùng ("Đã hoàn tất" hoặc "Chưa đạt").
+    func isCourseFinalized(_ course: Course) -> Bool {
+        GradeCalculatorEngine.isCourseFinalized(course, standardPreset: data.standardPreset)
     }
 
     @discardableResult
@@ -200,5 +205,14 @@ public extension GradeStore {
             plannedPracticeCount: payload.plannedPracticeCount,
             absenceLimitPercent: payload.absenceLimitPercent,
             excusedAbsencePenaltyWeight: payload.excusedAbsencePenaltyWeight)
+    }
+}
+
+public extension Course {
+    /// Tự động gợi ý Alias từ 3 ký tự cuối của mã môn học (in hoa).
+    static func suggestedAlias(fromCode code: String) -> String {
+        let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 3 else { return "" }
+        return String(trimmed.suffix(3)).uppercased()
     }
 }

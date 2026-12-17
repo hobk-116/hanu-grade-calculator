@@ -26,12 +26,6 @@ public final class GradeStore {
     public var storageWarning: String?
     public internal(set) var isPersistenceLocked: Bool = false
 
-    public internal(set) var gistID: String = ""
-    public internal(set) var isGistSyncConfigured: Bool = false
-    public internal(set) var isGistSyncing: Bool = false
-    public internal(set) var gistLastSyncedAt: Date?
-    public internal(set) var gistStatusMessage: String?
-
     public internal(set) var isCloudSyncConfigured: Bool = false
     public internal(set) var cloudUserEmail: String = ""
     public internal(set) var isCloud2FAEnabled: Bool = false
@@ -47,9 +41,6 @@ public final class GradeStore {
     public var canUndo: Bool { !undoStack.isEmpty }
 
     let storageURL: URL
-    let gistMetadata: GistSyncMetadataStorage
-    let gistTokenStorage: any GistTokenStorage
-    let gistClient: any GistRemoteClient
     let cloudMetadata: CloudSyncMetadataStorage
     let cloudSecretStorage: any CloudSyncSecretStorage
     let cloudClient: any CloudVaultRemoteClient
@@ -58,14 +49,10 @@ public final class GradeStore {
     let encoder: JSONEncoder
     let decoder: JSONDecoder
 
-    var lastSyncedGistData: Data?
-    var gistPushDebounceTask: Task<Void, Never>?
     var cloudPushDebounceTask: Task<Void, Never>?
     var cloudPollTask: Task<Void, Never>?
-    var mutationGeneration: UInt64 = 0
-    var gistGeneration: UInt64 = 0
+    public internal(set) var mutationGeneration: UInt64 = 0
     var cloudSyncGeneration: UInt64 = 0
-    var isGistDisconnecting = false
     var isCloudSyncInFlight = false
     var cloudSyncPendingFollowUp = false
     var isForegroundSyncActive = false
@@ -77,9 +64,6 @@ public final class GradeStore {
     public init(
         storageURL: URL? = nil,
         bookmarkDefaults: UserDefaults = .standard,
-        gistTokenStorage: any GistTokenStorage = KeychainGistTokenStorage(),
-        gistClient: any GistRemoteClient = GitHubGistHTTPClient(),
-        gistMetadataPrefix: String = "HANUStudentDashboard.gistSync",
         languageKey: String = AppLocalization.defaultDefaultsKey,
         cloudSecretStorage: any CloudSyncSecretStorage = KeychainCloudSyncSecretStorage(),
         cloudClient: any CloudVaultRemoteClient = CloudflareVaultHTTPClient(),
@@ -95,12 +79,6 @@ public final class GradeStore {
         let isUsingDefaultStorage = (storageURL == nil)
         let resolvedURL = storageURL ?? Self.defaultStorageURL()
         self.storageURL = resolvedURL
-        self.gistMetadata = GistSyncMetadataStorage(
-            userDefaults: bookmarkDefaults,
-            prefix: gistMetadataPrefix
-        )
-        self.gistTokenStorage = gistTokenStorage
-        self.gistClient = gistClient
         let cloudMeta = CloudSyncMetadataStorage(
             userDefaults: bookmarkDefaults,
             prefix: cloudMetadataPrefix
@@ -148,15 +126,8 @@ public final class GradeStore {
         self.selectedCourseID = nil
         self.activeSection = .dashboard
 
-        let savedGistID = gistMetadata.gistID.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !savedGistID.isEmpty {
-            self.gistID = savedGistID
-            self.gistLastSyncedAt = gistMetadata.lastSyncedAt
-            self.lastSyncedGistData = loadResult.rawData
-        }
-
         if autoCompleteEndedGamifyCourses() {
-            _ = save(triggerGistPush: false, triggerCloudPush: false)
+            _ = save(triggerCloudPush: false)
         }
     }
 
@@ -284,11 +255,11 @@ public final class GradeStore {
 
     @discardableResult
     public func save() -> String? {
-        save(triggerGistPush: true, triggerCloudPush: true)
+        save(triggerCloudPush: true)
     }
 
     @discardableResult
-    func save(triggerGistPush: Bool, triggerCloudPush: Bool = true) -> String? {
+    func save(triggerCloudPush: Bool = true) -> String? {
         guard !isPersistenceLocked else {
             return L(
                 "Đang tạm khóa ghi đè để bảo vệ tệp dữ liệu gốc bị lỗi.",
@@ -302,9 +273,6 @@ public final class GradeStore {
                 to: storageURL,
                 presenter: nil
             )
-            if triggerGistPush && isGistSyncConfigured {
-                scheduleGistAutoPush()
-            }
             if triggerCloudPush && (isCloudSyncConfigured || !cloudMetadata.userID.isEmpty) {
                 cloudMetadata.hasPendingChanges = true
                 if isCloudSyncConfigured {

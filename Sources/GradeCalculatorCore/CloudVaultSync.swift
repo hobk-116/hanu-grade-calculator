@@ -1,6 +1,8 @@
 import Foundation
 import Security
 
+// MARK: - Cloud Sync Config & Errors
+
 public enum CloudSyncConfig {
     public static let defaultServerURLString = "https://hanu-grade-sync.vuthanhlong-nh.workers.dev"
 
@@ -138,6 +140,8 @@ public enum CloudSyncError: LocalizedError, Sendable {
     }
 }
 
+// MARK: - Cloud Sync Domain Models
+
 public struct CloudSyncSecrets: Sendable, Equatable {
     public let sessionToken: String
     public let dek: Data
@@ -237,6 +241,8 @@ public enum CloudVaultPutResult: Sendable, Equatable {
     case updated(etag: String, revision: Int)
     case conflict(current: CloudVaultSnapshot?)
 }
+
+// MARK: - Keychain Secret Storage
 
 public protocol CloudSyncSecretStorage: Sendable {
     func saveSecrets(_ secrets: CloudSyncSecrets) async throws
@@ -403,6 +409,19 @@ public actor KeychainCloudSyncSecretStorage: CloudSyncSecretStorage {
         #endif
     }
 }
+
+private struct KeychainError: LocalizedError, Sendable {
+    let status: OSStatus
+
+    var errorDescription: String? {
+        if let message = SecCopyErrorMessageString(status, nil) as String? {
+            return AppLocalization.pick("Lỗi Keychain (\(status)): \(message)", "Keychain error (\(status)): \(message)")
+        }
+        return AppLocalization.pick("Lỗi Keychain (\(status)).", "Keychain error (\(status)).")
+    }
+}
+
+// MARK: - Cloudflare Vault HTTP Client
 
 public protocol CloudVaultRemoteClient: Sendable {
     func fetchKDFParams(serverURL: URL, email: String) async throws -> CloudKDFParams
@@ -739,6 +758,8 @@ public struct CloudflareVaultHTTPClient: CloudVaultRemoteClient {
 }
 
 /// Lưu metadata không nhạy cảm của Cloud Sync trong UserDefaults (tách biệt khỏi token và khóa giải mã).
+// MARK: - Sync Metadata Storage
+
 public struct CloudSyncMetadataStorage: @unchecked Sendable {
     private let userDefaults: UserDefaults
     private let prefix: String
@@ -822,6 +843,8 @@ public struct CloudSyncMetadataStorage: @unchecked Sendable {
         userDefaults.removeObject(forKey: "\(prefix).baselineSnapshot")
     }
 }
+
+// MARK: - Wire DTOs
 
 private struct EmptyRequestDTO: Encodable {}
 

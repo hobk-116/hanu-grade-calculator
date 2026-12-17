@@ -833,7 +833,7 @@ public extension GradeStore {
         self.data = newData
         self.undoStack.removeAll()
         reconcileSelectionAfterReload()
-        return save(triggerGistPush: false, triggerCloudPush: false)
+        return save(triggerCloudPush: false)
     }
 
     private func markCloudSynced(etag: String, revision: Int, baselineBytes: Data) {

@@ -391,6 +391,30 @@ struct CourseAttendanceAndEventsView: View {
                 .buttonStyle(.borderless)
             }
 
+            if event.kind.isAttendanceTracked && (event.attendanceStatus == .excusedAbsent || event.attendanceStatus == .unexcusedAbsent) {
+                HStack {
+                    Spacer()
+                    Toggle(
+                        store.L("Không trừ CC", "No Penalty"),
+                        isOn: Binding(
+                            get: { event.exemptFromAttendancePenalty },
+                            set: { newValue in
+                                store.setAttendanceStatus(
+                                    courseID: course.id,
+                                    eventID: event.id,
+                                    status: event.attendanceStatus,
+                                    exemptFromPenalty: newValue
+                                )
+                            }
+                        )
+                    )
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .font(.caption)
+                    .foregroundStyle(event.exemptFromAttendancePenalty ? Color.accentColor : .secondary)
+                }
+            }
+
             if isChecklistExpanded {
                 VStack(alignment: .leading, spacing: 6) {
                     Divider()
@@ -461,8 +485,9 @@ struct CourseAttendanceAndEventsView: View {
                     }
                 }
             } label: {
-                Text(event.attendanceStatus.shortLabel(for: store.language))
+                Text(event.localizedStatusLabel(language: store.language))
                     .font(.caption.weight(.semibold))
+                    .lineLimit(1)
                     .foregroundStyle(statusTint)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
@@ -471,9 +496,14 @@ struct CourseAttendanceAndEventsView: View {
             .menuStyle(.borderlessButton)
             .fixedSize()
         case .deadline:
-            Button {
-                let next: SubmissionStatus = event.submissionStatus == .submitted ? .pending : .submitted
-                store.setSubmissionStatus(courseID: course.id, eventID: event.id, status: next)
+            Menu {
+                ForEach(SubmissionStatus.allCases) { status in
+                    Button {
+                        store.setSubmissionStatus(courseID: course.id, eventID: event.id, status: status)
+                    } label: {
+                        Label(status.localizedTitle(for: store.language), systemImage: status.sfSymbol)
+                    }
+                }
             } label: {
                 Text(event.localizedStatusLabel(language: store.language))
                     .font(.caption.weight(.semibold))
@@ -482,7 +512,8 @@ struct CourseAttendanceAndEventsView: View {
                     .padding(.vertical, 4)
                     .background(statusTint.opacity(0.14), in: Capsule())
             }
-            .buttonStyle(.plain)
+            .menuStyle(.borderlessButton)
+            .fixedSize()
         case .exam:
             Menu {
                 ForEach(ExamStatus.allCases) { status in

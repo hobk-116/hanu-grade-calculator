@@ -124,50 +124,43 @@ struct StudentDashboardHomeView: View {
 
         return MacBalancedMetricGrid {
             kpiTile(
-                title: store.L("GPA kỳ hiện tại (Hệ 4)", "Current GPA (4.0)"),
+                title: store.L("GPA học kỳ", "Semester GPA"),
                 systemImage: "graduationcap",
-                value: semGPA?.gpa4.map { "\(GradeFormatter.formatScore($0, minFractionDigits: 2, maxFractionDigits: 2)) / 4.0" } ?? "-",
+                value: semGPA?.gpa4.map { "\(GradeFormatter.formatScore($0, minFractionDigits: 2, maxFractionDigits: 2)) / 4" } ?? "-",
                 subtitle: semGPA.map {
                     store.L("\($0.completedCourseCount)/\($0.totalCourseCount) môn hoàn tất", "\($0.completedCourseCount)/\($0.totalCourseCount) completed")
-                } ?? store.L("Thêm học kỳ để theo dõi", "Add a semester to begin"),
+                },
                 tint: .accentColor
             )
 
             kpiTile(
-                title: store.L("Trung bình (Hệ 10)", "Average (10.0)"),
+                title: store.L("Điểm hệ 10", "10-point avg"),
                 systemImage: "chart.bar",
                 value: semGPA?.average10.map { GradeFormatter.formatScore($0, minFractionDigits: 2, maxFractionDigits: 2) } ?? "-",
-                subtitle: store.L("Độc lập với điểm danh", "Independent from attendance"),
                 tint: .secondary
             )
 
             kpiTile(
-                title: store.L("Chuyên cần an toàn", "Attendance Status"),
+                title: store.L("Chuyên cần", "Attendance"),
                 systemImage: "checkmark.shield",
                 value: agenda.trackedCourseCount > 0
                     ? "\(agenda.safeAttendanceCourseCount) / \(agenda.trackedCourseCount)"
                     : "-",
-                subtitle: agenda.atRiskCourses.isEmpty
-                    ? (agenda.trackedCourseCount > 0
-                       ? store.L("Tất cả môn đang an toàn", "All tracked courses safe")
-                       : store.L("Chưa thiết lập buổi học", "No attendance sessions yet"))
-                    : store.L("\(agenda.atRiskCourses.count) môn cần chú ý", "\(agenda.atRiskCourses.count) courses at risk"),
+                subtitle: agenda.atRiskCourses.isEmpty ? nil : store.L("\(agenda.atRiskCourses.count) môn cần chú ý", "\(agenda.atRiskCourses.count) at risk"),
                 tint: agenda.trackedCourseCount == 0 ? .secondary : (agenda.atRiskCourses.isEmpty ? .green : .orange)
             )
 
             kpiTile(
-                title: store.L("Deadline & Thi sắp tới", "Upcoming Deadlines & Exams"),
+                title: store.L("Deadline & Thi", "Deadlines & exams"),
                 systemImage: "flag",
                 value: "\(agenda.upcomingDeadlinesAndExams.count)",
-                subtitle: overdueCount > 0
-                    ? store.L("\(overdueCount) mục đã quá hạn", "\(overdueCount) overdue")
-                    : store.L("Chưa nộp hoặc sắp thi", "Pending or upcoming"),
+                subtitle: overdueCount > 0 ? store.L("\(overdueCount) quá hạn", "\(overdueCount) overdue") : nil,
                 tint: overdueCount > 0 ? .red : .blue
             )
         }
     }
 
-    private func kpiTile(title: String, systemImage: String, value: String, subtitle: String, tint: Color) -> some View {
+    private func kpiTile(title: String, systemImage: String, value: String, subtitle: String? = nil, tint: Color) -> some View {
         let iconTint = tint == .secondary ? Color.secondary : tint
         return VStack(alignment: .leading, spacing: DesignTokens.spaceXS) {
             Label(title, systemImage: systemImage)
@@ -181,13 +174,16 @@ struct StudentDashboardHomeView: View {
                 .foregroundStyle(tint == .secondary ? Color.primary : iconTint)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
-            Text(subtitle)
-                .font(.caption)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+            if let subtitle {
+                Text(subtitle)
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
         }
-        .frame(minWidth: 145, maxWidth: .infinity, alignment: .leading)
+        .frame(minWidth: 145, maxWidth: .infinity, alignment: .topLeading)
+        .frame(maxHeight: .infinity, alignment: .topLeading)
         .macSurfaceCard(cornerRadius: DesignTokens.radiusL, padding: 14)
     }
 
@@ -279,12 +275,20 @@ struct StudentDashboardHomeView: View {
                 .fixedSize()
             }
         case .deadline:
-            Button(store.L("Đã nộp", "Submitted")) {
-                store.setSubmissionStatus(courseID: item.courseID, eventID: item.event.id, status: .submitted)
+            HStack(spacing: 6) {
+                Button(store.L("Đã nộp", "Submitted")) {
+                    store.setSubmissionStatus(courseID: item.courseID, eventID: item.event.id, status: .submitted)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.green)
+                .controlSize(.small)
+
+                Button(store.L("Nộp muộn", "Submitted Late")) {
+                    store.setSubmissionStatus(courseID: item.courseID, eventID: item.event.id, status: .submittedLate)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.green)
-            .controlSize(.small)
         case .exam:
             HStack(spacing: 6) {
                 Button(store.L("Đã thi", "Completed")) {
@@ -359,74 +363,151 @@ struct StudentDashboardHomeView: View {
     private func agendaEventRow(_ item: AcademicEventWithCourse) -> some View {
         let statusColor = DashboardUI.statusColor(for: item.event)
         let progress = item.event.checklistProgress
-        return HStack(alignment: .center, spacing: DesignTokens.spaceSM) {
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(DashboardUI.formattedShortDate(item.event.startDate, language: store.language))
-                    .font(.caption.weight(.medium))
-                    .monospacedDigit()
-                Text(DashboardUI.formattedTimeRange(for: item.event, language: store.language))
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .center, spacing: DesignTokens.spaceSM) {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(DashboardUI.formattedShortDate(item.event.startDate, language: store.language))
+                        .font(.caption.weight(.medium))
+                        .monospacedDigit()
+                    Text(DashboardUI.formattedTimeRange(for: item.event, language: store.language))
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                .frame(width: 102, alignment: .trailing)
+
+                MacKindIconBadge(kind: item.event.kind)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(item.displayCourseTag)
+                            .font(.caption.bold())
+                            .foregroundStyle(DashboardUI.color(for: item.event.kind))
+                        Text(item.event.title)
+                            .font(.callout.weight(.medium))
+                            .lineLimit(1)
+                    }
+
+                    HStack(spacing: 8) {
+                        if let badge = StudentDashboardEngine.formatScheduleBadge(
+                            shiftCode: item.effectiveShiftCode,
+                            room: item.effectiveRoom,
+                            language: store.language
+                        ) {
+                            Text(badge)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        if let platform = item.event.submissionPlatform {
+                            Text(platform.localizedTitle(for: store.language))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        if progress.total > 0 {
+                            Label("\(progress.completed)/\(progress.total)", systemImage: "checklist")
+                                .font(.caption)
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                Spacer(minLength: DesignTokens.spaceS)
+
+                statusMenuPill(for: item, statusColor: statusColor)
+
+                Button {
+                    editingTarget = item
+                } label: {
+                    Label(store.L("Sửa", "Edit"), systemImage: "pencil")
+                        .labelStyle(.iconOnly)
+                }
+                .buttonStyle(.borderless)
+            }
+
+            if item.event.kind.isAttendanceTracked && (item.event.attendanceStatus == .excusedAbsent || item.event.attendanceStatus == .unexcusedAbsent) {
+                HStack {
+                    Spacer()
+                    Toggle(
+                        store.L("Không trừ CC", "No Penalty"),
+                        isOn: Binding(
+                            get: { item.event.exemptFromAttendancePenalty },
+                            set: { newValue in
+                                store.setAttendanceStatus(
+                                    courseID: item.courseID,
+                                    eventID: item.event.id,
+                                    status: item.event.attendanceStatus,
+                                    exemptFromPenalty: newValue
+                                )
+                            }
+                        )
+                    )
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
                     .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
-            .frame(width: 102, alignment: .trailing)
-
-            MacKindIconBadge(kind: item.event.kind)
-
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(item.displayCourseTag)
-                        .font(.caption.bold())
-                        .foregroundStyle(DashboardUI.color(for: item.event.kind))
-                    Text(item.event.title)
-                        .font(.callout.weight(.medium))
-                        .lineLimit(1)
-                }
-
-                HStack(spacing: 8) {
-                    if let badge = StudentDashboardEngine.formatScheduleBadge(
-                        shiftCode: item.effectiveShiftCode,
-                        room: item.effectiveRoom,
-                        language: store.language
-                    ) {
-                        Text(badge)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    if let platform = item.event.submissionPlatform {
-                        Text(platform.localizedTitle(for: store.language))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    if progress.total > 0 {
-                        Label("\(progress.completed)/\(progress.total)", systemImage: "checklist")
-                            .font(.caption)
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
+                    .foregroundStyle(item.event.exemptFromAttendancePenalty ? Color.accentColor : .secondary)
                 }
             }
-
-            Spacer(minLength: DesignTokens.spaceS)
-
-            Text(item.event.localizedStatusLabel(language: store.language))
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(statusColor)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(statusColor.opacity(0.14), in: Capsule())
-
-            Button {
-                editingTarget = item
-            } label: {
-                Label(store.L("Sửa", "Edit"), systemImage: "pencil")
-                    .labelStyle(.iconOnly)
-            }
-            .buttonStyle(.borderless)
         }
         .padding(.horizontal, DesignTokens.spaceSM)
         .padding(.vertical, DesignTokens.spaceS)
         .macInnerRowSurface()
+    }
+
+    @ViewBuilder
+    private func statusMenuPill(for item: AcademicEventWithCourse, statusColor: Color) -> some View {
+        let pillLabel = Text(item.event.localizedStatusLabel(language: store.language))
+            .font(.caption.weight(.semibold))
+            .lineLimit(1)
+            .foregroundStyle(statusColor)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(statusColor.opacity(0.14), in: Capsule())
+
+        switch item.event.kind {
+        case .lecture, .tutorial:
+            Menu {
+                ForEach(AttendanceStatus.allCases) { status in
+                    Button {
+                        store.setAttendanceStatus(courseID: item.courseID, eventID: item.event.id, status: status)
+                    } label: {
+                        Label(status.localizedTitle(for: store.language), systemImage: status.sfSymbol)
+                    }
+                }
+            } label: {
+                pillLabel
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+        case .deadline:
+            Menu {
+                ForEach(SubmissionStatus.allCases) { status in
+                    Button {
+                        store.setSubmissionStatus(courseID: item.courseID, eventID: item.event.id, status: status)
+                    } label: {
+                        Label(status.localizedTitle(for: store.language), systemImage: status.sfSymbol)
+                    }
+                }
+            } label: {
+                pillLabel
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+        case .exam:
+            Menu {
+                ForEach(ExamStatus.allCases) { status in
+                    Button {
+                        store.setExamStatus(courseID: item.courseID, eventID: item.event.id, status: status)
+                    } label: {
+                        Label(status.localizedTitle(for: store.language), systemImage: status.sfSymbol)
+                    }
+                }
+            } label: {
+                pillLabel
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+        }
     }
 
     private var alertsAndDeadlinesColumn: some View {

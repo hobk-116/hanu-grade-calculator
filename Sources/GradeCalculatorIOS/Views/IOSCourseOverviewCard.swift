@@ -30,13 +30,14 @@ struct IOSCourseOverviewCard: View {
                 Spacer(minLength: 6)
 
                 if course.mode == .gamify {
-                Text(course.mode.displayName(for: store.language))
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, DesignTokens.spaceS)
-                    .padding(.vertical, 3)
-                    .background(Color(uiColor: .tertiarySystemFill))
-                    .clipShape(Capsule())
+                    Image(systemName: "gamecontroller.fill")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, DesignTokens.spaceS)
+                        .padding(.vertical, 4)
+                        .background(Color(uiColor: .tertiarySystemFill))
+                        .clipShape(Capsule())
+                        .accessibilityLabel(course.mode.displayName(for: store.language))
                 }
             }
 
@@ -48,7 +49,7 @@ struct IOSCourseOverviewCard: View {
             statusLine
                 .frame(minHeight: 28, alignment: .center)
 
-            if course.hasAttendanceTracking {
+            if course.hasAttendanceTracking && !store.isCourseFinalized(course) {
                 attendanceStatusLine
             }
         }

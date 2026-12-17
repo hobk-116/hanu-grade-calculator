@@ -37,14 +37,6 @@ struct SyncSettingsTab: View {
     @State private var confirmCloudLogout = false
     @State private var isCloudActionBusy = false
 
-    // Legacy Gist state
-    @State private var isGistExpanded = false
-    @State private var gistTokenInput = ""
-    @State private var gistIDInput = ""
-    @State private var gistFeedback: String?
-    @State private var gistIsError = false
-    @State private var confirmDisconnectGist = false
-
     var body: some View {
         Group {
             if isEmbedded {
@@ -57,10 +49,6 @@ struct SyncSettingsTab: View {
             }
         }
         .onAppear {
-            if gistIDInput.isEmpty && !store.gistID.isEmpty {
-                gistIDInput = store.gistID
-            }
-            isGistExpanded = store.isGistSyncConfigured
             serverURLDraft = store.cloudServerURL.absoluteString
         }
         .task {
@@ -107,60 +95,10 @@ struct SyncSettingsTab: View {
                 "Existing grade data on your Mac will be preserved."
             ))
         }
-        .confirmationDialog(
-            store.L("Ngắt đồng bộ GitHub Gist?", "Disconnect GitHub Gist Sync?"),
-            isPresented: $confirmDisconnectGist,
-            titleVisibility: .visible
-        ) {
-            Button(store.L("Ngắt kết nối và xóa token khỏi Keychain", "Disconnect and Remove Token from Keychain"), role: .destructive) {
-                Task {
-                    let error = await store.disconnectGistSyncAsync()
-                    if error == nil {
-                        gistTokenInput = ""
-                        gistIDInput = ""
-                    }
-                    gistIsError = error != nil
-                    gistFeedback = error ?? store.gistStatusMessage
-                }
-            }
-            Button(store.L("Hủy", "Cancel"), role: .cancel) {}
-        } message: {
-            Text(store.L(
-                "Dữ liệu hiện có trên Mac và Secret Gist trên GitHub đều được giữ nguyên.",
-                "Existing data on your Mac and the Secret Gist on GitHub will be preserved."
-            ))
-        }
     }
 
     private var syncContent: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.spaceM) {
-            cloudSyncSection
-
-            Divider()
-
-            DisclosureGroup(isExpanded: $isGistExpanded) {
-                gistSyncSection
-                    .padding(.top, DesignTokens.spaceS)
-            } label: {
-                HStack(spacing: DesignTokens.spaceS) {
-                    Image(systemName: "arrow.triangle.branch")
-                        .foregroundStyle(.secondary)
-                    Text(store.L(
-                        "Di chuyển dữ liệu cũ từ GitHub Secret Gist",
-                        "Legacy Migration: GitHub Secret Gist"
-                    ))
-                        .font(.callout.weight(.semibold))
-                    if store.isGistSyncConfigured {
-                        Text(store.L("Đang bật", "Active"))
-                            .font(.caption2.weight(.medium))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.accentColor.opacity(0.15))
-                            .clipShape(Capsule())
-                    }
-                }
-            }
-        }
+        cloudSyncSection
     }
 
     // MARK: - Cloud E2EE Sync Section
@@ -664,135 +602,5 @@ struct SyncSettingsTab: View {
         }
         .padding(DesignTokens.spaceL)
         .frame(width: 380)
-    }
-
-    // MARK: - Legacy Gist Section
-
-    private var gistSyncSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: DesignTokens.spaceS) {
-                Image(systemName: store.isGistSyncConfigured ? "icloud.fill" : "bolt.horizontal.icloud")
-                    .foregroundStyle(store.isGistSyncConfigured ? Color.accentColor : Color.secondary)
-                Text(store.L("Đồng bộ tự động qua GitHub Secret Gist (Mac ↔ iPhone)", "Auto-Sync via GitHub Secret Gist (Mac ↔ iPhone)"))
-                    .font(.headline)
-                Spacer()
-                if store.isGistSyncing {
-                    ProgressView()
-                        .controlSize(.small)
-                }
-            }
-
-            Text(store.L(
-                "Giữ lại để kéo dữ liệu cũ từ GitHub Secret Gist sang Đồng bộ Đám mây. Sau khi chuyển xong bạn có thể ngắt kết nối Gist.",
-                "Kept for migrating existing data from GitHub Secret Gist to Cloud Sync. You can disconnect Gist once migrated."
-            ))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            if store.isGistSyncConfigured {
-                HStack(spacing: 10) {
-                    Text("Gist ID: \(store.gistID)")
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-
-                    Button(store.L("Sao chép ID", "Copy ID")) {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(store.gistID, forType: .string)
-                        gistIsError = false
-                        gistFeedback = store.L("Đã sao chép Gist ID.", "Copied Gist ID.")
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-
-                    Spacer()
-
-                    if let syncedAt = store.gistLastSyncedAt {
-                        Text(store.L(
-                            "Đồng bộ lúc \(syncedAt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(store.language.locale)))",
-                            "Synced at \(syncedAt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(store.language.locale)))"
-                        ))
-                            .font(.caption)
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                HStack(spacing: 10) {
-                    Button {
-                        Task {
-                            let err = await store.syncWithGistNow()
-                            gistIsError = err != nil
-                            gistFeedback = err ?? store.gistStatusMessage
-                        }
-                    } label: {
-                        Label(store.L("Đồng bộ Gist ngay", "Sync Gist Now"), systemImage: "arrow.triangle.2.circlepath")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(store.isGistSyncing)
-
-                    Spacer()
-
-                    Button(store.L("Ngắt kết nối Gist", "Disconnect Gist"), role: .destructive) {
-                        confirmDisconnectGist = true
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(store.isGistSyncing)
-                }
-            } else {
-                HStack(spacing: 10) {
-                    SecureField(store.L("GitHub Token (chỉ cần quyền gist)", "GitHub Token (gist scope only)"), text: $gistTokenInput)
-                        .textFieldStyle(.roundedBorder)
-
-                    TextField(store.L("Gist ID (để trống để tự tìm/tạo)", "Gist ID (leave blank to auto-find/create)"), text: $gistIDInput)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 220)
-                }
-
-                HStack(spacing: 10) {
-                    Button {
-                        Task {
-                            let err = await store.configureAndSyncGist(
-                                token: gistTokenInput,
-                                gistID: gistIDInput
-                            )
-                            gistIsError = err != nil
-                            gistFeedback = err ?? store.gistStatusMessage
-                            if err == nil {
-                                gistTokenInput = ""
-                                gistIDInput = store.gistID
-                            }
-                        }
-                    } label: {
-                        Label(store.L("Kết nối & Đồng bộ Gist", "Connect & Sync Gist"), systemImage: "arrow.triangle.2.circlepath.circle.fill")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(store.isGistSyncing || gistTokenInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-                    if let tokenURL = URL(string: "https://github.com/settings/tokens/new?scopes=gist&description=Grade%20Calculator%20Sync") {
-                        Link(store.L("Mở trang tạo Token (quyền gist)", "Create Token (gist scope)"), destination: tokenURL)
-                            .font(.callout)
-                    }
-                }
-            }
-
-            if let msg = gistFeedback ?? store.gistStatusMessage {
-                HStack(spacing: 6) {
-                    Image(systemName: gistIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                        .foregroundStyle(gistIsError ? Color.orange : Color.green)
-                    Text(msg)
-                        .font(.caption)
-                        .foregroundStyle(gistIsError ? Color.orange : Color.secondary)
-                }
-            }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.04))
-        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.radiusM))
-        .overlay {
-            RoundedRectangle(cornerRadius: DesignTokens.radiusM)
-                .strokeBorder(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 1)
-        }
     }
 }

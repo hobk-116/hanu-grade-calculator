@@ -1,5 +1,7 @@
 import Foundation
 
+// MARK: - Grading & Course Models
+
 public enum GradingMode: String, Codable, CaseIterable, Identifiable, Sendable {
     case standard
     case gamify
@@ -298,6 +300,8 @@ public struct Course: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
+// MARK: - Semester Model & Sorting
+
 public struct Semester: Identifiable, Codable, Equatable, Sendable {
     public var id: UUID
     public var name: String
@@ -491,6 +495,8 @@ public struct Semester: Identifiable, Codable, Equatable, Sendable {
         }
     }
 }
+
+// MARK: - Standard & Gamify Presets
 
 public struct PresetComponentTemplate: Identifiable, Codable, Equatable, Sendable {
     public var id: UUID
@@ -840,6 +846,8 @@ public struct GamifyPreset: Codable, Equatable, Sendable {
     }
 }
 
+// MARK: - AppData Root
+
 public struct AppData: Codable, Equatable, Sendable {
     public var semesters: [Semester]
     public var standardPreset: StandardPreset
@@ -875,6 +883,8 @@ public struct AppData: Codable, Equatable, Sendable {
         shiftSchedules = decodedTracks.isEmpty ? DepartmentShiftTrack.defaultTracks : decodedTracks
     }
 }
+
+// MARK: - Grade Formatting & Letter Conversion
 
 public enum GradeFormatter {
     /// Làm tròn đến chữ số thập phân thứ nhất theo quy tắc nửa lên (< 0.05 xuống, >= 0.05 lên).

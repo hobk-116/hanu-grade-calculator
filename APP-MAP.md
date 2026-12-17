@@ -1,0 +1,81 @@
+# APP-MAP
+
+Bản đồ ứng dụng: màn hình, phân vùng, nút bấm (trái sang phải) -> file sở hữu
+
+## macOS (`Sources/GradeCalculator/`)
+
+- Menu bar (toàn ứng dụng): Kiểm tra cập nhật…; Tệp (Lớp học mới, Kỳ học mới, Sự kiện / Hạn nộp mới); Hoàn tác; Tìm kiếm môn học; Lớp học (Chỉnh sửa lớp đang xem); Cài đặt… -> `Sources/GradeCalculator/App/GradeCalculatorApp.swift`
+- Khung chính & Toolbar: NavigationSplitView, tiêu đề trang, nút Có bản cập nhật (khi có bản mới), menu Tạo mới (+) [Thêm sự kiện mới, Thêm lớp học mới, Tạo kỳ học mới], nút Cài đặt; cảnh báo bảo vệ tệp lưu trữ -> `Sources/GradeCalculator/Views/MainSplitView.swift`
+- Thanh bên (Sidebar): thẻ Hồ sơ sinh viên (mở sheet sửa), mục Tổng quan (Bảng điều khiển, Lịch biểu), danh sách Học kỳ (nút thu gọn/mở rộng, menu ngữ cảnh: Mở rộng/Thu gọn, Xem tổng quan kỳ, Thêm lớp học, Sửa kỳ học, Xóa kỳ học), danh sách Lớp học (menu ngữ cảnh: Nhân bản lớp, Chuyển sang kỳ khác, Xóa lớp học), nút Kỳ học mới -> `Sources/GradeCalculator/Views/SidebarView.swift`
+- Bảng điều khiển (Dashboard): nút Tổng quan kỳ, Sự kiện mới; thẻ Tiếp theo / Đang diễn ra với nút thao tác nhanh (Có mặt, Muộn, menu Vắng [không phép / có phép]; hoặc Đã nộp, Nộp muộn; hoặc Đã thi, Vắng thi); danh sách sự kiện hôm nay / sắp tới (nút Xem lịch đầy đủ, Sửa, pill đổi trạng thái); Cảnh báo chuyên cần; Deadline & Lịch thi -> `Sources/GradeCalculator/Views/StudentDashboardHomeView.swift`
+- Lịch biểu (Schedule): thanh công cụ chọn chế độ (Tuần / Tháng / Danh sách), nút Bảng Ca học (popover), Thêm sự kiện, bộ lọc loại sự kiện & Học kỳ; điều hướng Tuần/Tháng trước, Hôm nay, Tuần/Tháng sau; nút chuyển nhanh Lưới giờ / Dạng thẻ (mặc định Lưới giờ theo trục giờ kiểu Notion Calendar trên container AppKit trượt ngang mượt, thu phóng bằng pinch/Command+cuộn, Shift+cuộn đổi ngày, nhấn khối để sửa, nhấn ô trống để tạo sự kiện đúng giờ), nút Thêm vào ngày này; menu ngữ cảnh sự kiện (đổi trạng thái, Mở lớp học, Chỉnh sửa sự kiện, Xóa sự kiện) -> `Sources/GradeCalculator/Views/ScheduleCalendarView.swift`, `Sources/GradeCalculator/Views/MacWeekTimelineView.swift`, `Sources/GradeCalculator/Views/MacNativeTimelineContainer.swift`, `Sources/GradeCalculator/Views/MacTimelineEventCard.swift`
+- Tổng quan kỳ (Semester Overview): nút Sửa kỳ, Thêm lớp học; thanh lọc & Picker Sắp xếp; lưới thẻ lớp học (nhấn mở chi tiết, menu ngữ cảnh: Mở chi tiết, Sửa thông tin lớp, Nhân bản lớp, Xóa lớp học) -> `Sources/GradeCalculator/Views/SemesterDashboardView.swift`, `Sources/GradeCalculator/Views/CourseOverviewCard.swift`
+- Chi tiết lớp (Course Detail): thẻ điểm tổng & thông tin lớp (`MetadataStripView.swift`), Picker phân khu (Điểm & Lịch / Sổ tay), nút Chỉnh sửa / Xong (panel sửa thông tin lớp, Hệ ca học, Thứ LT/TH, Tính vắng có phép 0,5), giả lập điểm What-If (nút Đặt lại, +XP) -> `Sources/GradeCalculator/Views/CourseDetailView.swift`, `Sources/GradeCalculator/Views/MetadataStripView.swift`
+- Chi tiết lớp / Bảng điểm thường (Mặc định & Custom): nút Chỉnh trọng số, Thêm đầu điểm, menu ngữ cảnh Di chuyển lên/xuống, nút Xóa đầu điểm -> `Sources/GradeCalculator/Views/WeightedComponentsView.swift`
+- Chi tiết lớp / Gamify: nút cộng/trừ XP nhanh, thêm mục XP (nút Thêm), nút Xóa từng mục -> `Sources/GradeCalculator/Views/GamifyView.swift`
+- Chi tiết lớp / Chuyên cần & Lịch học: nút Tự sinh buổi học cả kỳ, menu Thêm sự kiện (+), Giả lập lịch chuyên cần (nút Đặt lại), Picker Lọc sự kiện, từng dòng sự kiện (Checklist, Mở liên kết, Sửa, pill đổi trạng thái, thêm/xóa mục checklist) -> `Sources/GradeCalculator/Views/CourseAttendanceAndEventsView.swift`
+- Chi tiết lớp / Sổ tay: Mã ghi danh (nút sao chép), Liên kết nhanh (Loại, Mở, Xóa, Thêm), Nhóm / Clan & Thành viên (Xóa, Thêm), Ghi chú đề cương & môn học -> `Sources/GradeCalculator/Views/CourseNotebookView.swift`
+- Cài đặt (Settings): thanh bên 7 mục [Chung & Hồ sơ, Ca học HANU, Nhập từ Notion, Preset Mặc định, Preset Gamify, Đồng bộ, Cập nhật], nút Đóng -> `Sources/GradeCalculator/Views/Settings/PresetSettingsView.swift`
+- Cài đặt / Chung & Hồ sơ, Ca học HANU, Nhập từ Notion: Ngôn ngữ, Thông tin sinh viên, Hệ ca học mặc định, Lưu hồ sơ; Hệ ca học, bật/tắt Ca 1-7, Khôi phục bảng HANU gốc, Lưu bảng ca học; Chọn tệp hoặc thư mục Notion…, Hủy xem trước, Xác nhận nhập vào ứng dụng -> `Sources/GradeCalculator/Views/Settings/ProfileAndScheduleSettingsView.swift`
+- Cài đặt / Preset Mặc định: lên/xuống/xóa đầu điểm, Thêm đầu điểm, Khôi phục gốc (10 / 30 / 60), Hủy, Lưu Preset -> `Sources/GradeCalculator/Views/Settings/StandardPresetTab.swift`
+- Cài đặt / Preset Gamify: màu/xóa hạng, Thêm hạng, Khôi phục bảng gốc, Hủy, Lưu Preset -> `Sources/GradeCalculator/Views/Settings/GamifyPresetTab.swift`
+- Cài đặt / Đồng bộ đám mây: URL máy chủ (Lưu URL, Mặc định), đăng nhập/đăng ký, xác nhận 2FA, Liên kết máy khác (QR), Đồng bộ ngay, Bật/Tắt 2FA, Đăng xuất -> `Sources/GradeCalculator/Views/Settings/SyncSettingsTab.swift`
+- Cài đặt / Cập nhật & Sheet bản mới: Tự động kiểm tra, Kiểm tra cập nhật ngay, Bỏ qua bản này, Tải & Cập nhật ngay, Hủy, Khởi động lại để hoàn tất cập nhật, Đóng -> `Sources/GradeCalculator/Views/Settings/UpdateSettingsAndSheetView.swift`
+- Sheets biểu mẫu (macOS): Tạo/Sửa kỳ học (Hủy, Tạo/Lưu) -> `Sources/GradeCalculator/Views/Sheets/SemesterFormSheet.swift`; Tạo/Sửa lớp học (Hủy, Thêm/Lưu, đầu điểm) -> `Sources/GradeCalculator/Views/Sheets/CourseFormSheet.swift`; Tạo/Sửa sự kiện (Áp giờ ca, checklist, Xóa sự kiện, Hủy, Thêm/Lưu) -> `Sources/GradeCalculator/Views/Sheets/EventFormSheet.swift`; Popover tạo/sửa nhanh trên lưới giờ -> `Sources/GradeCalculator/Views/Sheets/MacEventQuickPopover.swift`; Hồ sơ sinh viên nhanh (Hủy, Lưu) -> `Sources/GradeCalculator/Views/Sheets/StudentProfileSheet.swift`
+
+## iOS (`Sources/GradeCalculatorIOS/`)
+
+- Thanh Tab gốc (toàn ứng dụng): 4 tab [Tổng quan, Lịch biểu, Học kỳ, Cài đặt] -> `Sources/GradeCalculatorIOS/Views/IOSRootTabView.swift` (khởi chạy từ `Sources/GradeCalculatorIOS/App/GradeCalculatorIOSApp.swift`)
+- Tab Tổng quan (Dashboard): banner cập nhật, toolbar Hoàn tác & Sự kiện mới (+), thẻ hồ sơ, thẻ thao tác nhanh (Có mặt / Muộn / menu Vắng; Đã nộp / Nộp muộn; Đã thi / Vắng thi), danh sách sự kiện (nút Xem lịch, pill đổi trạng thái), Cảnh báo chuyên cần, Deadline & Lịch thi sắp tới -> `Sources/GradeCalculatorIOS/Views/IOSStudentDashboardView.swift`
+- Tab Lịch biểu (Schedule): Picker chế độ (Tuần / Tháng / Danh sách), toolbar menu Học kỳ, Bảng Ca học (sheet), Thêm sự kiện (+); điều hướng Tuần/Tháng trước, Hôm nay, Tuần/Tháng sau; nút chuyển Lưới giờ / Dạng thẻ và chuyển mật độ 1 ngày / 3 ngày trên iPhone (7 ngày trên iPad, trượt ngang liên tục qua ngày đệm và thu phóng bằng pinch); menu sự kiện (đổi trạng thái, Mở lớp học, Sửa sự kiện, Xóa sự kiện) -> `Sources/GradeCalculatorIOS/Views/IOSScheduleView.swift`, `Sources/GradeCalculatorIOS/Views/IOSWeekTimelineView.swift`, `Sources/GradeCalculatorIOS/Views/IOSNativeTimelineContainer.swift`, `Sources/GradeCalculatorIOS/Views/IOSTimelineEventCard.swift`
+- Tab Học kỳ (Semesters Hub): thanh tìm kiếm, Picker chế độ (Học kỳ này / Tất cả kỳ), điều hướng tới Tổng quan kỳ và Chi tiết lớp -> `Sources/GradeCalculatorIOS/Views/IOSSemestersHubView.swift`
+- Tab Học kỳ / Học kỳ này: menu chọn/quản lý kỳ (Tự động theo thời gian kỳ, danh sách kỳ, Thêm kỳ học mới, Xóa kỳ học này), Hoàn tác -> `Sources/GradeCalculatorIOS/Views/IOSCurrentSemesterView.swift`
+- Tab Học kỳ / Tất cả kỳ: toolbar Hoàn tác & menu Thêm (+) [Lớp học mới, Kỳ học mới], danh sách kỳ & lớp (`IOSCourseListRow.swift`), swipe Xóa/Nhân bản, menu ngữ cảnh (Sửa, Nhân bản, Chuyển sang kỳ khác, Xóa) -> `Sources/GradeCalculatorIOS/Views/IOSSemesterListView.swift`, `Sources/GradeCalculatorIOS/Views/IOSCourseListRow.swift`
+- Tab Học kỳ / Tổng quan kỳ: toolbar Sửa kỳ, Thêm lớp học (+); menu Lọc & Sắp xếp; lưới thẻ lớp học (`IOSCourseOverviewCard.swift`) -> `Sources/GradeCalculatorIOS/Views/IOSSemesterOverviewView.swift`, `Sources/GradeCalculatorIOS/Views/IOSCourseOverviewCard.swift`
+- Chi tiết lớp (Course Detail): toolbar Sửa (mở `IOSCourseFormSheet`), Picker phân khu (Điểm & Lịch / Sổ tay) -> `Sources/GradeCalculatorIOS/Views/IOSCourseDetailView.swift`
+- Chi tiết lớp / Điểm thường: Chỉnh đầu điểm, Hủy/Xong, Thêm đầu điểm, Xóa -> `Sources/GradeCalculatorIOS/Views/IOSWeightedComponentsSection.swift`
+- Chi tiết lớp / Gamify: Chỉnh sửa, Hủy/Xong, nút XP nhanh, Thêm, Xóa -> `Sources/GradeCalculatorIOS/Views/IOSGamifySection.swift`
+- Chi tiết lớp / Giả lập What-If: Đặt lại, +XP -> `Sources/GradeCalculatorIOS/Views/IOSWhatIfSection.swift`
+- Chi tiết lớp / Chuyên cần & Lịch học: Sinh buổi học, menu Thêm sự kiện, Giả lập lịch chuyên cần, checklist, menu trạng thái/Chỉnh sửa/Xóa -> `Sources/GradeCalculatorIOS/Views/IOSCourseAttendanceSection.swift`
+- Chi tiết lớp / Sổ tay: Mã ghi danh, Liên kết nhanh, Nhóm/Clan & Thành viên, Ghi chú -> `Sources/GradeCalculatorIOS/Views/IOSCourseNotebookSection.swift`
+- Tab Cài đặt (Settings): Ngôn ngữ, Hồ sơ sinh viên, Thời gian biểu Ca học HANU, Nhập dữ liệu từ Notion, Preset Mặc định, Preset Gamify, Đồng bộ đám mây (Đồng bộ ngay, Hiện/Quét mã QR, 2FA, Đăng xuất), Nhập/Xuất `store.json`, Cập nhật -> `Sources/GradeCalculatorIOS/Views/IOSSettingsView.swift`, `Sources/GradeCalculatorIOS/Views/IOSProfileAndScheduleSettingsViews.swift`, `Sources/GradeCalculatorIOS/Views/IOSUpdateView.swift`, `Sources/GradeCalculatorIOS/Views/IOSQRScannerSheet.swift`, `Sources/GradeCalculatorIOS/Views/IOSDocumentPickerPresenter.swift`
+- Sheets biểu mẫu (iOS): Kỳ học -> `Sources/GradeCalculatorIOS/Views/IOSSemesterFormSheet.swift`; Lớp học -> `Sources/GradeCalculatorIOS/Views/IOSCourseFormSheet.swift`; Sự kiện -> `Sources/GradeCalculatorIOS/Views/IOSEventFormSheet.swift`
+
+## Core, Sync Worker & Tests
+
+| Nghiệp vụ | Điểm vào xử lý | Kiểm thử |
+| --- | --- | --- |
+| Điểm, GPA, Gamify XP | `Sources/GradeCalculatorCore/GradeCalculatorEngine.swift`, `Sources/GradeCalculatorCore/Models.swift` | `Tests/GradeCalculatorTests/GradeCalculatorEngineTests.swift` |
+| Kỳ học, lớp học (CRUD) | `Sources/GradeCalculatorCore/GradeStore+CurriculumCRUD.swift` | `Tests/GradeCalculatorTests/CoreRefactorTests.swift`, `Tests/GradeCalculatorTests/SemesterDateTests.swift` |
+| Điểm danh, lịch biểu, ca học, nhập Notion | `Sources/GradeCalculatorCore/GradeStore+StudentDashboard.swift`, `Sources/GradeCalculatorCore/StudentDashboardEngine.swift`, `Sources/GradeCalculatorCore/StudentDashboardModels.swift`, `Sources/GradeCalculatorCore/ScheduleTimelineLayout.swift`, `Sources/GradeCalculatorCore/NotionImportService.swift` | `Tests/GradeCalculatorTests/StudentDashboardTests.swift`, `Tests/GradeCalculatorTests/ScheduleTimelineLayoutTests.swift` |
+| Lưu trữ & làm sạch dữ liệu | `Sources/GradeCalculatorCore/GradeStore.swift`, `Sources/GradeCalculatorCore/AppDataSanitizer.swift`, `Sources/GradeCalculatorCore/SyncedFolderManager.swift` | `Tests/GradeCalculatorTests/SyncAndStorageTests.swift` |
+| Đồng bộ đám mây E2EE | `Sources/GradeCalculatorCore/GradeStore+CloudSync.swift`, `Sources/GradeCalculatorCore/CloudVaultSync.swift`, `Sources/GradeCalculatorCore/CloudSyncCrypto.swift`, `Sources/GradeCalculatorCore/MacLocalSecretStorage.swift` | `Tests/GradeCalculatorTests/CloudSyncTests.swift` |
+| Cập nhật & bản vá Delta | `Sources/GradeCalculatorCore/AppUpdateService.swift`, `Sources/GradeCalculatorCore/AppUpdateModels.swift`, `Sources/GradeCalculatorCore/MacDeltaPatcher.swift`, `Sources/GradeCalculator/Helpers/MacUpdateCoordinator.swift` | `Tests/GradeCalculatorTests/UpdateAndDeltaTests.swift` |
+| Cloudflare Worker (Backend đồng bộ) | `sync-worker/src/index.ts`, `sync-worker/migrations/0001_init.sql` | `sync-worker/test/worker.test.ts` |
+
+- Luồng điểm danh (độc lập hoàn toàn với đầu điểm Chuyên cần và GPA): `View -> GradeStore+StudentDashboard -> StudentDashboardEngine -> store.json`.
+- Luồng tính điểm & GPA: `View -> GradeCalculatorEngine (làm tròn 1 chữ số thập phân nửa lên) -> kết quả hiển thị`.
+- Luồng đồng bộ E2EE: `GradeStore+CloudSync -> CloudVaultSync + CloudSyncCrypto -> sync-worker/src/index.ts -> D1`.
+
+## Đối chiếu nhanh macOS / iOS (các cặp khác quy luật tên)
+
+| Tính năng | macOS (`Sources/GradeCalculator/Views/`) | iOS (`Sources/GradeCalculatorIOS/Views/`) |
+| --- | --- | --- |
+| Khung gốc | `MainSplitView.swift`, `SidebarView.swift` | `IOSRootTabView.swift` |
+| Bảng điều khiển | `StudentDashboardHomeView.swift` | `IOSStudentDashboardView.swift` |
+| Lịch biểu | `ScheduleCalendarView.swift`, `MacWeekTimelineView.swift`, `MacNativeTimelineContainer.swift`, `MacTimelineEventCard.swift` | `IOSScheduleView.swift`, `IOSWeekTimelineView.swift`, `IOSNativeTimelineContainer.swift`, `IOSTimelineEventCard.swift` |
+| Học kỳ & Tổng quan kỳ | `SemesterDashboardView.swift` | `IOSSemestersHubView.swift`, `IOSCurrentSemesterView.swift`, `IOSSemesterListView.swift`, `IOSSemesterOverviewView.swift` |
+| Giả lập What-If | `CourseDetailView.swift` | `IOSWhatIfSection.swift` |
+| Điểm danh & Sự kiện môn | `CourseAttendanceAndEventsView.swift` | `IOSCourseAttendanceSection.swift` |
+| Cài đặt & Preset | `Settings/PresetSettingsView.swift`, `Settings/StandardPresetTab.swift`, `Settings/GamifyPresetTab.swift`, `Settings/SyncSettingsTab.swift` | `IOSSettingsView.swift` |
+
+## Build, đóng gói & kiểm tra
+
+- `Package.swift` chỉ khai báo `GradeCalculatorCore`, ứng dụng macOS (`GradeCalculator`) và `GradeCalculatorTests`; không khai báo target ứng dụng iOS.
+- Core tests: `swift test` | macOS bundle: `./scripts/build_app.sh` | iOS IPA: `scripts/build_ipa.sh` (dùng `GradeCalculatorIOS.xcodeproj`) | Delta & Release: `scripts/build_delta.sh`, `scripts/build_release_manifest.sh` | Worker tests: `npm test` trong `sync-worker/` | Kiểm tra bản đồ: `./scripts/check_app_map.sh`.
+
+## Quy ước dùng chung
+
+- Nhãn giao diện song ngữ VI/EN được lấy qua `store.L(...)` / `AppLocalization.pick(...)` trong `Sources/GradeCalculatorCore/AppLocalization.swift`.
+- Thành phần & token giao diện dùng chung nằm tại `Sources/GradeCalculator/Helpers/` (`DesignTokens.swift`, `NumberInputField.swift`, `StudentDashboardUIHelpers.swift`, `MacNativeTimeWheel.swift`, `ColorHex.swift`, `QRCodeGenerator.swift`).
+- Các file dài (`IOSSettingsView.swift`, `Models.swift`, `CloudVaultSync.swift`, `StudentDashboardUIHelpers.swift`, `CourseDetailView.swift`) có chia mốc `// MARK:` theo nghiệp vụ để nhảy thẳng tới đúng vùng cần đọc.

@@ -4,6 +4,8 @@ import AppKit
 #endif
 import GradeCalculatorCore
 
+// MARK: - Dashboard Colors & Formatters
+
 enum DashboardUI {
     static func color(for health: CourseAttendanceHealth) -> Color {
         switch health {
@@ -49,29 +51,38 @@ enum DashboardUI {
             return color(for: event.attendanceStatus)
         case .deadline:
             if event.isOverdue(at: referenceDate) { return .red }
-            return event.submissionStatus == .submitted ? .green : .orange
+            switch event.submissionStatus {
+            case .pending: return .orange
+            case .submitted: return .green
+            case .submittedLate: return .yellow
+            }
         case .exam:
             return color(for: event.examStatus)
         }
     }
 
+    private static let viShortDateFormat = Date.FormatStyle()
+        .weekday(.abbreviated)
+        .day(.twoDigits)
+        .month(.twoDigits)
+        .locale(AppLanguage.vietnamese.locale)
+
+    private static let enShortDateFormat = Date.FormatStyle()
+        .weekday(.abbreviated)
+        .day(.twoDigits)
+        .month(.twoDigits)
+        .locale(AppLanguage.english.locale)
+
     static func formattedTimeRange(for event: AcademicEvent, language: AppLanguage) -> String {
-        let timeStyle = Date.FormatStyle(date: .omitted, time: .shortened).locale(language.locale)
-        let start = event.startDate.formatted(timeStyle)
+        let start = ScheduleTimelineEngine.formattedClockTime(event.startDate, calendar: StudentDashboardEngine.hanuCalendar)
         if let end = event.endDate, end > event.startDate {
-            return "\(start) – \(end.formatted(timeStyle))"
+            return "\(start) – \(ScheduleTimelineEngine.formattedClockTime(end, calendar: StudentDashboardEngine.hanuCalendar))"
         }
         return start
     }
 
     static func formattedShortDate(_ date: Date, language: AppLanguage) -> String {
-        date.formatted(
-            Date.FormatStyle()
-                .weekday(.abbreviated)
-                .day(.twoDigits)
-                .month(.twoDigits)
-                .locale(language.locale)
-        )
+        date.formatted(language == .vietnamese ? viShortDateFormat : enShortDateFormat)
     }
 
     static func relativeCountdown(to date: Date, from now: Date = .now, language: AppLanguage) -> String {
@@ -99,6 +110,8 @@ enum DashboardUI {
         return "\(Int((rate * 100).rounded()))%"
     }
 }
+
+// MARK: - Surface & Toolbar Modifiers
 
 private enum PlatformSurfaceColor {
     static var cardBackground: Color {
@@ -197,6 +210,8 @@ extension View {
     }
 }
 
+// MARK: - Shared Badges & Metric Grid
+
 struct MacKindIconBadge: View {
     let kind: AcademicEventKind
     var size: CGFloat = 28
@@ -226,6 +241,7 @@ struct MacBalancedMetricGrid<Content: View>: View {
             HStack(alignment: .top, spacing: DesignTokens.spaceSM) {
                 content()
             }
+            .fixedSize(horizontal: false, vertical: true)
 
             LazyVGrid(
                 columns: [
@@ -242,6 +258,8 @@ struct MacBalancedMetricGrid<Content: View>: View {
 
 #if canImport(AppKit)
 @MainActor
+// MARK: - macOS Modern Date & Time Pickers
+
 private final class ScrollDismissMonitor {
     nonisolated(unsafe) private var monitor: Any?
     private weak var targetWindow: NSWindow?
@@ -311,6 +329,19 @@ private struct HostWindowReader: NSViewRepresentable {
             Task { @MainActor [onWindowChange] in
                 onWindowChange?(currentWindow)
             }
+        }
+    }
+}
+
+private struct MacTimeWheelPicker: View {
+    @Binding var selection: Date
+    var minimumDate: Date? = nil
+    let language: AppLanguage
+
+    var body: some View {
+        HStack(spacing: 4) {
+            MacNativeTimeWheelPicker(selection: $selection, minimumDate: minimumDate, language: language)
+                .frame(width: 124, height: 84)
         }
     }
 }
@@ -818,11 +849,10 @@ struct MacModernDatePicker: View {
 
                     Spacer()
 
-                    MacHourMinuteSelectors(
+                    MacTimeWheelPicker(
                         selection: $selection,
                         minimumDate: minimumDate,
-                        language: language,
-                        pickerWidth: 64
+                        language: language
                     )
                 }
             }

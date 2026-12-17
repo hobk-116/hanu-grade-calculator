@@ -532,6 +532,7 @@ public enum AppDataMerger {
         lhs.roomOverride == rhs.roomOverride &&
         lhs.shiftOverride == rhs.shiftOverride &&
         lhs.attendanceStatus == rhs.attendanceStatus &&
+        lhs.exemptFromAttendancePenalty == rhs.exemptFromAttendancePenalty &&
         lhs.submissionStatus == rhs.submissionStatus &&
         lhs.submissionPlatform == rhs.submissionPlatform &&
         lhs.examStatus == rhs.examStatus &&
@@ -587,6 +588,12 @@ public enum AppDataMerger {
             roomOverride: resolveString(base: base?.roomOverride, local: local.roomOverride, remote: remote.roomOverride, preferRemoteOnConflict: preferRemote),
             shiftOverride: resolveString(base: base?.shiftOverride, local: local.shiftOverride, remote: remote.shiftOverride, preferRemoteOnConflict: preferRemote),
             attendanceStatus: mergedAttendance,
+            exemptFromAttendancePenalty: resolveScalar(
+                base: base?.exemptFromAttendancePenalty,
+                local: local.exemptFromAttendancePenalty,
+                remote: remote.exemptFromAttendancePenalty,
+                preferRemoteOnConflict: preferRemote
+            ),
             submissionStatus: mergedSubmission,
             submissionPlatform: resolveScalar(base: base?.submissionPlatform, local: local.submissionPlatform, remote: remote.submissionPlatform, preferRemoteIfEmpty: local.submissionPlatform == nil, preferRemoteOnConflict: preferRemote),
             examStatus: mergedExam,

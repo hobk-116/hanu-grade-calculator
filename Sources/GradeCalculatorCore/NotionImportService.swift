@@ -697,6 +697,9 @@ public enum NotionImportService {
         let submissionStatus: SubmissionStatus = {
             guard kind == .deadline else { return .pending }
             let combined = "\(submissionRaw) \(statusRaw)"
+            if combined.contains("nop muon") || combined.contains("submitted late") {
+                return .submittedLate
+            }
             if combined.contains("da nop") || combined.contains("submitted") || combined.contains("done") || combined.contains("hoan thanh") {
                 return .submitted
             }

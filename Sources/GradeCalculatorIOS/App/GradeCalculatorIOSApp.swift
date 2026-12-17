@@ -22,9 +22,6 @@ struct GradeCalculatorIOSApp: App {
                             if store.isCloudSyncConfigured {
                                 _ = await store.syncWithCloudNow(silentIfUnchanged: true)
                             }
-                            if store.isGistSyncConfigured {
-                                _ = await store.syncWithGistNow()
-                            }
                         }
                     } else if newPhase == .background {
                         _ = store.save()
@@ -37,10 +34,6 @@ struct GradeCalculatorIOSApp: App {
                         store.setForegroundSyncActive(scenePhase == .active)
                         if store.isCloudSyncConfigured {
                             _ = await store.syncWithCloudNow(silentIfUnchanged: true)
-                        }
-                        await store.refreshGistTokenStatus()
-                        if store.isGistSyncConfigured {
-                            _ = await store.syncWithGistNow()
                         }
                     }
                 }

@@ -352,12 +352,37 @@ struct IOSCourseAttendanceSection: View {
                 } label: {
                     Text(event.localizedStatusLabel(language: store.language))
                         .font(.caption.weight(.semibold))
+                        .lineLimit(1)
                         .foregroundStyle(statusTint)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                         .background(statusTint.opacity(0.14), in: Capsule())
                         .frame(minHeight: 44)
                 }
+                .fixedSize()
+            }
+
+            if event.kind.isAttendanceTracked && (event.attendanceStatus == .excusedAbsent || event.attendanceStatus == .unexcusedAbsent) {
+                Toggle(
+                    store.L("Không trừ CC", "No Penalty"),
+                    isOn: Binding(
+                        get: { event.exemptFromAttendancePenalty },
+                        set: { newValue in
+                            store.setAttendanceStatus(
+                                courseID: course.id,
+                                eventID: event.id,
+                                status: event.attendanceStatus,
+                                exemptFromPenalty: newValue
+                            )
+                            hapticCount += 1
+                        }
+                    )
+                )
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(event.exemptFromAttendancePenalty ? Color.accentColor : .secondary)
+                .padding(.leading, 28)
             }
 
             if isExpanded {

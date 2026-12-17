@@ -45,10 +45,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if store.isCloudSyncConfigured {
                 _ = await store.syncWithCloudNow(silentIfUnchanged: true)
             }
-            await store.refreshGistTokenStatus()
-            if store.isGistSyncConfigured {
-                _ = await store.syncWithGistNow()
-            }
         }
     }
 
@@ -100,10 +96,6 @@ struct GradeCalculatorApp: App {
                     store.setForegroundSyncActive(true)
                     if store.isCloudSyncConfigured {
                         _ = await store.syncWithCloudNow(silentIfUnchanged: true)
-                    }
-                    await store.refreshGistTokenStatus()
-                    if store.isGistSyncConfigured {
-                        _ = await store.syncWithGistNow()
                     }
                 }
             }

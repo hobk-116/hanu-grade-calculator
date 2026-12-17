@@ -180,12 +180,12 @@ public struct ResolvedShiftInterval: Equatable, Sendable {
 
 /// Bộ máy tính chuyên cần, lịch biểu và triage — hoàn toàn độc lập với GradeCalculatorEngine.
 public enum StudentDashboardEngine {
-    public static var hanuCalendar: Calendar {
+    public static let hanuCalendar: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh") ?? .current
         calendar.firstWeekday = 2 // Thứ 2 đầu tuần
         return calendar
-    }
+    }()
 
     // MARK: - Attendance Calculation (Độc lập hoàn toàn với điểm số)
 
@@ -210,15 +210,20 @@ public enum StudentDashboardEngine {
         let excusedCount = markedEvents.filter { $0.attendanceStatus == .excusedAbsent }.count
         let unexcusedCount = markedEvents.filter { $0.attendanceStatus == .unexcusedAbsent }.count
 
+        let penalizedEvents = markedEvents.filter { !$0.exemptFromAttendancePenalty }
+        let penalizedLateCount = penalizedEvents.filter { $0.attendanceStatus == .late }.count
+        let penalizedExcusedCount = penalizedEvents.filter { $0.attendanceStatus == .excusedAbsent }.count
+        let penalizedUnexcusedCount = penalizedEvents.filter { $0.attendanceStatus == .unexcusedAbsent }.count
+
         let plannedLecture = max(0, course.plannedLectureCount)
         let plannedTutorial = max(0, course.plannedPracticeCount)
         let totalPlanned = plannedLecture + plannedTutorial
         let effectiveTotal = max(totalPlanned, attendanceEvents.count)
 
         let penaltyUsed = computePenalty(
-            lateCount: lateCount,
-            excusedCount: excusedCount,
-            unexcusedCount: unexcusedCount,
+            lateCount: penalizedLateCount,
+            excusedCount: penalizedExcusedCount,
+            unexcusedCount: penalizedUnexcusedCount,
             excusedWeight: course.excusedAbsencePenaltyWeight
         )
 
@@ -749,13 +754,14 @@ public enum StudentDashboardEngine {
         for semester in targetSemesters {
             for course in semester.courses {
                 let summary = calculateAttendance(for: course, semester: semester, referenceDate: referenceDate, calendar: calendar)
-                if summary.isTracked {
+                let finalized = GradeCalculatorEngine.isCourseFinalized(course)
+                if summary.isTracked && !finalized {
                     trackedCount += 1
                     if !summary.health.isWarning {
                         safeCount += 1
                     }
                 }
-                if summary.health.isWarning {
+                if summary.health.isWarning && !finalized {
                     alerts.append(CourseAttendanceAlert(
                         semesterID: semester.id,
                         semesterName: semester.name,

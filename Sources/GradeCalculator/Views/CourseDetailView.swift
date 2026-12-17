@@ -111,6 +111,8 @@ struct CourseDetailView: View {
         }
     }
 
+    // MARK: - Header & Section Picker
+
     private var headerSection: some View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .firstTextBaseline, spacing: DesignTokens.spaceM) {
@@ -191,6 +193,8 @@ struct CourseDetailView: View {
             .fixedSize()
         }
     }
+
+    // MARK: - Course Edit Panel
 
     private var courseEditPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -533,6 +537,8 @@ struct CourseDetailView: View {
         )
     }
 
+    // MARK: - Score Summary Card
+
     private var scoreSummaryCard: some View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .center, spacing: DesignTokens.spaceL) {
@@ -654,6 +660,8 @@ struct CourseDetailView: View {
         }
         return items
     }
+
+    // MARK: - What-If Simulation
 
     private var whatIfSimulationSection: some View {
         DisclosureGroup(store.L("Thử kịch bản điểm", "What-If Scenario"), isExpanded: $showWhatIf) {

@@ -290,9 +290,6 @@ struct IOSSemesterListView: View {
             if store.isCloudSyncConfigured {
                 _ = await store.syncWithCloudNow(silentIfUnchanged: true)
             }
-            if store.isGistSyncConfigured {
-                _ = await store.syncWithGistNow()
-            }
         }
     }
 
@@ -334,21 +331,17 @@ struct IOSSemesterListView: View {
         Button {
             onSelectSettingsTab()
         } label: {
-            let isCloudConnected = store.isCloudSyncConfigured || store.isGistSyncConfigured
+            let isCloudConnected = store.isCloudSyncConfigured
             let titleText: String = {
                 if store.isCloudSyncConfigured {
                     return store.isCloudSyncing
                         ? store.L("Đang đồng bộ đám mây…", "Syncing Cloud…")
                         : store.L("Đồng bộ: Đám mây (E2EE)", "Sync: Cloud (E2EE)")
-                } else if store.isGistSyncConfigured {
-                    return store.isGistSyncing
-                        ? store.L("Đang đồng bộ GitHub Gist…", "Syncing GitHub Gist…")
-                        : store.L("Đồng bộ: GitHub Gist", "Sync: GitHub Gist")
                 } else {
                     return store.L("Chưa bật đồng bộ tự động", "Auto-Sync Not Configured")
                 }
             }()
-            let syncedTime = store.isCloudSyncConfigured ? store.cloudLastSyncedAt : (store.isGistSyncConfigured ? store.gistLastSyncedAt : nil)
+            let syncedTime = store.isCloudSyncConfigured ? store.cloudLastSyncedAt : nil
 
             HStack(spacing: 10) {
                 Image(systemName: isCloudConnected ? "icloud.fill" : "internaldrive")

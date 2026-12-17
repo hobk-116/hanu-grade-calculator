@@ -15,6 +15,7 @@ struct CourseFormSheet: View {
     @State private var name: String = ""
     @State private var code: String = ""
     @State private var alias: String = ""
+    @State private var lastAutoAlias: String = ""
     @State private var group: String = ""
     @State private var subGroup: String = ""
     @State private var departmentTrackID: String? = nil
@@ -319,7 +320,20 @@ struct CourseFormSheet: View {
             } else {
                 customComponents = standardPreset.makeCustomComponents()
             }
+            let autoAlias = Course.suggestedAlias(fromCode: code)
+            if alias.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !autoAlias.isEmpty {
+                alias = autoAlias
+            }
+            lastAutoAlias = autoAlias
             nameFocused = true
+        }
+        .onChange(of: code) { _, newCode in
+            let newAuto = Course.suggestedAlias(fromCode: newCode)
+            let trimmedAlias = alias.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmedAlias.isEmpty || trimmedAlias.caseInsensitiveCompare(lastAutoAlias) == .orderedSame {
+                alias = newAuto
+            }
+            lastAutoAlias = newAuto
         }
     }
 

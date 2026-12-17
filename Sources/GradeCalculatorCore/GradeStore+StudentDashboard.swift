@@ -144,12 +144,20 @@ public extension GradeStore {
         }
     }
 
-    func setAttendanceStatus(courseID: UUID, eventID: UUID, status: AttendanceStatus) {
+    func setAttendanceStatus(courseID: UUID, eventID: UUID, status: AttendanceStatus, exemptFromPenalty: Bool? = nil) {
         mutateCourse(courseID) { course, _ in
             guard let idx = course.events.firstIndex(where: { $0.id == eventID }),
                   course.events[idx].kind.isAttendanceTracked else { return }
-            guard course.events[idx].attendanceStatus != status else { return }
+            let targetExempt: Bool
+            if status == .excusedAbsent || status == .unexcusedAbsent {
+                targetExempt = exemptFromPenalty ?? false
+            } else {
+                targetExempt = false
+            }
+            guard course.events[idx].attendanceStatus != status ||
+                  course.events[idx].exemptFromAttendancePenalty != targetExempt else { return }
             course.events[idx].attendanceStatus = status
+            course.events[idx].exemptFromAttendancePenalty = targetExempt
             course.events[idx].updatedAt = Date()
             course.lastDashboardUpdatedAt = Date()
         }

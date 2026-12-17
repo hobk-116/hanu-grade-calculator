@@ -289,7 +289,7 @@ public enum AttendanceStatus: String, Codable, CaseIterable, Identifiable, Senda
         case .unmarked: return language.pick("Chưa ĐD", "Unmarked")
         case .present: return language.pick("Có mặt", "Present")
         case .late: return language.pick("Muộn", "Late")
-        case .excusedAbsent: return language.pick("Có phép", "Excused")
+        case .excusedAbsent: return language.pick("Vắng CP", "Excused")
         case .unexcusedAbsent: return language.pick("Vắng KP", "Absent")
         }
     }
@@ -298,6 +298,7 @@ public enum AttendanceStatus: String, Codable, CaseIterable, Identifiable, Senda
 public enum SubmissionStatus: String, Codable, CaseIterable, Identifiable, Sendable {
     case pending
     case submitted
+    case submittedLate
 
     public var id: String { rawValue }
 
@@ -305,6 +306,7 @@ public enum SubmissionStatus: String, Codable, CaseIterable, Identifiable, Senda
         switch self {
         case .pending: return "circle"
         case .submitted: return "checkmark.circle.fill"
+        case .submittedLate: return "clock.badge.checkmark"
         }
     }
 
@@ -312,6 +314,7 @@ public enum SubmissionStatus: String, Codable, CaseIterable, Identifiable, Senda
         switch self {
         case .pending: return language.pick("Chưa nộp", "Pending")
         case .submitted: return language.pick("Đã nộp", "Submitted")
+        case .submittedLate: return language.pick("Nộp muộn", "Submitted Late")
         }
     }
 }
@@ -398,6 +401,7 @@ public struct AcademicEvent: Identifiable, Codable, Equatable, Sendable {
     public var roomOverride: String
     public var shiftOverride: String
     public var attendanceStatus: AttendanceStatus
+    public var exemptFromAttendancePenalty: Bool
     public var submissionStatus: SubmissionStatus
     public var submissionPlatform: SubmissionPlatform?
     public var examStatus: ExamStatus
@@ -417,6 +421,7 @@ public struct AcademicEvent: Identifiable, Codable, Equatable, Sendable {
         roomOverride: String = "",
         shiftOverride: String = "",
         attendanceStatus: AttendanceStatus = .unmarked,
+        exemptFromAttendancePenalty: Bool = false,
         submissionStatus: SubmissionStatus = .pending,
         submissionPlatform: SubmissionPlatform? = nil,
         examStatus: ExamStatus = .upcoming,
@@ -435,6 +440,7 @@ public struct AcademicEvent: Identifiable, Codable, Equatable, Sendable {
         self.roomOverride = roomOverride
         self.shiftOverride = shiftOverride
         self.attendanceStatus = attendanceStatus
+        self.exemptFromAttendancePenalty = exemptFromAttendancePenalty
         self.submissionStatus = submissionStatus
         self.submissionPlatform = submissionPlatform
         self.examStatus = examStatus
@@ -448,7 +454,7 @@ public struct AcademicEvent: Identifiable, Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, title, kind, startDate, endDate, roomOverride, shiftOverride
-        case attendanceStatus, submissionStatus, submissionPlatform, examStatus
+        case attendanceStatus, exemptFromAttendancePenalty, submissionStatus, submissionPlatform, examStatus
         case externalLink, checklist, notes, occurrenceKey, isManuallyEdited, updatedAt
     }
 
@@ -464,6 +470,7 @@ public struct AcademicEvent: Identifiable, Codable, Equatable, Sendable {
         roomOverride = try container.decodeIfPresent(String.self, forKey: .roomOverride) ?? ""
         shiftOverride = try container.decodeIfPresent(String.self, forKey: .shiftOverride) ?? ""
         attendanceStatus = try container.decodeIfPresent(AttendanceStatus.self, forKey: .attendanceStatus) ?? .unmarked
+        exemptFromAttendancePenalty = try container.decodeIfPresent(Bool.self, forKey: .exemptFromAttendancePenalty) ?? false
         submissionStatus = try container.decodeIfPresent(SubmissionStatus.self, forKey: .submissionStatus) ?? .pending
         submissionPlatform = try container.decodeIfPresent(SubmissionPlatform.self, forKey: .submissionPlatform)
         examStatus = try container.decodeIfPresent(ExamStatus.self, forKey: .examStatus) ?? .upcoming
@@ -507,6 +514,9 @@ public struct AcademicEvent: Identifiable, Codable, Equatable, Sendable {
     ) -> String {
         switch kind {
         case .lecture, .tutorial:
+            if attendanceStatus == .excusedAbsent || attendanceStatus == .unexcusedAbsent {
+                return attendanceStatus.shortLabel(for: language)
+            }
             return attendanceStatus.localizedTitle(for: language)
         case .deadline:
             if isOverdue(at: referenceDate) {

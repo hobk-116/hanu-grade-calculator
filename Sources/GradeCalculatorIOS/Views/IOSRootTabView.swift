@@ -39,7 +39,7 @@ struct IOSRootTabView: View {
     private var tabContent: some View {
             if #available(iOS 18.0, *) {
               TabView(selection: $selectedTab) {
-                Tab(store.L("Bảng điều khiển", "Dashboard"), systemImage: "rectangle.grid.2x2", value: 0) {
+                Tab(store.L("Tổng quan", "Dashboard"), systemImage: "rectangle.grid.2x2", value: 0) {
                     dashboard
                 }
                 .badge(needsAttentionCount)
@@ -56,7 +56,7 @@ struct IOSRootTabView: View {
             } else {
             TabView(selection: $selectedTab) {
             dashboard
-            .tabItem { Label(store.L("Bảng điều khiển", "Dashboard"), systemImage: "rectangle.grid.2x2") }
+            .tabItem { Label(store.L("Tổng quan", "Dashboard"), systemImage: "rectangle.grid.2x2") }
             .badge(needsAttentionCount)
             .tag(0)
 

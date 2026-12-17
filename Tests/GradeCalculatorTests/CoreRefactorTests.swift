@@ -131,27 +131,6 @@ import Testing
         #expect(await client.calls == 1)
     }
 
-    @Test(arguments: ["304", "401", "403", "404", "429", "untrusted", "insecure"])
-    func gistHTTP(caseID: String) async throws {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [GistTestProtocol.self]
-        let session = URLSession(configuration: configuration)
-        defer { session.invalidateAndCancel() }
-        let client = GitHubGistHTTPClient(session: session)
-        do {
-            let result = try await client.fetchGist(gistID: caseID, token: "test-token", ifNoneMatch: "\"v1\"")
-            #expect(caseID == "304")
-            #expect(result == .notModified)
-        } catch let error as GistSyncError {
-            switch (caseID, error) {
-            case ("401", .unauthorized), ("403", .forbiddenMissingScope), ("404", .gistNotFound),
-                 ("429", .serverError(statusCode: 429, message: _)),
-                 ("untrusted", .invalidResponse), ("insecure", .invalidResponse): break
-            default: Issue.record("Sai lỗi cho \(caseID): \(error)")
-            }
-        }
-    }
-
     @Test @MainActor func filtersAndSorting() throws {
         let suite = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))
@@ -263,29 +242,4 @@ private actor PausedReleaseClient: UpdateRemoteClient {
         pending?.resume(returning: .fetched(release, etag: nil))
         pending = nil
     }
-}
-
-private final class GistTestProtocol: URLProtocol, @unchecked Sendable {
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func startLoading() {
-        guard let url = request.url,
-              request.value(forHTTPHeaderField: "Authorization") == "Bearer test-token",
-              request.value(forHTTPHeaderField: "If-None-Match") == "\"v1\"" else {
-            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
-            return
-        }
-        let key = url.lastPathComponent
-        let status = Int(key) ?? 200
-        guard let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil) else {
-            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
-            return
-        }
-        let raw = key == "insecure" ? "http://gist.githubusercontent.com/a" : "https://evil.example/a"
-        let body = #"{"id":"abc","files":{"store.json":{"truncated":true,"raw_url":"\#(raw)"}}}"#
-        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(body.utf8))
-        client?.urlProtocolDidFinishLoading(self)
-    }
-    override func stopLoading() {}
 }

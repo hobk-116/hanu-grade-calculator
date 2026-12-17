@@ -1,6 +1,11 @@
 import SwiftUI
 import GradeCalculatorCore
 
+private struct MacNewEventDraftTarget: Identifiable {
+    let id = UUID()
+    let initialDate: Date
+}
+
 struct MainSplitView: View {
     @Bindable var store: GradeStore
     @Bindable var updateChecker: AppUpdateChecker
@@ -12,8 +17,7 @@ struct MainSplitView: View {
 
     @State private var targetSemesterForNewCourse: Semester?
     @State private var editingSemester: Semester?
-    @State private var showNewEventSheet = false
-    @State private var newEventInitialDate = Date()
+    @State private var newEventDraft: MacNewEventDraftTarget?
     @State private var showProfileSheet = false
 
     var body: some View {
@@ -46,8 +50,7 @@ struct MainSplitView: View {
 
                 Menu {
                     Button {
-                        newEventInitialDate = Date()
-                        showNewEventSheet = true
+                        newEventDraft = MacNewEventDraftTarget(initialDate: Date())
                     } label: {
                         Label(store.L("Thêm sự kiện mới", "New Event"), systemImage: "calendar.badge.plus")
                     }
@@ -106,11 +109,11 @@ struct MainSplitView: View {
                 }
             }
         }
-        .sheet(isPresented: $showNewEventSheet) {
+        .sheet(item: $newEventDraft) { draft in
             EventFormSheet(
                 store: store,
                 fixedCourseID: store.activeSection == .curriculum ? store.selectedCourseID : nil,
-                initialDate: newEventInitialDate
+                initialDate: draft.initialDate
             )
         }
         .sheet(isPresented: $showProfileSheet) {
@@ -135,8 +138,7 @@ struct MainSplitView: View {
                 presentNewCourseSheet()
                 return
             }
-            newEventInitialDate = Date()
-            showNewEventSheet = true
+            newEventDraft = MacNewEventDraftTarget(initialDate: Date())
         }
         .alert(
             store.L("Thông báo dữ liệu", "Data Notice"),
@@ -167,8 +169,7 @@ struct MainSplitView: View {
             StudentDashboardHomeView(
                 store: store,
                 onAddEvent: {
-                    newEventInitialDate = Date()
-                    showNewEventSheet = true
+                    newEventDraft = MacNewEventDraftTarget(initialDate: Date())
                 },
                 onAddCourse: { presentNewCourseSheet() },
                 onOpenSchedule: { store.selectSchedule() },
@@ -178,8 +179,7 @@ struct MainSplitView: View {
             ScheduleCalendarView(
                 store: store,
                 onAddEvent: { date in
-                    newEventInitialDate = date
-                    showNewEventSheet = true
+                    newEventDraft = MacNewEventDraftTarget(initialDate: date)
                 }
             )
         case .curriculum:

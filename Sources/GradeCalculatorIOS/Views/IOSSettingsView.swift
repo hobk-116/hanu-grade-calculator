@@ -33,12 +33,6 @@ struct IOSSettingsView: View {
     @State private var disable2FACode = ""
     @State private var confirmCloudLogout = false
     @State private var isCloudActionBusy = false
-    @State private var isGistExpanded = false
-    @State private var gistTokenInput = ""
-    @State private var gistIDInput: String
-    @State private var gistFeedback: String?
-    @State private var gistIsError = false
-    @State private var confirmDisconnectGist = false
     @State private var isSyncBusy = false
     @State private var confirmDisconnect = false
     @State private var syncFeedback: String?
@@ -53,7 +47,6 @@ struct IOSSettingsView: View {
         self.isEmbeddedInTab = isEmbeddedInTab
         _standardDraft = State(initialValue: store.data.standardPreset)
         _gamifyDraft = State(initialValue: store.data.gamifyPreset)
-        _gistIDInput = State(initialValue: store.gistID)
     }
 
     var body: some View {
@@ -74,9 +67,7 @@ struct IOSSettingsView: View {
         .scrollDismissesKeyboard(.interactively)
         .task {
             serverURLDraft = store.cloudServerURL.absoluteString
-            isGistExpanded = store.isGistSyncConfigured
             await store.refreshCloudSyncStatus()
-            await store.refreshGistTokenStatus()
         }
         .sheet(isPresented: $showQRScanner) {
             IOSQRScannerSheet(store: store) { scannedCode in
@@ -137,29 +128,6 @@ struct IOSSettingsView: View {
                 }
             }
         }
-        .confirmationDialog(
-            store.L("Ngắt đồng bộ GitHub Gist?", "Disconnect GitHub Gist Sync?"),
-            isPresented: $confirmDisconnectGist,
-            titleVisibility: .visible
-        ) {
-            Button(store.L("Ngắt kết nối và xóa token khỏi máy", "Disconnect and Remove Token"), role: .destructive) {
-                Task {
-                    let err = await store.disconnectGistSyncAsync()
-                    gistIsError = err != nil
-                    gistFeedback = err ?? store.gistStatusMessage
-                    if err == nil {
-                        gistTokenInput = ""
-                        gistIDInput = ""
-                    }
-                }
-            }
-            Button(store.L("Hủy", "Cancel"), role: .cancel) {}
-        } message: {
-            Text(store.L(
-                "Dữ liệu trên iPhone và Secret Gist trên GitHub đều được giữ nguyên.",
-                "Data on your iPhone and the Secret Gist on GitHub will remain intact."
-            ))
-        }
     }
 
     private var standardSummary: String {
@@ -184,6 +152,8 @@ struct IOSSettingsView: View {
         }
         return name
     }
+
+    // MARK: - Settings Form & Navigation
 
     private var systemSettingsForm: some View {
         Form {
@@ -291,30 +261,6 @@ struct IOSSettingsView: View {
             cloudSyncSection
 
             Section {
-                DisclosureGroup(isExpanded: $isGistExpanded) {
-                    gistSyncRows
-                } label: {
-                    HStack {
-                        Label(
-                            store.L("Di chuyển dữ liệu cũ (GitHub Gist)", "Legacy Migration (GitHub Gist)"),
-                            systemImage: "arrow.triangle.branch"
-                        )
-                        if store.isGistSyncConfigured {
-                            Spacer()
-                            Text(store.L("Đang bật", "Active"))
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(Color.accentColor)
-                        }
-                    }
-                }
-            } footer: {
-                Text(store.L(
-                    "Dùng để kéo dữ liệu từ GitHub Secret Gist cũ sang Đồng bộ Đám mây. Bạn có thể ngắt kết nối Gist sau khi chuyển xong.",
-                    "Use this to migrate existing data from GitHub Secret Gist to Cloud Sync. You can disconnect Gist afterward."
-                ))
-            }
-
-            Section {
                 Button {
                     presentJSONImportPicker()
                 } label: {
@@ -361,6 +307,8 @@ struct IOSSettingsView: View {
             IOSUpdateSettingsForm(updateChecker: updateChecker, language: store.language, isEmbedded: true)
         }
     }
+
+    // MARK: - JSON Import & Export
 
     private func presentJSONImportPicker() {
         pickerPresenter.present(
@@ -653,117 +601,6 @@ struct IOSSettingsView: View {
         }
     }
 
-    @ViewBuilder
-    private var gistSyncRows: some View {
-        HStack(spacing: DesignTokens.spaceSM) {
-            Image(systemName: store.isGistSyncConfigured ? "icloud.fill" : "bolt.horizontal.icloud")
-                .font(.title3)
-                .foregroundStyle(store.isGistSyncConfigured ? Color.accentColor : Color.secondary)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(store.isGistSyncConfigured
-                     ? store.L("Đã bật đồng bộ GitHub Gist", "GitHub Gist Sync Enabled")
-                     : store.L("Đồng bộ qua GitHub Gist", "Sync via GitHub Gist"))
-                    .font(.subheadline.weight(.semibold))
-                if let syncedAt = store.gistLastSyncedAt {
-                    Text(store.L(
-                        "Đồng bộ lúc \(syncedAt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(store.language.locale)))",
-                        "Synced at \(syncedAt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(store.language.locale)))"
-                    ))
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer()
-            if store.isGistSyncing {
-                ProgressView()
-            }
-        }
-        .padding(.vertical, 2)
-
-        if store.isGistSyncConfigured {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Gist ID")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text(store.gistID)
-                        .font(.caption.monospaced())
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-                Spacer()
-                Button(store.L("Sao chép", "Copy")) {
-                    UIPasteboard.general.string = store.gistID
-                    gistIsError = false
-                    gistFeedback = store.L("Đã sao chép Gist ID.", "Copied Gist ID.")
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-            }
-
-            Button {
-                Task {
-                    let err = await store.syncWithGistNow()
-                    gistIsError = err != nil
-                    gistFeedback = err ?? store.gistStatusMessage
-                    standardDraft = store.data.standardPreset
-                    gamifyDraft = store.data.gamifyPreset
-                }
-            } label: {
-                Label(store.L("Đồng bộ GitHub Gist ngay", "Sync GitHub Gist Now"), systemImage: "arrow.triangle.2.circlepath")
-            }
-            .disabled(store.isGistSyncing)
-
-            Button(role: .destructive) {
-                confirmDisconnectGist = true
-            } label: {
-                Label(store.L("Ngắt kết nối GitHub Gist", "Disconnect GitHub Gist"), systemImage: "icloud.slash")
-            }
-            .disabled(store.isGistSyncing)
-        } else {
-            SecureField(store.L("GitHub Token (chỉ cần quyền gist)", "GitHub Token (gist scope only)"), text: $gistTokenInput)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-
-            TextField(store.L("Gist ID (để trống để tự tìm hoặc tạo mới)", "Gist ID (leave blank to auto-find or create)"), text: $gistIDInput)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-
-            Button {
-                Task {
-                    let err = await store.configureAndSyncGist(
-                        token: gistTokenInput,
-                        gistID: gistIDInput
-                    )
-                    gistIsError = err != nil
-                    gistFeedback = err ?? store.gistStatusMessage
-                    if err == nil {
-                        gistTokenInput = ""
-                        gistIDInput = store.gistID
-                        standardDraft = store.data.standardPreset
-                        gamifyDraft = store.data.gamifyPreset
-                    }
-                }
-            } label: {
-                Label(store.L("Kết nối & Đồng bộ ngay", "Connect & Sync Now"), systemImage: "arrow.triangle.2.circlepath.circle.fill")
-            }
-            .disabled(store.isGistSyncing || gistTokenInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-            if let tokenURL = URL(string: "https://github.com/settings/tokens/new?scopes=gist&description=Grade%20Calculator%20Sync") {
-                Link(destination: tokenURL) {
-                    Label(store.L("Mở trang tạo GitHub Token (quyền gist)", "Open GitHub Token Page (gist scope)"), systemImage: "safari")
-                }
-            }
-        }
-
-        if let msg = gistFeedback ?? store.gistStatusMessage {
-            Label(msg, systemImage: gistIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                .font(.caption)
-                .foregroundStyle(gistIsError ? Color.orange : Color.green)
-        }
-    }
-
     private var iosQuickLinkSheet: some View {
         NavigationStack {
             VStack(spacing: DesignTokens.spaceM) {
@@ -934,6 +771,8 @@ struct IOSSettingsView: View {
         }
     }
 
+    // MARK: - Standard Preset
+
     private var standardPresetForm: some View {
         Form {
             Section(store.L("Ngưỡng điểm", "Thresholds")) {
@@ -1078,6 +917,8 @@ struct IOSSettingsView: View {
             }
         }
     }
+
+    // MARK: - Gamify Preset
 
     private var gamifyPresetForm: some View {
         Form {

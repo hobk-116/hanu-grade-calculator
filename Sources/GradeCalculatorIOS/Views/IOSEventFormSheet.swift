@@ -19,6 +19,7 @@ struct IOSEventFormSheet: View {
     @State private var shiftOverride: String
     @State private var roomOverride: String
     @State private var attendanceStatus: AttendanceStatus
+    @State private var exemptFromAttendancePenalty: Bool
     @State private var submissionStatus: SubmissionStatus
     @State private var submissionPlatform: SubmissionPlatform?
     @State private var examStatus: ExamStatus
@@ -59,6 +60,7 @@ struct IOSEventFormSheet: View {
         _shiftOverride = State(initialValue: editingEvent?.shiftOverride ?? "")
         _roomOverride = State(initialValue: editingEvent?.roomOverride ?? "")
         _attendanceStatus = State(initialValue: editingEvent?.attendanceStatus ?? .unmarked)
+        _exemptFromAttendancePenalty = State(initialValue: editingEvent?.exemptFromAttendancePenalty ?? false)
         _submissionStatus = State(initialValue: editingEvent?.submissionStatus ?? .pending)
         _submissionPlatform = State(initialValue: editingEvent?.submissionPlatform)
         _examStatus = State(initialValue: editingEvent?.examStatus ?? .upcoming)
@@ -121,6 +123,12 @@ struct IOSEventFormSheet: View {
                             ForEach(AttendanceStatus.allCases) { item in
                                 Text(item.localizedTitle(for: store.language)).tag(item)
                             }
+                        }
+                        if attendanceStatus == .excusedAbsent || attendanceStatus == .unexcusedAbsent {
+                            Toggle(
+                                store.L("Không trừ chuyên cần buổi này", "Do not deduct attendance for this session"),
+                                isOn: $exemptFromAttendancePenalty
+                            )
                         }
                     case .deadline:
                         Picker(store.L("Trạng thái nộp", "Submission"), selection: $submissionStatus) {
@@ -254,6 +262,7 @@ struct IOSEventFormSheet: View {
             roomOverride: roomOverride.trimmingCharacters(in: .whitespacesAndNewlines),
             shiftOverride: shiftOverride.trimmingCharacters(in: .whitespacesAndNewlines),
             attendanceStatus: kind.isAttendanceTracked ? attendanceStatus : .unmarked,
+            exemptFromAttendancePenalty: (kind.isAttendanceTracked && (attendanceStatus == .excusedAbsent || attendanceStatus == .unexcusedAbsent)) ? exemptFromAttendancePenalty : false,
             submissionStatus: kind == .deadline ? submissionStatus : .pending,
             submissionPlatform: kind == .deadline ? submissionPlatform : nil,
             examStatus: kind == .exam ? examStatus : .upcoming,

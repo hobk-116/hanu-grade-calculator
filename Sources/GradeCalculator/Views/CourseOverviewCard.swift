@@ -24,13 +24,15 @@ struct CourseOverviewCard: View {
                     if course.mode == .gamify {
                         Spacer(minLength: 6)
 
-                        Text(course.mode.displayName(for: store.language))
+                        Image(systemName: "gamecontroller.fill")
                             .font(.caption.weight(.medium))
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, DesignTokens.spaceS)
-                            .padding(.vertical, 3)
+                            .padding(.vertical, 4)
                             .background(Color.primary.opacity(0.06))
                             .clipShape(Capsule())
+                            .help(course.mode.displayName(for: store.language))
+                            .accessibilityLabel(course.mode.displayName(for: store.language))
                     }
                 }
 
@@ -55,7 +57,7 @@ struct CourseOverviewCard: View {
             statusLine
                 .frame(minHeight: 20, alignment: .center)
 
-            if course.hasAttendanceTracking {
+            if course.hasAttendanceTracking && !store.isCourseFinalized(course) {
                 attendanceLine
             }
         }

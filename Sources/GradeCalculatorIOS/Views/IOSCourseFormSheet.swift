@@ -15,6 +15,7 @@ struct IOSCourseFormSheet: View {
     @State private var name = ""
     @State private var code = ""
     @State private var alias = ""
+    @State private var lastAutoAlias = ""
     @State private var group = ""
     @State private var subGroup = ""
     @State private var departmentTrackID: String? = nil
@@ -73,12 +74,21 @@ struct IOSCourseFormSheet: View {
                 }
 
                 Section(AppLocalization.pick("Thông tin môn học", "Course Info")) {
-                    TextField(AppLocalization.pick("Tên môn học (bắt buộc)", "Course name (required)"), text: $name)
-                        .accessibilityLabel(AppLocalization.pick("Tên môn học", "Course name"))
-                        TextField(AppLocalization.pick("Mã môn (INT3306)", "Code (INT3306)"), text: $code)
+                    LabeledContent(AppLocalization.pick("Tên môn học", "Course name")) {
+                        TextField(AppLocalization.pick("Bắt buộc", "Required"), text: $name)
+                            .multilineTextAlignment(.trailing)
+                            .accessibilityLabel(AppLocalization.pick("Tên môn học", "Course name"))
+                    }
+                    LabeledContent(AppLocalization.pick("Mã môn", "Course code")) {
+                        TextField("61FIT2CAL", text: $code)
+                            .multilineTextAlignment(.trailing)
                             .accessibilityLabel(AppLocalization.pick("Mã môn", "Course code"))
-                        TextField(AppLocalization.pick("Alias (CAL)", "Alias (CAL)"), text: $alias)
-                            .accessibilityLabel(AppLocalization.pick("Alias", "Alias"))
+                    }
+                    LabeledContent("Alias") {
+                        TextField(lastAutoAlias.isEmpty ? "CAL" : lastAutoAlias, text: $alias)
+                            .multilineTextAlignment(.trailing)
+                            .accessibilityLabel("Alias")
+                    }
                     HStack {
                         Text(AppLocalization.pick("Số tín chỉ", "Credits"))
                         Spacer()
@@ -93,11 +103,14 @@ struct IOSCourseFormSheet: View {
                         }
                         .frame(width: 80)
                     }
-                    HStack(spacing: DesignTokens.spaceSM) {
-                        TextField(AppLocalization.pick("Nhóm", "Group"), text: $group)
+                    LabeledContent(AppLocalization.pick("Nhóm", "Group")) {
+                        TextField("01.2025", text: $group)
+                            .multilineTextAlignment(.trailing)
                             .accessibilityLabel(AppLocalization.pick("Nhóm", "Group"))
-                        Divider()
-                        TextField(AppLocalization.pick("Tổ", "Subgroup"), text: $subGroup)
+                    }
+                    LabeledContent(AppLocalization.pick("Tổ", "Subgroup")) {
+                        TextField("02", text: $subGroup)
+                            .multilineTextAlignment(.trailing)
                             .accessibilityLabel(AppLocalization.pick("Tổ", "Subgroup"))
                     }
                 }
@@ -113,18 +126,27 @@ struct IOSCourseFormSheet: View {
 
                     Toggle(AppLocalization.pick("Lớp lí thuyết", "Lecture"), isOn: $hasLecture)
                     if hasLecture {
-                        TextField(AppLocalization.pick("Giảng viên lí thuyết", "Lecture instructor"), text: $lectureLecturer)
-                            .accessibilityLabel(AppLocalization.pick("Giảng viên lí thuyết", "Lecture instructor"))
-                        TextField(AppLocalization.pick("Phòng học lí thuyết", "Lecture room"), text: $lectureRoom)
-                            .accessibilityLabel(AppLocalization.pick("Phòng học lí thuyết", "Lecture room"))
+                        LabeledContent(AppLocalization.pick("Giảng viên", "Instructor")) {
+                            TextField(AppLocalization.pick("Giảng viên lí thuyết", "Lecture instructor"), text: $lectureLecturer)
+                                .multilineTextAlignment(.trailing)
+                                .accessibilityLabel(AppLocalization.pick("Giảng viên lí thuyết", "Lecture instructor"))
+                        }
+                        LabeledContent(AppLocalization.pick("Phòng học", "Room")) {
+                            TextField(AppLocalization.pick("VD: C802", "e.g. C802"), text: $lectureRoom)
+                                .multilineTextAlignment(.trailing)
+                                .accessibilityLabel(AppLocalization.pick("Phòng học lí thuyết", "Lecture room"))
+                        }
                         Picker(AppLocalization.pick("Thứ lí thuyết", "Lecture Day"), selection: $lectureWeekday) {
                             Text(AppLocalization.pick("Chưa chọn", "None")).tag(Optional<Int>.none)
                             ForEach(ScheduleWeekday.allCases) { day in
                                 Text(day.localizedTitle()).tag(Optional(day.rawValue))
                             }
                         }
-                        TextField(AppLocalization.pick("Ca lí thuyết (VD: Ca 2, Ca 4-5)", "Lecture shift (e.g. Ca 2, Ca 4-5)"), text: $lectureShiftCode)
-                            .accessibilityLabel(AppLocalization.pick("Ca lí thuyết", "Lecture shift"))
+                        LabeledContent(AppLocalization.pick("Ca học", "Shift")) {
+                            TextField(AppLocalization.pick("VD: Ca 2, Ca 4-5", "e.g. Ca 2, Ca 4-5"), text: $lectureShiftCode)
+                                .multilineTextAlignment(.trailing)
+                                .accessibilityLabel(AppLocalization.pick("Ca lí thuyết", "Lecture shift"))
+                        }
                         HStack {
                             Text(AppLocalization.pick("Tổng buổi lí thuyết", "Planned Lectures"))
                             Spacer()
@@ -141,18 +163,27 @@ struct IOSCourseFormSheet: View {
 
                     Toggle(AppLocalization.pick("Lớp thực hành", "Practice"), isOn: $hasPractice)
                     if hasPractice {
-                        TextField(AppLocalization.pick("Giảng viên thực hành", "Practice instructor"), text: $practiceLecturer)
-                            .accessibilityLabel(AppLocalization.pick("Giảng viên thực hành", "Practice instructor"))
-                        TextField(AppLocalization.pick("Phòng học thực hành", "Practice room"), text: $practiceRoom)
-                            .accessibilityLabel(AppLocalization.pick("Phòng học thực hành", "Practice room"))
+                        LabeledContent(AppLocalization.pick("Giảng viên", "Instructor")) {
+                            TextField(AppLocalization.pick("Giảng viên thực hành", "Practice instructor"), text: $practiceLecturer)
+                                .multilineTextAlignment(.trailing)
+                                .accessibilityLabel(AppLocalization.pick("Giảng viên thực hành", "Practice instructor"))
+                        }
+                        LabeledContent(AppLocalization.pick("Phòng học", "Room")) {
+                            TextField(AppLocalization.pick("VD: D1-205", "e.g. D1-205"), text: $practiceRoom)
+                                .multilineTextAlignment(.trailing)
+                                .accessibilityLabel(AppLocalization.pick("Phòng học thực hành", "Practice room"))
+                        }
                         Picker(AppLocalization.pick("Thứ thực hành", "Tutorial Day"), selection: $practiceWeekday) {
                             Text(AppLocalization.pick("Chưa chọn", "None")).tag(Optional<Int>.none)
                             ForEach(ScheduleWeekday.allCases) { day in
                                 Text(day.localizedTitle()).tag(Optional(day.rawValue))
                             }
                         }
-                        TextField(AppLocalization.pick("Ca thực hành (VD: Ca 3)", "Tutorial shift (e.g. Ca 3)"), text: $practiceShiftCode)
-                            .accessibilityLabel(AppLocalization.pick("Ca thực hành", "Tutorial shift"))
+                        LabeledContent(AppLocalization.pick("Ca học", "Shift")) {
+                            TextField(AppLocalization.pick("VD: Ca 3", "e.g. Ca 3"), text: $practiceShiftCode)
+                                .multilineTextAlignment(.trailing)
+                                .accessibilityLabel(AppLocalization.pick("Ca thực hành", "Tutorial shift"))
+                        }
                         HStack {
                             Text(AppLocalization.pick("Tổng buổi thực hành", "Planned Tutorials"))
                             Spacer()
@@ -289,7 +320,9 @@ struct IOSCourseFormSheet: View {
                                 mode: mode,
                                 customComponents: mode == .custom ? customComponents : nil,
                                 excludeFromCumulativeGPA: excludeFromCumulativeGPA,
-                                alias: alias,
+                                alias: alias.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                    ? Course.suggestedAlias(fromCode: code)
+                                    : alias,
                                 departmentTrackID: .some(departmentTrackID),
                                 lectureWeekday: .some(lectureWeekday),
                                 lectureShiftCode: lectureShiftCode,
@@ -337,6 +370,19 @@ struct IOSCourseFormSheet: View {
                 } else {
                     customComponents = standardPreset.makeCustomComponents()
                 }
+                let autoAlias = Course.suggestedAlias(fromCode: code)
+                if alias.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !autoAlias.isEmpty {
+                    alias = autoAlias
+                }
+                lastAutoAlias = autoAlias
+            }
+            .onChange(of: code) { _, newCode in
+                let newAuto = Course.suggestedAlias(fromCode: newCode)
+                let trimmedAlias = alias.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmedAlias.isEmpty || trimmedAlias.caseInsensitiveCompare(lastAutoAlias) == .orderedSame {
+                    alias = newAuto
+                }
+                lastAutoAlias = newAuto
             }
         }
     }

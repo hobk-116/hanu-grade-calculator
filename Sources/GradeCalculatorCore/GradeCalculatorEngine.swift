@@ -168,6 +168,22 @@ public enum GradeCalculatorEngine {
         )
     }
 
+    /// Trả về `true` khi môn học đã chốt kết quả cuối cùng ("Đã hoàn tất" hoặc "Chưa đạt").
+    public static func isCourseFinalized(
+        _ course: Course,
+        standardPreset: StandardPreset = .defaultPreset
+    ) -> Bool {
+        if course.mode == .gamify {
+            return course.isGamifyCompleted
+        }
+        let summary = calculateWeighted(
+            components: course.components,
+            passingScore: standardPreset.passingScore,
+            gradeATargetScore: standardPreset.gradeATargetScore
+        )
+        return summary.letterGrade != nil && summary.allComponentsEntered
+    }
+
     private static func neededFinalScore(
         targetScore: Double,
         accumulated: Double,

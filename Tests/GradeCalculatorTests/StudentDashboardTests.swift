@@ -596,4 +596,48 @@ import Testing
         #expect(importedSubmission.kind == .deadline)
         #expect(importedSubmission.submissionStatus == .submitted)
     }
+
+    @Test("Không trừ chuyên cần cục bộ khi bấm vắng CP/KP")
+    @MainActor
+    func exemptAbsenceDoesNotDeductAttendancePenalty() throws {
+        let store = GradeStore(storageURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let sem = store.addSemester(name: "Fall 2026", academicYear: "2026-2027")
+        let course = try #require(
+            store.addCourse(
+                toSemesterID: sem.id,
+                name: "Test",
+                code: "TST101",
+                group: "",
+                subGroup: "",
+                mode: .standard,
+                plannedLectureCount: 10,
+                absenceLimitPercent: 20,
+                excusedAbsencePenaltyWeight: 0.5
+            )
+        )
+        let e1 = AcademicEvent(title: "Buổi 1", kind: .lecture, startDate: .now, attendanceStatus: .present)
+        let e2 = AcademicEvent(title: "Buổi 2", kind: .lecture, startDate: .now.addingTimeInterval(3600))
+        let e3 = AcademicEvent(title: "Buổi 3", kind: .lecture, startDate: .now.addingTimeInterval(7200))
+        store.addEvent(toCourseID: course.id, event: e1)
+        store.addEvent(toCourseID: course.id, event: e2)
+        store.addEvent(toCourseID: course.id, event: e3)
+
+        // Vắng không phép có trừ 0 phạt (Không trừ CC) + Vắng có phép có trừ 0 phạt (Không trừ CC)
+        store.setAttendanceStatus(courseID: course.id, eventID: e2.id, status: .unexcusedAbsent, exemptFromPenalty: true)
+        store.setAttendanceStatus(courseID: course.id, eventID: e3.id, status: .excusedAbsent, exemptFromPenalty: true)
+
+        let updated = try #require(store.course(for: course.id))
+        let summary = StudentDashboardEngine.calculateAttendance(for: updated, semester: sem)
+        #expect(summary.unexcusedCount == 1)
+        #expect(summary.excusedCount == 1)
+        #expect(summary.penaltyUsed == 0.0)
+        #expect(summary.canSkipCount == 2)
+        #expect(summary.attendanceRateOnMarked == 1.0)
+
+        // Khi chuyển sang Có mặt, cờ exemptFromAttendancePenalty phải tự reset về false
+        store.setAttendanceStatus(courseID: course.id, eventID: e2.id, status: .present)
+        let resetCourse = try #require(store.course(for: course.id))
+        let resetEvent = try #require(resetCourse.events.first { $0.id == e2.id })
+        #expect(resetEvent.exemptFromAttendancePenalty == false)
+    }
 }
