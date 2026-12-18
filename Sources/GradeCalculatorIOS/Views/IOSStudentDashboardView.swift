@@ -279,7 +279,7 @@ struct IOSStudentDashboardView: View {
                             .foregroundStyle(.secondary)
                     }
 
-                    Text(item.event.title)
+                    Text(item.displayCompactTitle)
                         .font(.subheadline.weight(.medium))
 
                     quickTriageButtons(for: item)
@@ -298,13 +298,9 @@ struct IOSStudentDashboardView: View {
         switch item.event.kind {
         case .lecture, .tutorial:
             HStack(spacing: DesignTokens.spaceS) {
-                Button {
+                Button(store.L("Có mặt", "Present")) {
                     store.setAttendanceStatus(courseID: item.courseID, eventID: item.event.id, status: .present)
                     hapticCount += 1
-                } label: {
-                    Text(store.L("Có mặt", "Present"))
-                        .padding(.vertical, 4)
-                        .frame(minHeight: 36)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Color(red: 0, green: 0.28, blue: 0.65))
@@ -332,13 +328,9 @@ struct IOSStudentDashboardView: View {
             }
         case .deadline:
             HStack(spacing: DesignTokens.spaceS) {
-                Button {
+                Button(store.L("Đã nộp", "Submitted")) {
                     store.setSubmissionStatus(courseID: item.courseID, eventID: item.event.id, status: .submitted)
                     hapticCount += 1
-                } label: {
-                    Text(store.L("Đã nộp", "Submitted"))
-                        .padding(.vertical, 4)
-                        .frame(minHeight: 36)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Color(red: 0, green: 0.28, blue: 0.65))
@@ -353,13 +345,9 @@ struct IOSStudentDashboardView: View {
             }
         case .exam:
             HStack(spacing: DesignTokens.spaceS) {
-                Button {
+                Button(store.L("Đã thi", "Completed")) {
                     store.setExamStatus(courseID: item.courseID, eventID: item.event.id, status: .completed)
                     hapticCount += 1
-                } label: {
-                    Text(store.L("Đã thi", "Completed"))
-                        .padding(.vertical, 4)
-                        .frame(minHeight: 36)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Color(red: 0, green: 0.28, blue: 0.65))
@@ -428,7 +416,7 @@ struct IOSStudentDashboardView: View {
                                 Text(item.displayCourseTag)
                                     .font(.caption.bold())
                                     .foregroundStyle(tint)
-                                Text(item.event.title)
+                                Text(item.displayCompactTitle)
                                     .font(.subheadline.weight(.medium))
                                     .foregroundStyle(.primary)
                                     .lineLimit(1)
@@ -603,7 +591,7 @@ struct IOSStudentDashboardView: View {
                 } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(item.event.title)
+                            Text(item.displayCompactTitle)
                                 .font(.subheadline.weight(.medium))
                                 .foregroundStyle(.primary)
                             Text("\(item.displayCourseTag) · \(DashboardUI.formattedShortDate(item.event.startDate, language: store.language))")

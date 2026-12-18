@@ -14,7 +14,11 @@ struct IOSCourseOverviewCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: DesignTokens.spaceS) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(course.name)
+                    (Text(Image(systemName: course.resolvedSymbolName))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                    + Text(" ")
+                    + Text(course.name))
                         .font(.headline)
                         .foregroundStyle(.primary)
                         .multilineTextAlignment(.leading)

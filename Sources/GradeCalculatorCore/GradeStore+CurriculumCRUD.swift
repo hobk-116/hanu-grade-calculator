@@ -100,6 +100,7 @@ public extension GradeStore {
         credits: Int? = nil,
         excludeFromCumulativeGPA: Bool = false,
         alias: String = "",
+        symbolName: String? = nil,
         departmentTrackID: String? = nil,
         startDate: Date? = nil,
         endDate: Date? = nil,
@@ -155,6 +156,7 @@ public extension GradeStore {
             credits: normalizedCredits,
             excludeFromCumulativeGPA: excludeFromCumulativeGPA,
             alias: alias.trimmingCharacters(in: .whitespacesAndNewlines),
+            symbolName: symbolName,
             departmentTrackID: departmentTrackID,
             startDate: startDate,
             endDate: endDate,
@@ -194,6 +196,7 @@ public extension GradeStore {
         credits: Int? = nil,
         excludeFromCumulativeGPA: Bool? = nil,
         alias: String? = nil,
+        symbolName: String?? = nil,
         departmentTrackID: String?? = nil,
         startDate: Date?? = nil,
         endDate: Date?? = nil,
@@ -224,6 +227,7 @@ public extension GradeStore {
             credits: credits,
             excludeFromCumulativeGPA: excludeFromCumulativeGPA,
             alias: alias,
+            symbolName: symbolName,
             departmentTrackID: departmentTrackID,
             startDate: startDate,
             endDate: endDate,
@@ -285,7 +289,8 @@ public extension GradeStore {
         practiceLecturer: String? = nil,
         practiceRoom: String? = nil,
         credits: Int? = nil,
-        excludeFromCumulativeGPA: Bool? = nil
+        excludeFromCumulativeGPA: Bool? = nil,
+        symbolName: String?? = nil
     ) {
         mutateCourse(courseID) { course, _ in
             Self.writeMetadata(
@@ -303,8 +308,19 @@ public extension GradeStore {
                 practiceLecturer: practiceLecturer,
                 practiceRoom: practiceRoom,
                 credits: credits,
-                excludeFromCumulativeGPA: excludeFromCumulativeGPA
+                excludeFromCumulativeGPA: excludeFromCumulativeGPA,
+                symbolName: symbolName
             )
+        }
+    }
+
+    func updateCourseSymbol(courseID: UUID, symbolName: String?) {
+        let trimmed = symbolName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalized = (trimmed?.isEmpty == false) ? trimmed : nil
+        mutateCourse(courseID) { course, _ in
+            guard course.symbolName != normalized else { return }
+            course.symbolName = normalized
+            course.lastDashboardUpdatedAt = Date()
         }
     }
 
@@ -720,6 +736,7 @@ extension GradeStore {
         credits: Int?,
         excludeFromCumulativeGPA: Bool?,
         alias: String? = nil,
+        symbolName: String?? = nil,
         departmentTrackID: String?? = nil,
         startDate: Date?? = nil,
         endDate: Date?? = nil,
@@ -750,6 +767,7 @@ extension GradeStore {
                 credits: credits,
                 excludeFromCumulativeGPA: excludeFromCumulativeGPA,
                 alias: alias,
+                symbolName: symbolName,
                 departmentTrackID: departmentTrackID,
                 startDate: startDate,
                 endDate: endDate,
@@ -782,6 +800,7 @@ extension GradeStore {
         credits: Int?,
         excludeFromCumulativeGPA: Bool?,
         alias: String? = nil,
+        symbolName: String?? = nil,
         departmentTrackID: String?? = nil,
         startDate: Date?? = nil,
         endDate: Date?? = nil,
@@ -805,6 +824,10 @@ extension GradeStore {
         }
         if let alias {
             course.alias = alias.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let symbolName {
+            let trimmedSymbol = symbolName?.trimmingCharacters(in: .whitespacesAndNewlines)
+            course.symbolName = (trimmedSymbol?.isEmpty == false) ? trimmedSymbol : nil
         }
         if let departmentTrackID {
             course.departmentTrackID = departmentTrackID

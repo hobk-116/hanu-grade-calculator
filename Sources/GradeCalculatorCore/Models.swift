@@ -81,6 +81,7 @@ public struct Course: Identifiable, Codable, Equatable, Sendable {
     public var didAutoCompleteGamify: Bool
     public var excludeFromCumulativeGPA: Bool
     public var alias: String
+    public var symbolName: String?
     public var departmentTrackID: String?
     public var startDate: Date?
     public var endDate: Date?
@@ -123,6 +124,7 @@ public struct Course: Identifiable, Codable, Equatable, Sendable {
         didAutoCompleteGamify: Bool = false,
         excludeFromCumulativeGPA: Bool = false,
         alias: String = "",
+        symbolName: String? = nil,
         departmentTrackID: String? = nil,
         startDate: Date? = nil,
         endDate: Date? = nil,
@@ -182,6 +184,8 @@ public struct Course: Identifiable, Codable, Equatable, Sendable {
         self.didAutoCompleteGamify = didAutoCompleteGamify
         self.excludeFromCumulativeGPA = excludeFromCumulativeGPA
         self.alias = alias
+        let trimmedSymbol = symbolName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.symbolName = (trimmedSymbol?.isEmpty == false) ? trimmedSymbol : nil
         self.departmentTrackID = departmentTrackID
         (self.startDate, self.endDate) = Semester.normalizedDateRange(start: startDate, end: endDate)
         self.lectureWeekday = lectureWeekday
@@ -204,7 +208,7 @@ public struct Course: Identifiable, Codable, Equatable, Sendable {
         case hasLecture, hasPractice, lectureLecturer, lectureRoom, practiceLecturer, practiceRoom
         case credits, lastGamifyXPDelta, lastGamifyXPUpdatedAt, isGamifyCompleted, didAutoCompleteGamify
         case excludeFromCumulativeGPA
-        case alias, departmentTrackID, startDate, endDate
+        case alias, symbolName, departmentTrackID, startDate, endDate
         case lectureWeekday, lectureShiftCode, plannedLectureCount
         case practiceWeekday, practiceShiftCode, plannedPracticeCount
         case absenceLimitPercent, excusedAbsencePenaltyWeight
@@ -252,6 +256,9 @@ public struct Course: Identifiable, Codable, Equatable, Sendable {
         didAutoCompleteGamify = try container.decodeIfPresent(Bool.self, forKey: .didAutoCompleteGamify) ?? false
         excludeFromCumulativeGPA = try container.decodeIfPresent(Bool.self, forKey: .excludeFromCumulativeGPA) ?? false
         alias = try container.decodeIfPresent(String.self, forKey: .alias) ?? ""
+        let decodedSymbol = try container.decodeIfPresent(String.self, forKey: .symbolName)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        symbolName = (decodedSymbol?.isEmpty == false) ? decodedSymbol : nil
         departmentTrackID = try container.decodeIfPresent(String.self, forKey: .departmentTrackID)
         let decodedStart = try container.decodeIfPresent(Date.self, forKey: .startDate)
         let decodedEnd = try container.decodeIfPresent(Date.self, forKey: .endDate)
@@ -279,6 +286,18 @@ public struct Course: Identifiable, Codable, Equatable, Sendable {
         let trimmedCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedCode.isEmpty { return trimmedCode }
         return name
+    }
+
+    public var hasCustomSymbol: Bool {
+        guard let trimmed = symbolName?.trimmingCharacters(in: .whitespacesAndNewlines) else { return false }
+        return !trimmed.isEmpty
+    }
+
+    public var resolvedSymbolName: String {
+        if let trimmed = symbolName?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty {
+            return trimmed
+        }
+        return CourseSymbolCatalog.suggestedSymbol(for: name)
     }
 
     public var hasAttendanceTracking: Bool {

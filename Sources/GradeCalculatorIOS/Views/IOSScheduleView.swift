@@ -670,7 +670,7 @@ struct IOSScheduleView: View {
                             Text(item.displayCourseTag)
                                 .font(.caption.bold())
                                 .foregroundStyle(kindTint)
-                            Text(item.event.title)
+                            Text(item.displayCompactTitle)
                                 .font(.subheadline.weight(.medium))
                                 .lineLimit(2)
                         }

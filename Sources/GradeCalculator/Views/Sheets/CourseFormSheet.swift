@@ -16,6 +16,8 @@ struct CourseFormSheet: View {
     @State private var code: String = ""
     @State private var alias: String = ""
     @State private var lastAutoAlias: String = ""
+    @State private var symbolName: String? = nil
+    @State private var showSymbolPicker = false
     @State private var group: String = ""
     @State private var subGroup: String = ""
     @State private var departmentTrackID: String? = nil
@@ -85,6 +87,30 @@ struct CourseFormSheet: View {
                     Text(AppLocalization.pick("Môn học", "Course"))
                         .frame(width: 82, alignment: .trailing)
                     HStack(spacing: 8) {
+                        Button {
+                            showSymbolPicker = true
+                        } label: {
+                            let activeSymbol = symbolName ?? CourseSymbolCatalog.suggestedSymbol(for: name)
+                            Image(systemName: activeSymbol)
+                                .font(.callout.weight(.semibold))
+                                .foregroundStyle(Color.accentColor)
+                                .frame(width: 26, height: 26)
+                                .background(
+                                    Color.primary.opacity(0.06),
+                                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .help(AppLocalization.pick("Chọn biểu tượng môn học", "Choose course symbol"))
+                        .accessibilityLabel(AppLocalization.pick("Chọn biểu tượng môn học", "Choose course symbol"))
+                        .popover(isPresented: $showSymbolPicker, arrowEdge: .bottom) {
+                            MacCourseSymbolPickerPopover(
+                                courseName: name,
+                                language: AppLocalization.currentLanguage,
+                                selectedSymbolName: $symbolName
+                            )
+                        }
+
                         TextField(AppLocalization.pick("Tên môn học", "Course name"), text: $name, prompt: Text(AppLocalization.pick("Tên môn (bắt buộc)", "Course name (required)")))
                             .focused($nameFocused)
                         TextField(AppLocalization.pick("Mã môn", "Code"), text: $code, prompt: Text(AppLocalization.pick("Mã môn", "Code")))
@@ -271,6 +297,7 @@ struct CourseFormSheet: View {
                             customComponents: customPayload,
                             excludeFromCumulativeGPA: excludeFromCumulativeGPA,
                             alias: alias,
+                            symbolName: .some(symbolName),
                             departmentTrackID: .some(departmentTrackID),
                             lectureWeekday: .some(lectureWeekday),
                             lectureShiftCode: lectureShiftCode,
@@ -295,6 +322,7 @@ struct CourseFormSheet: View {
                 name = editingCourse.name
                 code = editingCourse.code
                 alias = editingCourse.alias
+                symbolName = editingCourse.symbolName
                 group = editingCourse.group
                 subGroup = editingCourse.subGroup
                 departmentTrackID = editingCourse.departmentTrackID

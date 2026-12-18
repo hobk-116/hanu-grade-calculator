@@ -2,7 +2,20 @@
 
 Tài liệu này ghi nhận các thay đổi đáng chú ý của dự án theo quy ước phiên bản (Semantic Versioning). Các thay đổi mới chưa gắn số phiên bản luôn đặt trong mục `Chưa phát hành` ở trên cùng.
 
-## [Chưa phát hành]
+## [0.3.0-beta.3] - 2026-12-18
+
+### Đã thêm
+
+- **Biểu tượng SF Symbol cho từng môn học (macOS và iOS)**: Bổ sung danh mục 144 SF Symbols chia thành 6 nhóm (CNTT & Kỹ thuật, Toán & Khoa học, Kinh doanh & Xã hội, Ngôn ngữ & Sáng tạo, Thể chất & Sức khỏe, Khác), tự động gợi ý biểu tượng theo tên môn và cho phép chọn hoặc đặt lại nhanh ngay trên trang chi tiết môn, thẻ môn học, danh sách học kỳ và thanh bên macOS.
+
+### Đã thay đổi
+
+- **Rút gọn tiêu đề sự kiện khi môn đã có Alias (iOS)**: Tự động lược bỏ tên môn lặp lại và cặp ngoặc bao ngoài trên các thẻ ở tab Tổng quan và chế độ Danh sách Lịch biểu để hiển thị rõ chi tiết buổi học và hạn nộp, vẫn giữ nguyên tên đầy đủ trong dữ liệu gốc.
+- **Tách mục Học kỳ hiện tại và Lưu trữ trên thanh bên macOS**: Chia danh sách học kỳ trên thanh bên thành **Học kỳ hiện tại** (gồm kỳ đang diễn ra và kỳ sắp tới, có chấm tròn đánh dấu kỳ hiện tại) và **Lưu trữ** (các kỳ đã kết thúc, mới nhất lên đầu), đồng thời lược bỏ dòng ngày tháng và biểu tượng lặp lại để thanh bên gọn hơn.
+
+### Đã sửa
+
+- **Đồng bộ kích thước nút cập nhật trạng thái trên Bảng điều khiển (iOS)**: Loại bỏ phần đệm dọc dư thừa trên các nút hành động chính (`Có mặt`, `Đã nộp`, `Đã thi`) để các nút cùng hàng có độ dày và chiều cao đồng nhất.
 
 ## [0.3.0-beta.2] - 2026-12-17
 

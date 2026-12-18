@@ -29,6 +29,7 @@ struct IOSCourseDetailView: View {
 
     @State private var selectedTab: IOSCourseDetailTab = .gradesAndSchedule
     @State private var showEditCourseSheet = false
+    @State private var showSymbolPicker = false
     @State private var isEditingComponents = false
     @State private var editingBackup: Course?
     @State private var isEditingGamify = false
@@ -90,12 +91,26 @@ struct IOSCourseDetailView: View {
                 }
             }
         }
+        .sheet(isPresented: $showSymbolPicker) {
+            if let course {
+                IOSCourseSymbolPickerSheet(
+                    courseName: course.name,
+                    language: store.language,
+                    selectedSymbolName: Binding(
+                        get: { store.course(for: course.id)?.symbolName },
+                        set: { store.updateCourseSymbol(courseID: course.id, symbolName: $0) }
+                    )
+                )
+            }
+        }
         .sensoryFeedback(.impact(weight: .light), trigger: xpFeedbackCount)
     }
 
     private func detailContent(_ course: Course) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: DesignTokens.spaceM) {
+                courseHeaderBar(course)
+
                 Picker(store.L("Phân khu", "Section"), selection: $selectedTab) {
                     ForEach(IOSCourseDetailTab.allCases) { tab in
                         Text(tab.localizedTitle(for: store.language)).tag(tab)
@@ -156,6 +171,52 @@ struct IOSCourseDetailView: View {
     }
 
     // MARK: - Thẻ tổng kết điểm
+
+    private func courseHeaderBar(_ course: Course) -> some View {
+        HStack(spacing: DesignTokens.spaceSM) {
+            Button {
+                showSymbolPicker = true
+            } label: {
+                Image(systemName: course.resolvedSymbolName)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 34, height: 34)
+                    .background(
+                        Color(uiColor: .secondarySystemGroupedBackground),
+                        in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    )
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: "pencil.circle.fill")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary, Color(uiColor: .secondarySystemGroupedBackground))
+                            .offset(x: 3, y: 3)
+                    }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(store.L("Đổi biểu tượng môn học", "Change course symbol"))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(course.name)
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+
+                let subtitleParts = [
+                    course.alias.trimmingCharacters(in: .whitespacesAndNewlines),
+                    course.code.trimmingCharacters(in: .whitespacesAndNewlines),
+                    semester?.name ?? ""
+                ].filter { !$0.isEmpty }
+                if !subtitleParts.isEmpty {
+                    Text(subtitleParts.joined(separator: " · "))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer(minLength: 0)
+        }
+    }
 
     private func scoreSummaryCard(_ course: Course) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.spaceSM) {

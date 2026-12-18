@@ -16,6 +16,8 @@ struct IOSCourseFormSheet: View {
     @State private var code = ""
     @State private var alias = ""
     @State private var lastAutoAlias = ""
+    @State private var symbolName: String? = nil
+    @State private var showSymbolPicker = false
     @State private var group = ""
     @State private var subGroup = ""
     @State private var departmentTrackID: String? = nil
@@ -88,6 +90,28 @@ struct IOSCourseFormSheet: View {
                         TextField(lastAutoAlias.isEmpty ? "CAL" : lastAutoAlias, text: $alias)
                             .multilineTextAlignment(.trailing)
                             .accessibilityLabel("Alias")
+                    }
+                    Button {
+                        showSymbolPicker = true
+                    } label: {
+                        HStack {
+                            Text(AppLocalization.pick("Biểu tượng", "Symbol"))
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            let activeSymbol = symbolName ?? CourseSymbolCatalog.suggestedSymbol(for: name)
+                            HStack(spacing: 6) {
+                                Image(systemName: activeSymbol)
+                                    .foregroundStyle(Color.accentColor)
+                                Text(symbolName == nil
+                                     ? AppLocalization.pick("Tự động", "Auto")
+                                     : AppLocalization.pick("Đã chọn", "Custom"))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Image(systemName: "chevron.right")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
                     }
                     HStack {
                         Text(AppLocalization.pick("Số tín chỉ", "Credits"))
@@ -323,6 +347,7 @@ struct IOSCourseFormSheet: View {
                                 alias: alias.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                                     ? Course.suggestedAlias(fromCode: code)
                                     : alias,
+                                symbolName: .some(symbolName),
                                 departmentTrackID: .some(departmentTrackID),
                                 lectureWeekday: .some(lectureWeekday),
                                 lectureShiftCode: lectureShiftCode,
@@ -344,6 +369,7 @@ struct IOSCourseFormSheet: View {
                     name = editingCourse.name
                     code = editingCourse.code
                     alias = editingCourse.alias
+                    symbolName = editingCourse.symbolName
                     group = editingCourse.group
                     subGroup = editingCourse.subGroup
                     departmentTrackID = editingCourse.departmentTrackID
@@ -383,6 +409,13 @@ struct IOSCourseFormSheet: View {
                     alias = newAuto
                 }
                 lastAutoAlias = newAuto
+            }
+            .sheet(isPresented: $showSymbolPicker) {
+                IOSCourseSymbolPickerSheet(
+                    courseName: name,
+                    language: AppLocalization.currentLanguage,
+                    selectedSymbolName: $symbolName
+                )
             }
         }
     }

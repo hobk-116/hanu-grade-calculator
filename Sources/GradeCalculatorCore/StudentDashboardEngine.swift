@@ -109,6 +109,81 @@ public struct AcademicEventWithCourse: Identifiable, Equatable, Sendable {
         return courseName
     }
 
+    public var displayCompactTitle: String {
+        let trimmedAlias = courseAlias.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedTitle = event.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedCourseName = courseName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedCode = courseCode.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard !trimmedAlias.isEmpty, !trimmedTitle.isEmpty else {
+            return event.title
+        }
+
+        let candidates = [trimmedCourseName, trimmedAlias, trimmedCode]
+            .filter { !$0.isEmpty }
+            .sorted { $0.count > $1.count }
+
+        func stripLeadingCourseIdentifier(from text: String) -> String? {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            for candidate in candidates {
+                if let range = trimmed.range(of: candidate, options: [.caseInsensitive, .anchored]) {
+                    let remainder = String(trimmed[range.upperBound...])
+                    if remainder.isEmpty || remainder.first?.isLetter == false {
+                        return remainder
+                    }
+                }
+            }
+            if trimmedCourseName.count >= 8 {
+                let commonLen = zip(trimmed.lowercased(), trimmedCourseName.lowercased())
+                    .prefix { $0 == $1 }
+                    .count
+                if commonLen >= 8 {
+                    let splitIndex = trimmed.index(trimmed.startIndex, offsetBy: commonLen)
+                    let afterMatch = trimmed[splitIndex...]
+                    let wordEnd = afterMatch.firstIndex(where: { !$0.isLetter }) ?? trimmed.endIndex
+                    return String(trimmed[wordEnd...])
+                }
+            }
+            return nil
+        }
+
+        func unwrapLeadingParens(_ text: String) -> String {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed.hasPrefix("("), let closeIdx = trimmed.firstIndex(of: ")") else {
+                return trimmed
+            }
+            let inner = String(trimmed[trimmed.index(after: trimmed.startIndex)..<closeIdx])
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let after = String(trimmed[trimmed.index(after: closeIdx)...])
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !inner.isEmpty else { return trimmed }
+            return after.isEmpty ? inner : "\(inner) \(after)"
+        }
+
+        if trimmedTitle.hasPrefix("("), let closeIdx = trimmedTitle.firstIndex(of: ")") {
+            let front = String(trimmedTitle[trimmedTitle.index(after: trimmedTitle.startIndex)..<closeIdx])
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let rest = String(trimmedTitle[trimmedTitle.index(after: closeIdx)...])
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !front.isEmpty, let afterCourse = stripLeadingCourseIdentifier(from: rest) {
+                let tail = afterCourse.trimmingCharacters(in: .whitespacesAndNewlines)
+                return tail.isEmpty ? front : "\(front) \(tail)"
+            }
+        }
+
+        if var detail = stripLeadingCourseIdentifier(from: trimmedTitle) {
+            detail = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+            while let first = detail.first, "-:–—·".contains(first) {
+                detail.removeFirst()
+                detail = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            let unwrapped = unwrapLeadingParens(detail)
+            return unwrapped.isEmpty ? event.title : unwrapped
+        }
+
+        return event.title
+    }
+
     public var effectiveRoom: String {
         let overrideRoom = event.roomOverride.trimmingCharacters(in: .whitespacesAndNewlines)
         return overrideRoom.isEmpty ? defaultRoom : overrideRoom

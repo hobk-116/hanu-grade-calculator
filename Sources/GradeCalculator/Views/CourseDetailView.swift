@@ -23,9 +23,11 @@ struct CourseDetailView: View {
 
     @State private var selectedTab: CourseDetailTab = .gradesAndSchedule
     @State private var isEditing = false
+    @State private var showSymbolPicker = false
     @State private var nameDraft = ""
     @State private var codeDraft = ""
     @State private var aliasDraft = ""
+    @State private var symbolNameDraft: String? = nil
     @State private var groupDraft = ""
     @State private var subGroupDraft = ""
     @State private var departmentTrackIDDraft: String? = nil
@@ -135,7 +137,36 @@ struct CourseDetailView: View {
 
     private var headerTitleColumn: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
+            HStack(alignment: .center, spacing: 10) {
+                Button {
+                    showSymbolPicker = true
+                } label: {
+                    Image(systemName: course.resolvedSymbolName)
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: 28, height: 28)
+                        .background(
+                            Color.primary.opacity(0.06),
+                            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        )
+                }
+                .buttonStyle(.plain)
+                .help(store.L("Đổi biểu tượng môn học", "Change course symbol"))
+                .accessibilityLabel(store.L("Đổi biểu tượng môn học", "Change course symbol"))
+                .popover(isPresented: $showSymbolPicker, arrowEdge: .bottom) {
+                    MacCourseSymbolPickerPopover(
+                        courseName: course.name,
+                        language: store.language,
+                        selectedSymbolName: Binding(
+                            get: { course.symbolName },
+                            set: { newSymbol in
+                                symbolNameDraft = newSymbol
+                                store.updateCourseSymbol(courseID: course.id, symbolName: newSymbol)
+                            }
+                        )
+                    )
+                }
+
                 Text(course.name)
                     .font(.title2.bold())
 
@@ -481,6 +512,7 @@ struct CourseDetailView: View {
         nameDraft = course.name
         codeDraft = course.code
         aliasDraft = course.alias
+        symbolNameDraft = course.symbolName
         groupDraft = course.group
         subGroupDraft = course.subGroup
         departmentTrackIDDraft = course.departmentTrackID
@@ -524,6 +556,7 @@ struct CourseDetailView: View {
                 customComponents: nil,
                 excludeFromCumulativeGPA: excludeFromCumulativeGPADraft,
                 alias: aliasDraft,
+                symbolName: .some(symbolNameDraft),
                 departmentTrackID: .some(departmentTrackIDDraft),
                 lectureWeekday: .some(lectureWeekdayDraft),
                 lectureShiftCode: lectureShiftDraft,

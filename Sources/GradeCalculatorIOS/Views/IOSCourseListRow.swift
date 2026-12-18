@@ -7,6 +7,12 @@ struct IOSCourseListRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: DesignTokens.spaceSM) {
+            Image(systemName: course.resolvedSymbolName)
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 20, alignment: .center)
+                .accessibilityHidden(true)
+
             VStack(alignment: .leading, spacing: 3) {
                 Text(course.name)
                     .font(.body.weight(.medium))
