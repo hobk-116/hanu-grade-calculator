@@ -8,6 +8,7 @@ import argparse
 from datetime import datetime, timezone
 import hashlib
 import json
+import os
 from pathlib import Path
 import plistlib
 import re
@@ -21,7 +22,29 @@ args = parser.parse_args()
 with (args.build_dir / "HANU Student Dashboard.app/Contents/Info.plist").open("rb") as f:
     info = plistlib.load(f)
 version = str(info.get("AppReleaseVersion") or info["CFBundleShortVersionString"])
+if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?", version):
+    raise ValueError(f"Phiên bản không hợp lệ: {version}")
+expected_version = os.environ.get("RELEASE_VERSION")
+if expected_version is not None and expected_version != version:
+    raise ValueError(f"RELEASE_VERSION {expected_version} không khớp phiên bản ứng dụng {version}")
 build = int(info["CFBundleVersion"])
+mac_path = args.build_dir / f"HANUStudentDashboard-{version}-macOS.zip"
+ios_path = args.build_dir / f"HANUStudentDashboard-{version}-unsigned.ipa"
+if not mac_path.is_file() and not ios_path.is_file():
+    raise ValueError(f"Không tìm thấy gói macOS hoặc iOS cho phiên bản {version}")
+
+for package, plist_path in (
+    (mac_path, "HANU Student Dashboard.app/Contents/Info.plist"),
+    (ios_path, "Payload/HANU Student Dashboard.app/Info.plist"),
+):
+    if not package.is_file():
+        continue
+    with zipfile.ZipFile(package) as archive:
+        packaged = plistlib.loads(archive.read(plist_path))
+    packaged_version = packaged.get("AppReleaseVersion") or packaged["CFBundleShortVersionString"]
+    if packaged_version != version or int(packaged["CFBundleVersion"]) != build:
+        raise ValueError(f"Gói {package.name} không khớp phiên bản {version} hoặc build {build}")
+
 base = f"https://github.com/hobk-116/hanu-grade-calculator/releases"
 download = f"{base}/download/v{quote(version, safe='')}"
 
@@ -49,8 +72,8 @@ manifest = {
     "schemaVersion": 1, "version": version, "build": build,
     "publishedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     "releasePageURL": f"{base}/tag/v{quote(version, safe='')}", "notes": match.group(1).strip(),
-    "macOS": {"fullArchive": artifact(args.build_dir / f"HANUStudentDashboard-{version}-macOS.zip"), "deltas": deltas},
-    "iOS": {"ipa": artifact(args.build_dir / f"HANUStudentDashboard-{version}-unsigned.ipa")},
+    "macOS": {"fullArchive": artifact(mac_path), "deltas": deltas},
+    "iOS": {"ipa": artifact(ios_path)},
 }
 args.output.parent.mkdir(parents=True, exist_ok=True)
 args.output.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

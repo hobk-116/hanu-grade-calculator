@@ -14,10 +14,31 @@ import Testing
     #expect(try #require(AppVersion(parsing: "0.1.2-rc.2+abc")) < #require(AppVersion(parsing: "0.1.2-rc.10")))
     #expect(try #require(AppVersion(parsing: "0.1.2-rc.10")) < #require(AppVersion(parsing: "0.1.2")))
     #expect(try #require(AppVersion(parsing: "0.1.2", build: 6)) < #require(AppVersion(parsing: "0.1.2", build: 7)))
+    let withoutBuild = try #require(AppVersion(parsing: "0.3.0"))
+    let withBuild = try #require(AppVersion(parsing: "0.3.0", build: 12))
+    #expect(withoutBuild < withBuild)
+    #expect(withoutBuild != withBuild)
+    #expect(!withBuild.isNewerRelease(than: withoutBuild))
+    #expect(!withoutBuild.isNewerRelease(than: withBuild))
     #expect(UpdateSecurityPolicy.isAllowedDownloadURL(try #require(URL(string: "https://github.com/file"))))
     #expect(UpdateSecurityPolicy.isAllowedDownloadURL(try #require(URL(string: "https://github.com.example.org/file"))) == false)
     #expect(UpdateSecurityPolicy.isSafeRelativePath("../evil") == false)
     #expect(UpdateCrypto.sha256Hex(of: Data("abc".utf8)) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+}
+
+@Test func preparedUpdateIdentityRequiresReleaseBuildAndChannel() throws {
+    let beta = try #require(AppVersion(parsing: "0.3.0-beta.2", build: 12))
+    let identity = PreparedUpdateIdentity(version: beta, includeBetaUpdates: true)
+    let url = AppReleaseConfig.releasesPageURL
+    func release(_ version: AppVersion) -> ReleaseUpdateInfo {
+        ReleaseUpdateInfo(version: version, tagName: "v\(version.releaseString)", title: "", notes: "", releasePageURL: url)
+    }
+    #expect(identity.matches(release: release(beta), includeBetaUpdates: true))
+    #expect(!identity.matches(release: release(beta), includeBetaUpdates: false))
+    #expect(!identity.matches(release: nil, includeBetaUpdates: true))
+    #expect(!identity.matches(release: release(try #require(AppVersion(parsing: "0.3.0-beta.2", build: 13))), includeBetaUpdates: true))
+    #expect(!identity.matches(release: release(try #require(AppVersion(parsing: "0.3.0-beta.2"))), includeBetaUpdates: true))
+    #expect(!identity.matches(release: release(try #require(AppVersion(parsing: "0.3.0", build: 12))), includeBetaUpdates: true))
 }
 
 @Test func multiVersionChangelogCollection() throws {
@@ -73,6 +94,54 @@ private actor StubUpdateClient: UpdateRemoteClient {
         calls.append(etag)
         return results.removeFirst()
     }
+}
+
+private actor DelayedChannelClient: UpdateRemoteClient {
+    private var waiting: CheckedContinuation<RemoteReleaseFetchResult, Never>?
+    private(set) var channels: [Bool] = []
+    func fetchLatestRelease(etag: String?) async throws -> RemoteReleaseFetchResult {
+        try await fetchLatestRelease(etag: etag, includePrereleases: false)
+    }
+    func fetchLatestRelease(etag: String?, includePrereleases: Bool) async throws -> RemoteReleaseFetchResult {
+        channels.append(includePrereleases)
+        if channels.count == 1 {
+            return await withCheckedContinuation { waiting = $0 }
+        }
+        return .notModified
+    }
+    func ready() -> Bool { waiting != nil }
+    func finish(_ result: RemoteReleaseFetchResult) { waiting?.resume(returning: result); waiting = nil }
+}
+
+@Test(arguments: [false, true], [false, true])
+@MainActor func changingChannelInvalidatesInFlightCheck(initial: Bool, oldResponseIsNotModified: Bool) async throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let client = DelayedChannelClient()
+    let current = try #require(AppVersion(parsing: "0.1.0"))
+    let checker = AppUpdateChecker(userDefaults: defaults, client: client, currentVersion: current)
+    checker.includeBetaUpdates = initial
+    let task = Task { await checker.checkForUpdates(manual: true) }
+    let deadline = ContinuousClock.now + .seconds(5)
+    while !(await client.ready()) {
+        guard ContinuousClock.now < deadline else {
+            task.cancel()
+            await client.finish(.notModified)
+            Issue.record("Update check did not reach the client")
+            return
+        }
+        await Task.yield()
+    }
+    checker.includeBetaUpdates = !initial
+    let release = ReleaseUpdateInfo(version: try #require(AppVersion(parsing: "1.0.0-beta.1")), tagName: "v1.0.0-beta.1", title: "Beta", notes: "", releasePageURL: AppReleaseConfig.releasesPageURL)
+    await client.finish(oldResponseIsNotModified ? .notModified : .fetched(release, etag: "old"))
+    await task.value
+    #expect(checker.state == .idle)
+    #expect(checker.lastCheckedAt == nil)
+    #expect(defaults.string(forKey: "HANUStudentDashboard.updates.etag") == nil)
+    await checker.checkForUpdates(manual: false)
+    #expect(await client.channels == [initial, !initial, !initial])
 }
 
 private struct FailingUpdateClient: UpdateRemoteClient {
@@ -229,6 +298,41 @@ private final class ReleaseURLProtocol: URLProtocol, @unchecked Sendable {
     #expect(inferred.macDeltas.count == 1)
     #expect(inferred.macDeltas.first?.fromVersion == "0.1.2")
     #expect(inferred.macDeltas.first?.filename == delta)
+
+    // Các trường hợp chạy tuần tự trong cùng test vì URLProtocol dùng stub chung.
+    for (tagVersion, otherVersions) in [
+        ("0.1.3-beta.3", ["0.1.3", "0.1.3-beta.2"]),
+        ("0.1.3", ["0.1.3-beta.3"])
+    ] {
+        for manifestVersion in [tagVersion] + otherVersions {
+            let matchingDelta = "HANUStudentDashboard-0.1.2-to-\(tagVersion)-macOS.delta.zip"
+            let wrongDeltas = otherVersions.map { "HANUStudentDashboard-0.1.2-to-\($0)-macOS.delta.zip" }
+            let isBeta = tagVersion.contains("-")
+            var betaRelease = release
+            betaRelease["prerelease"] = isBeta
+            betaRelease["tag_name"] = "v\(tagVersion)"
+            betaRelease["assets"] = ([matchingDelta] + wrongDeltas + [full, "update-manifest.json"]).map(asset)
+            var betaManifest = manifest
+            betaManifest["version"] = manifestVersion
+            betaManifest["macOS"] = ["fullArchive": NSNull(), "deltas": []]
+            ReleaseURLProtocol.configure(
+                release: try JSONSerialization.data(withJSONObject: isBeta ? [betaRelease] as Any : betaRelease as Any),
+                manifest: try JSONSerialization.data(withJSONObject: betaManifest)
+            )
+            guard case let .fetched(result, resultETag) = try await client.fetchLatestRelease(etag: nil, includePrereleases: isBeta) else {
+                Issue.record("Thiếu bản phát hành \(tagVersion)"); continue
+            }
+            #expect(result.version.releaseString == tagVersion)
+            if manifestVersion == tagVersion {
+                #expect(result.version.build == 8)
+                #expect(resultETag == "abc")
+            } else {
+                #expect(result.version.build == nil)
+                #expect(resultETag == nil)
+                #expect(result.macDeltas.map(\.filename) == [matchingDelta])
+            }
+        }
+    }
 }
 
 #if os(macOS)
@@ -348,4 +452,61 @@ private final class ReleaseURLProtocol: URLProtocol, @unchecked Sendable {
     #expect(fm.fileExists(atPath: destination.path) == false)
 }
 #endif
+
+@Test @MainActor func betaChannelDefaultAndChangelogPrereleaseFiltering() async throws {
+    final class ChannelCapturingClient: UpdateRemoteClient, @unchecked Sendable {
+        var calls: [(etag: String?, includePrereleases: Bool)] = []
+        let release: ReleaseUpdateInfo
+        init(release: ReleaseUpdateInfo) { self.release = release }
+        func fetchLatestRelease(etag: String?) async throws -> RemoteReleaseFetchResult {
+            try await fetchLatestRelease(etag: etag, includePrereleases: false)
+        }
+        func fetchLatestRelease(etag: String?, includePrereleases: Bool) async throws -> RemoteReleaseFetchResult {
+            calls.append((etag, includePrereleases))
+            return .fetched(release, etag: includePrereleases ? "beta-etag" : "stable-etag")
+        }
+    }
+
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    let stableCurrent = try #require(AppVersion(parsing: "0.2.3", build: 11))
+    let betaCurrent = try #require(AppVersion(parsing: "0.3.0-beta.2", build: 13))
+    let betaTarget = try #require(AppVersion(parsing: "0.3.0-beta.3", build: 14))
+    let release = ReleaseUpdateInfo(
+        version: betaTarget,
+        tagName: "v0.3.0-beta.3",
+        title: "Beta 3",
+        notes: "Beta notes",
+        releasePageURL: AppReleaseConfig.releasesPageURL
+    )
+    let client = ChannelCapturingClient(release: release)
+
+    let stableChecker = AppUpdateChecker(userDefaults: defaults, prefix: "test.stable", client: client, currentVersion: stableCurrent)
+    #expect(stableChecker.includeBetaUpdates == false)
+
+    let betaChecker = AppUpdateChecker(userDefaults: defaults, prefix: "test.beta", client: client, currentVersion: betaCurrent)
+    #expect(betaChecker.includeBetaUpdates == true)
+
+    await betaChecker.checkForUpdates(manual: true)
+    #expect(client.calls.last?.includePrereleases == true)
+    #expect(betaChecker.availableRelease?.version == betaTarget)
+
+    betaChecker.includeBetaUpdates = false
+    await betaChecker.checkForUpdates(manual: true)
+    #expect(client.calls.last?.etag == nil)
+    #expect(client.calls.last?.includePrereleases == false)
+
+    let entries = ReleaseChangelogBuilder.collectEntries(
+        currentVersion: try #require(AppVersion(parsing: "0.3.0-beta.1")),
+        latestInfo: release,
+        candidates: [
+            .init(version: betaCurrent, title: "Beta 2", notes: "B2", isPrerelease: true),
+            .init(version: betaTarget, title: "Beta 3", notes: "B3", isPrerelease: true)
+        ],
+        includePrereleases: true
+    )
+    #expect(entries.map(\.version.releaseString) == ["0.3.0-beta.3", "0.3.0-beta.2"])
+}
 }

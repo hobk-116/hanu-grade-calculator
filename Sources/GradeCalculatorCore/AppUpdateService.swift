@@ -23,6 +23,13 @@ public enum RemoteReleaseFetchResult: Sendable, Equatable {
 }
 public protocol UpdateRemoteClient: Sendable {
     func fetchLatestRelease(etag: String?) async throws -> RemoteReleaseFetchResult
+    func fetchLatestRelease(etag: String?, includePrereleases: Bool) async throws -> RemoteReleaseFetchResult
+}
+
+public extension UpdateRemoteClient {
+    func fetchLatestRelease(etag: String?, includePrereleases: Bool) async throws -> RemoteReleaseFetchResult {
+        try await fetchLatestRelease(etag: etag)
+    }
 }
 
 private final class AllowedHostRedirectDelegate: NSObject, URLSessionTaskDelegate, Sendable {
@@ -81,13 +88,62 @@ public struct GitHubReleaseHTTPClient: UpdateRemoteClient {
         catch { throw UpdateCheckError.offline }
     }
     public func fetchLatestRelease(etag: String? = nil) async throws -> RemoteReleaseFetchResult {
-        let (data, response) = try await request(AppReleaseConfig.latestReleaseAPIURL, etag: etag)
-        if response.statusCode == 304 { return .notModified }
+        try await fetchLatestRelease(etag: etag, includePrereleases: false)
+    }
+
+    public func fetchLatestRelease(etag: String? = nil, includePrereleases: Bool) async throws -> RemoteReleaseFetchResult {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        guard let release = try? decoder.decode(Release.self, from: data), !release.draft,
-              let version = AppVersion(parsing: release.tag_name),
-              UpdateSecurityPolicy.isAllowedDownloadURL(release.html_url) else { throw UpdateCheckError.invalidResponse }
+
+        let targetRelease: Release
+        let responseETag: String?
+        var cachedReleaseList: [Release]?
+
+        if includePrereleases {
+            let (data, response) = try await request(AppReleaseConfig.releasesAPIURL, etag: etag)
+            if response.statusCode == 304 { return .notModified }
+            guard let list = try? decoder.decode([Release].self, from: data) else {
+                throw UpdateCheckError.invalidResponse
+            }
+            cachedReleaseList = list
+            guard let best = list
+                .compactMap({ item -> (Release, AppVersion)? in
+                    guard !item.draft,
+                          let version = AppVersion(parsing: item.tag_name),
+                          UpdateSecurityPolicy.isAllowedDownloadURL(item.html_url) else { return nil }
+                    return (item, version)
+                })
+                .max(by: { $0.1 < $1.1 })?.0 else {
+                throw UpdateCheckError.noReleaseFound
+            }
+            targetRelease = best
+            responseETag = response.value(forHTTPHeaderField: "ETag")
+        } else {
+            let (data, response) = try await request(AppReleaseConfig.latestReleaseAPIURL, etag: etag)
+            if response.statusCode == 304 { return .notModified }
+            guard let release = try? decoder.decode(Release.self, from: data), !release.draft,
+                  AppVersion(parsing: release.tag_name) != nil,
+                  UpdateSecurityPolicy.isAllowedDownloadURL(release.html_url) else { throw UpdateCheckError.invalidResponse }
+            targetRelease = release
+            responseETag = response.value(forHTTPHeaderField: "ETag")
+        }
+
+        let (info, manifestLoaded) = await buildReleaseInfo(
+            from: targetRelease,
+            cachedReleaseList: cachedReleaseList,
+            includePrereleases: includePrereleases,
+            decoder: decoder
+        )
+        return .fetched(info, etag: manifestLoaded ? responseETag : nil)
+    }
+
+    private func buildReleaseInfo(
+        from release: Release,
+        cachedReleaseList: [Release]?,
+        includePrereleases: Bool,
+        decoder: JSONDecoder
+    ) async -> (ReleaseUpdateInfo, Bool) {
+        let version = AppVersion(parsing: release.tag_name)!
         let assets = release.assets.filter { UpdateSecurityPolicy.isAllowedDownloadURL($0.browser_download_url) }
         let full = assets.first { $0.name.hasSuffix("-macOS.zip") && !$0.name.hasSuffix(".delta.zip") }?.artifact
         let ipa = assets.first { $0.name.hasSuffix(".ipa") }?.artifact
@@ -98,7 +154,7 @@ public struct GitHubReleaseHTTPClient: UpdateRemoteClient {
             let middle = asset.name.dropFirst(prefix.count).dropLast(suffix.count)
             let parts = middle.components(separatedBy: "-to-")
             guard parts.count == 2, AppVersion(parsing: parts[0]) != nil,
-                  AppVersion(parsing: parts[1])?.shortString == version.shortString else { return nil }
+                  AppVersion(parsing: parts[1])?.releaseString == version.releaseString else { return nil }
             return DeltaUpdateArtifact(fromVersion: parts[0], filename: asset.name, url: asset.browser_download_url, size: asset.size, sha256: asset.hash)
         }
         var info = ReleaseUpdateInfo(version: version, tagName: release.tag_name, title: release.name ?? release.tag_name,
@@ -110,7 +166,7 @@ public struct GitHubReleaseHTTPClient: UpdateRemoteClient {
            let manifest = try? decoder.decode(UpdateManifest.self, from: manifestData),
            manifest.schemaVersion == 1,
            let manifestVersion = AppVersion(parsing: manifest.version, build: manifest.build),
-           manifestVersion.shortString == version.shortString,
+           manifestVersion.releaseString == version.releaseString,
            UpdateSecurityPolicy.isAllowedDownloadURL(manifest.releasePageURL),
            [manifest.macOS?.fullArchive?.url, manifest.iOS?.ipa?.url].compactMap({ $0 }).allSatisfy(UpdateSecurityPolicy.isAllowedDownloadURL),
            (manifest.macOS?.deltas ?? []).allSatisfy({ UpdateSecurityPolicy.isAllowedDownloadURL($0.url) }) {
@@ -133,30 +189,32 @@ public struct GitHubReleaseHTTPClient: UpdateRemoteClient {
             }
         }
         let currentVersion = AppVersion.current()
-        if info.version > currentVersion {
-            var rawReleases: [ReleaseChangelogBuilder.RawRelease] = []
-            if let (listData, listResponse) = try? await request(AppReleaseConfig.releasesAPIURL),
-               listResponse.statusCode == 200,
-               let list = try? decoder.decode([Release].self, from: listData) {
-                rawReleases = list.compactMap { item in
-                    guard let v = AppVersion(parsing: item.tag_name) else { return nil }
-                    return ReleaseChangelogBuilder.RawRelease(
-                        version: v,
-                        title: item.name ?? item.tag_name,
-                        notes: item.body ?? "",
-                        publishedAt: item.published_at,
-                        isDraft: item.draft,
-                        isPrerelease: item.prerelease
-                    )
-                }
+        if info.version.isNewerRelease(than: currentVersion) {
+            var releaseList = cachedReleaseList
+            if releaseList == nil,
+               let (listData, listResponse) = try? await request(AppReleaseConfig.releasesAPIURL),
+               listResponse.statusCode == 200 {
+                releaseList = try? decoder.decode([Release].self, from: listData)
+            }
+            let rawReleases: [ReleaseChangelogBuilder.RawRelease] = (releaseList ?? []).compactMap { item in
+                guard let v = AppVersion(parsing: item.tag_name) else { return nil }
+                return ReleaseChangelogBuilder.RawRelease(
+                    version: v,
+                    title: item.name ?? item.tag_name,
+                    notes: item.body ?? "",
+                    publishedAt: item.published_at,
+                    isDraft: item.draft,
+                    isPrerelease: item.prerelease
+                )
             }
             info.changelogEntries = ReleaseChangelogBuilder.collectEntries(
                 currentVersion: currentVersion,
                 latestInfo: info,
-                candidates: rawReleases
+                candidates: rawReleases,
+                includePrereleases: includePrereleases
             )
         }
-        return .fetched(info, etag: manifestLoaded ? response.value(forHTTPHeaderField: "ETag") : nil)
+        return (info, manifestLoaded)
     }
 }
 
@@ -167,6 +225,20 @@ public enum UpdateCheckState: Equatable, Sendable {
     public let currentVersion: AppVersion
     public private(set) var state: UpdateCheckState = .idle
     public var autoCheckEnabled: Bool { didSet { defaults.set(autoCheckEnabled, forKey: key("autoCheckEnabled")) } }
+    public var includeBetaUpdates: Bool {
+        didSet {
+            defaults.set(includeBetaUpdates, forKey: key("includeBetaUpdates"))
+            if oldValue != includeBetaUpdates {
+                checkGeneration += 1
+                manualInFlight = false
+                state = .idle
+                lastCheckedAt = nil
+                defaults.removeObject(forKey: key("lastCheckedAt"))
+                defaults.removeObject(forKey: key("etag"))
+                defaults.removeObject(forKey: key("cachedReleaseData"))
+            }
+        }
+    }
     public private(set) var skippedVersion: String?
     public private(set) var lastCheckedAt: Date?
     public var availableRelease: ReleaseUpdateInfo? {
@@ -188,6 +260,7 @@ public enum UpdateCheckState: Equatable, Sendable {
                 now: @escaping () -> Date = Date.init) {
         self.defaults = userDefaults; self.prefix = prefix; self.client = client; self.currentVersion = currentVersion; self.now = now
         self.autoCheckEnabled = userDefaults.object(forKey: "\(prefix).autoCheckEnabled") as? Bool ?? true
+        self.includeBetaUpdates = userDefaults.object(forKey: "\(prefix).includeBetaUpdates") as? Bool ?? currentVersion.isPrerelease
         self.skippedVersion = userDefaults.string(forKey: "\(prefix).skippedVersion")
         self.lastCheckedAt = userDefaults.object(forKey: "\(prefix).lastCheckedAt") as? Date
     }
@@ -198,15 +271,19 @@ public enum UpdateCheckState: Equatable, Sendable {
         let generation = checkGeneration
         let previous = state
         if manual { manualInFlight = true; state = .checking }
-        defer { if manual { manualInFlight = false } }
+        defer { if manual && generation == checkGeneration { manualInFlight = false } }
         do {
-            var result = try await client.fetchLatestRelease(etag: defaults.string(forKey: key("etag")))
+            var result = try await client.fetchLatestRelease(
+                etag: defaults.string(forKey: key("etag")),
+                includePrereleases: includeBetaUpdates
+            )
+            guard generation == checkGeneration else { return }
             if case .notModified = result {
                 if let data = defaults.data(forKey: key("cachedReleaseData")),
                    let release = try? JSONDecoder().decode(ReleaseUpdateInfo.self, from: data) {
                     result = .fetched(release, etag: defaults.string(forKey: key("etag")))
                 } else {
-                    result = try await client.fetchLatestRelease(etag: nil)
+                    result = try await client.fetchLatestRelease(etag: nil, includePrereleases: includeBetaUpdates)
                 }
             }
             guard generation == checkGeneration else { return }
@@ -216,7 +293,7 @@ public enum UpdateCheckState: Equatable, Sendable {
             let checked = now()
             lastCheckedAt = checked
             defaults.set(checked, forKey: key("lastCheckedAt"))
-            state = release.version > currentVersion ? .updateAvailable(release) : .upToDate(checked)
+            state = release.version.isNewerRelease(than: currentVersion) ? .updateAvailable(release) : .upToDate(checked)
         } catch {
             guard generation == checkGeneration else { return }
             if manual { state = .failed(error.localizedDescription) }
@@ -227,7 +304,7 @@ public enum UpdateCheckState: Equatable, Sendable {
     }
     public func preferredMacDelta(for release: ReleaseUpdateInfo) -> DeltaUpdateArtifact? {
         let matchesVersion: (DeltaUpdateArtifact) -> Bool = {
-            $0.fromVersion == self.currentVersion.releaseString || $0.fromVersion == self.currentVersion.shortString
+            $0.fromVersion == self.currentVersion.releaseString
         }
         if let build = currentVersion.build,
            let exact = release.macDeltas.first(where: { matchesVersion($0) && $0.fromBuild == build }) {

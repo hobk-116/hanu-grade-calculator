@@ -76,6 +76,24 @@ final class MacUpdateCoordinator {
     private var activeTask: Task<Void, Never>?
     private var generation = 0
     private var preparing = false
+    private var preparedIdentity: PreparedUpdateIdentity?
+
+    func matches(release: ReleaseUpdateInfo?, checker: AppUpdateChecker) -> Bool {
+        preparedIdentity?.matches(release: release, includeBetaUpdates: checker.includeBetaUpdates) == true
+    }
+
+    func reconcile(with checker: AppUpdateChecker) {
+        guard let identity = preparedIdentity else { return }
+        if identity.includeBetaUpdates != checker.includeBetaUpdates { reset(); return }
+        switch checker.state {
+        case .updateAvailable(let release):
+            if !identity.matches(release: release, includeBetaUpdates: checker.includeBetaUpdates) { reset() }
+        case .upToDate:
+            reset()
+        case .idle, .checking, .failed:
+            break
+        }
+    }
 
     var eligibility: InstallEligibility {
         let app = Bundle.main.bundleURL
@@ -106,6 +124,7 @@ final class MacUpdateCoordinator {
         session?.invalidateAndCancel()
         session = nil
         phase = .idle
+        preparedIdentity = nil
     }
 
     func reset() {
@@ -116,25 +135,24 @@ final class MacUpdateCoordinator {
         }
     }
 
-    func downloadAndPrepare(release: ReleaseUpdateInfo, preferredDelta: DeltaUpdateArtifact?) async {
-        if preparing {
-            if let existing = activeTask {
-                generation += 1
-                existing.cancel()
-                session?.invalidateAndCancel()
-                session = nil
-                await existing.value
-            } else {
-                return
-            }
+    func downloadAndPrepare(release: ReleaseUpdateInfo, preferredDelta: DeltaUpdateArtifact?, checker: AppUpdateChecker) async {
+        let identity = PreparedUpdateIdentity(version: release.version, includeBetaUpdates: checker.includeBetaUpdates)
+        guard identity.matches(release: checker.availableRelease, includeBetaUpdates: checker.includeBetaUpdates) else { return }
+        if let existing = activeTask {
+            cancelDownload()
+            let cancellation = generation
+            await existing.value
+            guard generation == cancellation else { return }
         }
+        guard identity.matches(release: checker.availableRelease, includeBetaUpdates: checker.includeBetaUpdates) else { return }
         reset()
         guard case let .eligible(target) = eligibility else {
             if case let .ineligible(reason) = eligibility { phase = .failed(reason) }
             return
         }
+        preparedIdentity = identity
         let task = Task { [weak self] in
-            guard let self else { return }
+            guard let self, !Task.isCancelled, self.preparedIdentity == identity else { return }
             await self.performDownloadAndPrepare(release: release, preferredDelta: preferredDelta, target: target)
         }
         activeTask = task
@@ -257,8 +275,10 @@ final class MacUpdateCoordinator {
         return archive
     }
 
-    func installPreparedUpdateAndRelaunch(store: GradeStore) throws {
-        guard case let .readyToInstall(staged, _, _, _) = phase,
+    func installPreparedUpdateAndRelaunch(store: GradeStore, checker: AppUpdateChecker) throws {
+        guard case let .readyToInstall(staged, release, _, _) = phase,
+              matches(release: release, checker: checker),
+              preparedIdentity?.matches(release: checker.availableRelease, includeBetaUpdates: checker.includeBetaUpdates) == true,
               case let .eligible(target) = eligibility, let workspace else { return }
         store.setForegroundSyncActive(false)
         if let error = store.save() {

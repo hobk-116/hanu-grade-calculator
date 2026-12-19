@@ -29,6 +29,14 @@ struct UpdateSettingsTab: View {
                 .font(.headline)
                 .monospacedDigit()
             Toggle(store.L("Tự động kiểm tra cập nhật khi mở ứng dụng", "Automatically check for updates on launch"), isOn: $updateChecker.autoCheckEnabled)
+            Toggle(store.L("Nhận bản cập nhật thử nghiệm (Beta)", "Include beta updates"), isOn: Binding(
+                get: { updateChecker.includeBetaUpdates },
+                set: { enabled in
+                    guard enabled != updateChecker.includeBetaUpdates else { return }
+                    updateCoordinator.reset()
+                    updateChecker.includeBetaUpdates = enabled
+                }
+            ))
             if let date = updateChecker.lastCheckedAt {
                 Text(store.L(
                     "Kiểm tra gần nhất: \(date.formatted(Date.FormatStyle(date: .numeric, time: .shortened).locale(store.language.locale)))",
@@ -98,11 +106,11 @@ struct UpdateSettingsTab: View {
 
     @ViewBuilder
     private func installControls(_ release: ReleaseUpdateInfo) -> some View {
-        switch updateCoordinator.phase {
+        switch updateCoordinator.matches(release: release, checker: updateChecker) ? updateCoordinator.phase : .idle {
         case .idle, .failed:
             Button(store.L("Tải & Cập nhật ngay", "Download & Update")) {
                 Task {
-                    await updateCoordinator.downloadAndPrepare(release: release, preferredDelta: updateChecker.preferredMacDelta(for: release))
+                    await updateCoordinator.downloadAndPrepare(release: release, preferredDelta: updateChecker.preferredMacDelta(for: release), checker: updateChecker)
                 }
             }
             .buttonStyle(.borderedProminent)
@@ -128,7 +136,7 @@ struct UpdateSettingsTab: View {
                 Text(store.L("Đã chuyển sang bản đầy đủ: \(reason)", "Switched to full package: \(reason)")).font(.caption).foregroundStyle(.secondary)
             }
             Button(store.L("Khởi động lại để hoàn tất cập nhật", "Restart to Finish Update")) {
-                do { try updateCoordinator.installPreparedUpdateAndRelaunch(store: store) }
+                do { try updateCoordinator.installPreparedUpdateAndRelaunch(store: store, checker: updateChecker) }
                 catch { installError = error.localizedDescription }
             }.buttonStyle(.borderedProminent)
             if let installError { Text(installError).foregroundStyle(.red) }

@@ -60,6 +60,7 @@ public struct AppVersion: Sendable, Equatable, Comparable, Codable, Hashable {
                 let b = String(right.drop(while: { $0 == "0" }))
                 if a.count != b.count { return a.count < b.count }
                 if a != b { return a < b }
+                return left < right
             } else if leftNumeric != rightNumeric {
                 return leftNumeric
             } else {
@@ -69,8 +70,21 @@ public struct AppVersion: Sendable, Equatable, Comparable, Codable, Hashable {
         if lhs.prereleaseIdentifiers.count != rhs.prereleaseIdentifiers.count {
             return lhs.prereleaseIdentifiers.count < rhs.prereleaseIdentifiers.count
         }
-        if let left = lhs.build, let right = rhs.build { return left < right }
-        return false
+        switch (lhs.build, rhs.build) {
+        case (nil, nil): return false
+        case (nil, _): return true
+        case (_, nil): return false
+        case let (left?, right?): return left < right
+        }
+    }
+    // Chỉ đề xuất bản cùng phiên bản khi biết số build của cả hai phía.
+    func isNewerRelease(than other: Self) -> Bool {
+        if build == nil || other.build == nil {
+            let lhs = Self(major: major, minor: minor, patch: patch, prereleaseIdentifiers: prereleaseIdentifiers)
+            let rhs = Self(major: other.major, minor: other.minor, patch: other.patch, prereleaseIdentifiers: other.prereleaseIdentifiers)
+            return lhs > rhs
+        }
+        return self > other
     }
     public var shortString: String { "\(major).\(minor).\(patch)" }
     public var releaseString: String {
@@ -83,6 +97,20 @@ public struct AppVersion: Sendable, Equatable, Comparable, Codable, Hashable {
         let build = (bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String).flatMap(Int.init)
         return Self(parsing: version ?? AppReleaseConfig.fallbackVersion, build: build ?? AppReleaseConfig.fallbackBuild)
             ?? Self(major: 0, minor: 2, patch: 0, build: AppReleaseConfig.fallbackBuild, prereleaseIdentifiers: ["beta", "1"])
+    }
+}
+
+public struct PreparedUpdateIdentity: Equatable, Sendable {
+    public let version: AppVersion
+    public let includeBetaUpdates: Bool
+
+    public init(version: AppVersion, includeBetaUpdates: Bool) {
+        self.version = version
+        self.includeBetaUpdates = includeBetaUpdates
+    }
+
+    public func matches(release: ReleaseUpdateInfo?, includeBetaUpdates: Bool) -> Bool {
+        release?.version == version && self.includeBetaUpdates == includeBetaUpdates
     }
 }
 
@@ -319,11 +347,12 @@ public enum ReleaseChangelogBuilder {
     public static func collectEntries(
         currentVersion: AppVersion,
         latestInfo: ReleaseUpdateInfo,
-        candidates: [RawRelease]
+        candidates: [RawRelease],
+        includePrereleases: Bool = false
     ) -> [ReleaseChangelogEntry] {
         var byVersion: [String: RawRelease] = [:]
-        for item in candidates where !item.isDraft && !item.isPrerelease {
-            if item.version > currentVersion && item.version <= latestInfo.version {
+        for item in candidates where !item.isDraft && (includePrereleases || !item.isPrerelease) {
+            if item.version.isNewerRelease(than: currentVersion) && !item.version.isNewerRelease(than: latestInfo.version) {
                 byVersion[item.version.releaseString] = item
             }
         }

@@ -23,6 +23,7 @@ struct IOSUpdateSettingsForm: View {
                 LabeledContent(language.pick("Phiên bản hiện tại", "Current Version"), value: updateChecker.currentVersion.displayString)
                     .monospacedDigit()
                 Toggle(language.pick("Tự động kiểm tra cập nhật", "Automatically check for updates"), isOn: $updateChecker.autoCheckEnabled)
+                Toggle(language.pick("Nhận bản thử nghiệm (Beta)", "Include beta updates"), isOn: $updateChecker.includeBetaUpdates)
                 if let date = updateChecker.lastCheckedAt {
                     LabeledContent(language.pick("Kiểm tra gần nhất", "Last Checked")) {
                         Text(date.formatted(Date.FormatStyle(date: .numeric, time: .shortened).locale(language.locale))).monospacedDigit()

@@ -3,8 +3,25 @@ import AppKit
 import GradeCalculatorCore
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     var store: GradeStore?
+
+    private var textUndo: UndoManager? {
+        (NSApp.keyWindow?.firstResponder as? NSTextView)?.undoManager
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        guard menuItem.action == #selector(performUndo(_:)) else { return true }
+        return textUndo?.canUndo == true || store?.canUndo == true
+    }
+
+    @objc func performUndo(_ sender: Any?) {
+        if let textUndo, textUndo.canUndo {
+            textUndo.undo()
+        } else {
+            store?.undo()
+        }
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
@@ -28,6 +45,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ("Trợ giúp", "Help")
         ]
         for item in mainMenu.items {
+            // AppKit kiểm tra lại trạng thái khi mở menu hoặc dùng phím tắt.
+            if let undo = item.submenu?.items.first(where: {
+                $0.keyEquivalent == "z" && $0.keyEquivalentModifierMask == .command &&
+                ($0.title == "Hoàn tác" || $0.title == "Undo")
+            }) {
+                undo.target = self
+                undo.action = #selector(performUndo(_:))
+            }
             for pair in titleMap where item.title == pair.vi || item.title == pair.en {
                 let target = language.pick(pair.vi, pair.en)
                 item.title = target
@@ -99,6 +124,12 @@ struct GradeCalculatorApp: App {
                     }
                 }
             }
+            .onChange(of: updateChecker.includeBetaUpdates) { _, _ in
+                updateCoordinator.reconcile(with: updateChecker)
+            }
+            .onChange(of: updateChecker.state) { _, _ in
+                updateCoordinator.reconcile(with: updateChecker)
+            }
             .onChange(of: store.language) { _, newLanguage in
                 UserDefaults.standard.set([newLanguage.rawValue], forKey: "AppleLanguages")
                 appDelegate.localizeMainMenu(for: newLanguage)
@@ -130,16 +161,9 @@ struct GradeCalculatorApp: App {
             }
             CommandGroup(replacing: .undoRedo) {
                 Button(store.L("Hoàn tác", "Undo")) {
-                    if let textView = NSApp.keyWindow?.firstResponder as? NSTextView,
-                       let textUndo = textView.undoManager,
-                       textUndo.canUndo {
-                        textUndo.undo()
-                    } else {
-                        store.undo()
-                    }
+                    appDelegate.performUndo(nil)
                 }
                 .keyboardShortcut("z", modifiers: .command)
-                .disabled(!store.canUndo)
             }
             CommandGroup(after: .textEditing) {
                 Button(store.L("Tìm kiếm môn học", "Search Courses")) {
