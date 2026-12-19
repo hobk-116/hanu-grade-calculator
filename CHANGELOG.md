@@ -2,6 +2,38 @@
 
 Tài liệu này ghi nhận các thay đổi đáng chú ý của dự án theo quy ước phiên bản (Semantic Versioning). Các thay đổi mới chưa gắn số phiên bản luôn đặt trong mục `Chưa phát hành` ở trên cùng.
 
+## [Chưa phát hành]
+
+## [0.3.0-beta.4] - 2026-12-20
+
+### Đã thêm
+
+- **Kênh cập nhật thử nghiệm (Beta) (macOS và iOS)**: Thêm tùy chọn **Nhận bản cập nhật thử nghiệm (Beta)** trong Cài đặt (tự động bật khi đang dùng bản Beta), cho phép kiểm tra và tải các bản pre-release từ danh sách phát hành GitHub thay vì chỉ nhận bản chính thức.
+
+### Đã thay đổi
+
+- **Hiển thị đầy đủ 24 mốc giờ trên lưới giờ (macOS và iOS)**: Mở rộng khung giờ mặc định của chế độ xem Tuần dạng lưới giờ từ `05:00 - 23:00` sang `00:00 - 24:00` để luôn thấy toàn bộ các mốc giờ trong ngày.
+- **Thu nhỏ lưới giờ vừa khít khung nhìn (macOS và iOS)**: Tính động giới hạn thu nhỏ tối thiểu theo chiều cao khung nhìn (kèm bộ đệm trên/dưới hiện có và ngưỡng sàn an toàn) để thao tác pinch hoặc `Command + cuộn` thu gọn được trọn bộ 24 giờ trên màn hình.
+- **Chuẩn hóa đơn vị điểm Gamify thành `EXP` (macOS và iOS)**: Thống nhất toàn bộ chuỗi hiển thị, gợi ý mục tiêu, thông báo kiểm tra hợp lệ và nhãn trợ năng từ `XP`/`exp` sang `EXP`, giữ nguyên cấu trúc dữ liệu lưu trữ.
+- **Tối ưu mật độ chữ và luật rút gọn/mở rộng thẻ sự kiện lưới giờ (macOS và iOS)**: Tính động cỡ chữ, khoảng đệm và số dòng tiêu đề (`1` đến `6` dòng) theo kích thước thực tế; trên iOS tự chuyển 3 mức hiển thị theo bề rộng và chiều cao khối (`alias` khi hẹp/thấp, `alias` + tên rút gọn ở chế độ 3 ngày thu nhỏ, và tự mở rộng sang tên đầy đủ cùng phòng học ngang hàng giờ khi phóng to hoặc ở chế độ 1 ngày).
+- **Thay thế dấu phân tách `•` và `·` trong giao diện (macOS và iOS)**: Thay các dấu chấm giữa dòng bằng vạch ngăn màu gọn đồng bộ với thẻ sự kiện (hoặc dấu phẩy đối với chuỗi văn bản thuần).
+
+### Đã sửa
+
+- **Cập nhật macOS** hủy lượt tải và bỏ gói đã chuẩn bị khi đổi kênh. Trước khi cài, kiểm tra lại phiên bản, số build và kênh để tránh cài nhầm bản đã tải trước đó.
+- **Quét QR trên iOS** cập nhật biểu tượng theo trạng thái đèn pin mà camera trả về khi thao tác thất bại. Người dùng có thể thử lại ngay.
+- **Dọn dữ liệu hết hạn trên Worker** mỗi giờ, tối đa 1.000 bản ghi mỗi bảng cho phiên đăng nhập, yêu cầu xác minh và mã liên kết. Đã áp dụng `0002_expiry_indexes.sql` và triển khai trên Cloudflare. Lượt Cron lúc 00:00 ngày 20/12/2026 (giờ Việt Nam) đã dọn 4 mã liên kết hết hạn.
+- **Sổ tay** giữ các trường vừa được cập nhật khi sửa một trường khác trên macOS và iOS.
+- **Cài đặt macOS** giữ nháp hồ sơ và ca học khi đổi mục, nhận dữ liệu mới ở các trường chưa sửa và chặn lưu preset khi ô số còn lỗi. Nếu cùng một trường thay đổi ở cả hai nơi, ưu tiên bản nháp khi lưu.
+- **Hoàn tác trên macOS** cho phép dùng Command+Z khi trình soạn văn bản có lịch sử riêng dù chưa có thay đổi điểm. Menu Hoàn tác tự tắt khi cả hai lịch sử đều trống.
+- **Đồng bộ** hiển thị lỗi xác nhận ngay trong cửa sổ 2FA và cập nhật lại quyền camera khi quay về màn quét iOS.
+- **Bảo vệ dữ liệu** khi nhập JSON, gộp thay đổi trong lúc đồng bộ và chuyển thông tin đăng nhập sang kho mới. Báo lỗi nếu thiếu phiên để gửi yêu cầu xóa dữ liệu đám mây.
+- **Lịch học** giữ các buổi Notion trùng tên khác giờ, giữ nội dung khi mở rộng trình sửa nhanh trên macOS, khôi phục mức thu nhỏ theo khung nhìn và tránh ghi lại buổi học không đổi.
+- **Chuyên cần iOS** dùng số buổi thực hành để tính tổng Tut, kể cả khi số buổi lý thuyết lớn hơn.
+- **Môn học** giữ biểu tượng khi gộp thay đổi độc lập, thống nhất giới hạn mô phỏng EXP và phân biệt điểm 0 với môn chưa nhập điểm trên iOS.
+- **Cập nhật ứng dụng** bỏ kết quả từ kênh cũ, tách thứ tự phiên bản khỏi điều kiện đề xuất cập nhật và kiểm tra gói khi tạo manifest. Chỉ dùng manifest và gói delta suy ra từ tên tệp khi phiên bản đích khớp với tag, kể cả hậu tố Beta. Trên macOS, chỉ chọn bản vá Delta có phiên bản nguồn khớp đầy đủ với bản đang chạy, tránh chọn nhầm giữa bản chính thức và các bản Beta.
+- **iOS** sửa nhãn tiếng Anh ở tổng quan học kỳ và dừng cấu hình đèn khi không khóa được camera.
+
 ## [0.3.0-beta.3] - 2026-12-18
 
 ### Đã thêm

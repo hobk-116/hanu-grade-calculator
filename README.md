@@ -35,10 +35,9 @@ Cơ chế này hoạt động ổn định trên mọi chứng chỉ ký `.ipa`,
 2. Trên thiết bị thứ hai, đăng nhập cùng tài khoản hoặc bấm **Liên kết máy khác (QR)** để quét mã QR liên kết nhanh trong 2 phút.
 3. Khi đang mở ứng dụng, thay đổi được tự động đẩy sau 0,6 giây và máy kia tự cập nhật trong khoảng 1 đến 5 giây (tự gộp ba chiều an toàn kèm bản sao lưu cục bộ nếu hai máy cùng sửa).
 
-### 2. Di chuyển dữ liệu từ GitHub Secret Gist và Nhập / Xuất `store.json`
+### 2. Nhập / Xuất `store.json`
 
-1. Người dùng đang sử dụng GitHub Secret Gist vẫn có thể mở mục **Di chuyển dữ liệu cũ (GitHub Gist)** ngay trong Cài đặt Đồng bộ để kéo dữ liệu sang tài khoản mới.
-2. Trên iPhone, bạn có thể dùng nút Nhập / Xuất tệp `store.json` thủ công để sao lưu hoặc khôi phục dữ liệu.
+Trên iPhone, bạn có thể dùng nút Nhập / Xuất tệp `store.json` thủ công để sao lưu hoặc khôi phục dữ liệu.
 
 ## Thang quy đổi điểm chữ và GPA hệ 4
 
@@ -69,22 +68,24 @@ Chạy toàn bộ kiểm thử phần lõi và logic đồng bộ:
 swift test
 ```
 
-Đóng gói ứng dụng macOS `build/HANU Student Dashboard.app` và tệp nén `build/HANUStudentDashboard-0.3.0-macOS.zip`:
+Dùng cùng phiên bản phát hành và số build với cấu hình iOS trong Xcode. Phiên bản phải có mục tương ứng trong `CHANGELOG.md`. Ví dụ cho bản `0.3.0-beta.4`
 
 ```bash
-./scripts/build_app.sh
+export RELEASE_VERSION=0.3.0-beta.4
+VERSION=0.3.0 BUILD_NUMBER=15 ./scripts/build_app.sh
 ```
 
-Đóng gói tệp iOS chưa ký `build/HANUStudentDashboard-0.3.0-unsigned.ipa`:
+Nếu phát hành cho iOS, đóng gói tệp chưa ký theo phiên bản cấu hình trong Xcode.
 
 ```bash
 ./scripts/build_ipa.sh
 ```
 
-Sau khi đóng gói, tạo gói Delta từ bản macOS cũ và mới, rồi tạo tệp mô tả bản phát hành:
+Trong cùng phiên terminal, tạo manifest từ Info.plist của ứng dụng macOS vừa đóng gói. Thư mục `build/` cần có ít nhất một ZIP macOS hoặc IPA. Phiên bản và số build trong từng gói phải khớp với ứng dụng macOS.
 
 ```bash
-./scripts/build_delta.sh --old "ban-cu.zip" --new "ban-moi.zip"
+# Chỉ chạy dòng sau nếu cần bản vá Delta
+# ./scripts/build_delta.sh --old "ban-cu.zip" --new "ban-moi.zip"
 ./scripts/build_release_manifest.sh
 ```
 
@@ -95,9 +96,9 @@ Sau khi đóng gói, tạo gói Delta từ bản macOS cũ và mới, rồi tạ
 
 ## Ký và cài đặt tệp `.ipa` lên iPhone
 
-Tệp xuất ra tại `build/HANUStudentDashboard-0.3.0-unsigned.ipa` chưa ký mã để bạn tự ký bằng chứng chỉ sẵn có:
+Tệp xuất ra tại `build/HANUStudentDashboard-<phiên-bản>-unsigned.ipa` chưa ký mã để bạn tự ký bằng chứng chỉ sẵn có:
 
-1. Ký trực tiếp bằng công cụ trên iPhone hoặc máy tính như Feather, ESign, Sideloadly, SideStore hoặc AltStore bằng cách nạp tệp `build/HANUStudentDashboard-0.3.0-unsigned.ipa`, chọn chứng chỉ `.p12` cùng `.mobileprovision` (hoặc tài khoản Apple ID) rồi cài đặt.
+1. Ký trực tiếp bằng công cụ trên iPhone hoặc máy tính như Feather, ESign, Sideloadly, SideStore hoặc AltStore bằng cách nạp tệp `build/HANUStudentDashboard-<phiên-bản>-unsigned.ipa`, chọn chứng chỉ `.p12` cùng `.mobileprovision` (hoặc tài khoản Apple ID) rồi cài đặt.
 2. Ký bằng Xcode: mở `GradeCalculatorIOS.xcodeproj`, chọn target `GradeCalculatorIOS`, vào mục Signing & Capabilities để chọn Team của bạn, cắm iPhone rồi nhấn Run.
 3. Ký bằng dòng lệnh trên Mac (khi đã nhập chứng chỉ vào Keychain và có tệp `embedded.mobileprovision`): giải nén `.ipa`, chép hồ sơ vào `Payload/HANU Student Dashboard.app/embedded.mobileprovision`, chạy `codesign -f -s "<Tên chứng chỉ>" --entitlements entitlements.plist "Payload/HANU Student Dashboard.app"` rồi nén lại thư mục `Payload` thành tệp `.ipa` đã ký.
 
