@@ -46,6 +46,8 @@ struct PresetSettingsView: View {
 
     @State private var standardDraft: StandardPreset
     @State private var gamifyDraft: GamifyPreset
+    @State private var standardErrors: Set<String> = []
+    @State private var gamifyErrors: Set<String> = []
     @State private var selectedSection: MacSettingsSection = .generalAndProfile
     @State private var pendingSection: MacSettingsSection?
     @State private var pendingClose = false
@@ -66,7 +68,7 @@ struct PresetSettingsView: View {
     }
 
     private var hasUnsavedPresetChanges: Bool {
-        standardDraft != store.data.standardPreset || gamifyDraft != store.data.gamifyPreset
+        standardDraft != store.data.standardPreset || gamifyDraft != store.data.gamifyPreset || !standardErrors.isEmpty || !gamifyErrors.isEmpty
     }
 
     var body: some View {
@@ -79,7 +81,17 @@ struct PresetSettingsView: View {
             VStack(spacing: 0) {
                 detailHeader
                 Divider()
-                detailBody
+                ZStack {
+                    MacStudentProfileSettingsView(store: store, includeLanguageSection: true)
+                        .opacity(selectedSection == .generalAndProfile ? 1 : 0)
+                        .allowsHitTesting(selectedSection == .generalAndProfile)
+                        .accessibilityHidden(selectedSection != .generalAndProfile)
+                    MacShiftScheduleSettingsView(store: store)
+                        .opacity(selectedSection == .shiftSchedule ? 1 : 0)
+                        .allowsHitTesting(selectedSection == .shiftSchedule)
+                        .accessibilityHidden(selectedSection != .shiftSchedule)
+                    detailBody
+                }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -89,6 +101,8 @@ struct PresetSettingsView: View {
             Button(store.L("Bỏ thay đổi", "Discard Changes"), role: .destructive) {
                 standardDraft = store.data.standardPreset
                 gamifyDraft = store.data.gamifyPreset
+                standardErrors.removeAll()
+                gamifyErrors.removeAll()
                 if pendingClose {
                     pendingClose = false
                     dismiss()
@@ -172,16 +186,16 @@ struct PresetSettingsView: View {
     private var detailBody: some View {
         switch selectedSection {
         case .generalAndProfile:
-            MacStudentProfileSettingsView(store: store, includeLanguageSection: true)
+            EmptyView()
         case .shiftSchedule:
-            MacShiftScheduleSettingsView(store: store)
+            EmptyView()
         case .notionImport:
             MacNotionImportSettingsView(store: store)
         case .standardPreset:
-            StandardPresetTab(store: store, draftPreset: $standardDraft)
+            StandardPresetTab(store: store, draftPreset: $standardDraft, invalidFields: $standardErrors)
                 .padding(20)
         case .gamifyPreset:
-            GamifyPresetTab(store: store, draftPreset: $gamifyDraft)
+            GamifyPresetTab(store: store, draftPreset: $gamifyDraft, invalidFields: $gamifyErrors)
                 .padding(20)
         case .sync:
             SyncSettingsTab(store: store, isEmbedded: false)

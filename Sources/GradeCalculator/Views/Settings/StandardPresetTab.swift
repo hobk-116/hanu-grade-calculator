@@ -4,6 +4,8 @@ import GradeCalculatorCore
 struct StandardPresetTab: View {
     @Bindable var store: GradeStore
     @Binding var draftPreset: StandardPreset
+    @Binding var invalidFields: Set<String>
+    @State private var fieldGeneration = UUID()
     @State private var errorMessage: String?
     @State private var savedFeedback = false
 
@@ -21,7 +23,12 @@ struct StandardPresetTab: View {
                     value: draftPreset.passingScore,
                     minValue: 0.1,
                     maxValue: 10,
-                    accessibilityLabel: store.L("Điểm qua môn", "Passing score")
+                    accessibilityLabel: store.L("Điểm qua môn", "Passing score"),
+                    keepInvalidDraft: true,
+                    isRequired: true,
+                    onValidationChange: { error in
+                        if error == nil { invalidFields.remove("passingScore") } else { invalidFields.insert("passingScore") }
+                    }
                 ) { newValue in
                     if let newValue {
                         draftPreset.passingScore = newValue
@@ -38,7 +45,12 @@ struct StandardPresetTab: View {
                     value: draftPreset.gradeATargetScore,
                     minValue: 0.1,
                     maxValue: 10,
-                    accessibilityLabel: store.L("Điểm đạt A", "Grade A target")
+                    accessibilityLabel: store.L("Điểm đạt A", "Grade A target"),
+                    keepInvalidDraft: true,
+                    isRequired: true,
+                    onValidationChange: { error in
+                        if error == nil { invalidFields.remove("gradeATargetScore") } else { invalidFields.insert("gradeATargetScore") }
+                    }
                 ) { newValue in
                     if let newValue {
                         draftPreset.gradeATargetScore = newValue
@@ -105,7 +117,11 @@ struct StandardPresetTab: View {
                                 value: item.weightPercent,
                                 minValue: 0,
                                 maxValue: 100,
-                                accessibilityLabel: store.L("Tỷ lệ \(item.name)", "Weight for \(item.name)")
+                                accessibilityLabel: store.L("Tỷ lệ \(item.name)", "Weight for \(item.name)"),
+                                keepInvalidDraft: true,
+                                onValidationChange: { error in
+                                    if error == nil { invalidFields.remove("item-\(item.id)-weight") } else { invalidFields.insert("item-\(item.id)-weight") }
+                                }
                             ) { newWeight in
                                 item.weightPercent = newWeight ?? 0
                                 savedFeedback = false
@@ -116,6 +132,7 @@ struct StandardPresetTab: View {
                                 .foregroundStyle(.secondary)
 
                             Button(role: .destructive) {
+                                invalidFields = invalidFields.filter { !$0.hasPrefix("item-\(item.id)-") }
                                 draftPreset.components.removeAll { $0.id == item.id }
                                 savedFeedback = false
                             } label: {
@@ -150,6 +167,8 @@ struct StandardPresetTab: View {
 
                 Button(store.L("Khôi phục gốc (10 / 30 / 60)", "Restore Defaults (10 / 30 / 60)")) {
                     draftPreset = .defaultPreset
+                    invalidFields.removeAll()
+                    fieldGeneration = UUID()
                     errorMessage = nil
                     savedFeedback = false
                 }
@@ -158,10 +177,12 @@ struct StandardPresetTab: View {
 
                 Button(store.L("Hủy", "Cancel")) {
                     draftPreset = store.data.standardPreset
+                    invalidFields.removeAll()
+                    fieldGeneration = UUID()
                     errorMessage = nil
                     savedFeedback = false
                 }
-                .disabled(draftPreset == store.data.standardPreset)
+                .disabled(draftPreset == store.data.standardPreset && invalidFields.isEmpty)
 
                 Button(store.L("Lưu Preset", "Save Preset")) {
                     if let error = store.updateStandardPreset(draftPreset) {
@@ -173,9 +194,10 @@ struct StandardPresetTab: View {
                     }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(draftPreset == store.data.standardPreset)
+                .disabled(draftPreset == store.data.standardPreset || !invalidFields.isEmpty)
             }
         }
         .padding(DesignTokens.spaceS)
+        .id(fieldGeneration)
     }
 }

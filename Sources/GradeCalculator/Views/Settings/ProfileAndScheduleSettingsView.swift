@@ -6,20 +6,16 @@ import GradeCalculatorCore
 struct MacStudentProfileSettingsView: View {
     @Bindable var store: GradeStore
     var includeLanguageSection: Bool = false
-    @State private var fullName: String
-    @State private var studentID: String
-    @State private var className: String
-    @State private var defaultTrackID: String?
+    @State private var draft: StudentProfile
+    @State private var baseline: StudentProfile
     @State private var savedBanner = false
 
     init(store: GradeStore, includeLanguageSection: Bool = false) {
         self.store = store
         self.includeLanguageSection = includeLanguageSection
         let profile = store.data.studentProfile
-        _fullName = State(initialValue: profile.fullName)
-        _studentID = State(initialValue: profile.studentID)
-        _className = State(initialValue: profile.className)
-        _defaultTrackID = State(initialValue: profile.defaultDepartmentTrackID)
+        _draft = State(initialValue: profile)
+        _baseline = State(initialValue: profile)
     }
 
     var body: some View {
@@ -38,13 +34,13 @@ struct MacStudentProfileSettingsView: View {
             }
 
             Section(store.L("Thông tin sinh viên", "Student Information")) {
-                TextField(store.L("Họ và tên", "Full Name"), text: $fullName)
-                TextField(store.L("Mã sinh viên", "Student ID"), text: $studentID)
-                TextField(store.L("Lớp hành chính", "Class"), text: $className)
+                TextField(store.L("Họ và tên", "Full Name"), text: $draft.fullName)
+                TextField(store.L("Mã sinh viên", "Student ID"), text: $draft.studentID)
+                TextField(store.L("Lớp hành chính", "Class"), text: $draft.className)
             }
 
             Section(store.L("Hệ thời gian biểu mặc định", "Default Shift Track")) {
-                Picker(store.L("Khoa / Hệ ca học", "Department Track"), selection: $defaultTrackID) {
+                Picker(store.L("Khoa / Hệ ca học", "Department Track"), selection: $draft.defaultDepartmentTrackID) {
                     Text(store.L("Chưa chọn", "Not Set")).tag(Optional<String>.none)
                     ForEach(store.data.shiftSchedules) { track in
                         Text(track.name).tag(Optional(track.id))
@@ -60,13 +56,10 @@ struct MacStudentProfileSettingsView: View {
                     }
                     Spacer()
                     Button(store.L("Lưu hồ sơ", "Save Profile")) {
-                        store.updateStudentProfile(StudentProfile(
-                            fullName: fullName,
-                            studentID: studentID,
-                            className: className,
-                            defaultDepartmentTrackID: defaultTrackID,
-                            updatedAt: Date()
-                        ))
+                        let merged = SettingsDraftMerge.profile(base: baseline, draft: draft, latest: store.data.studentProfile)
+                        store.updateStudentProfile(merged)
+                        draft = store.data.studentProfile
+                        baseline = draft
                         savedBanner = true
                     }
                     .buttonStyle(.borderedProminent)
@@ -74,12 +67,17 @@ struct MacStudentProfileSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .onChange(of: store.data.studentProfile) { _, latest in
+            draft = SettingsDraftMerge.profile(base: baseline, draft: draft, latest: latest)
+            baseline = latest
+        }
     }
 }
 
 struct MacShiftScheduleSettingsView: View {
     @Bindable var store: GradeStore
     @State private var draftTracks: [DepartmentShiftTrack]
+    @State private var baselineTracks: [DepartmentShiftTrack]
     @State private var selectedTrackID: String
     @State private var savedBanner = false
 
@@ -87,6 +85,7 @@ struct MacShiftScheduleSettingsView: View {
         self.store = store
         let tracks = store.data.shiftSchedules
         _draftTracks = State(initialValue: tracks)
+        _baselineTracks = State(initialValue: tracks)
         _selectedTrackID = State(initialValue: tracks.first?.id ?? DepartmentShiftTrack.fit25ID)
     }
 
@@ -105,10 +104,10 @@ struct MacShiftScheduleSettingsView: View {
                 .pickerStyle(.menu)
             }
 
-            if let trackIdx = selectedTrackIndex {
+            if selectedTrackIndex != nil {
                 Section(store.L("Khung giờ Ca 1 đến Ca 7 (hỗ trợ cả ca ghép như Ca 4-5)", "Shifts 1 to 7 (Combo shifts like Ca 4-5 resolved automatically)")) {
                     ForEach(1...7, id: \.self) { shiftNum in
-                        shiftRow(trackIndex: trackIdx, shiftNumber: shiftNum)
+                        shiftRow(trackID: selectedTrackID, shiftNumber: shiftNum)
                     }
                 }
             }
@@ -116,8 +115,9 @@ struct MacShiftScheduleSettingsView: View {
             Section {
                 HStack {
                     Button(store.L("Khôi phục bảng HANU gốc", "Reset HANU Defaults")) {
-                        draftTracks = DepartmentShiftTrack.defaultTracks
                         store.resetShiftSchedules()
+                        draftTracks = store.data.shiftSchedules
+                        baselineTracks = draftTracks
                         savedBanner = true
                     }
 
@@ -129,7 +129,10 @@ struct MacShiftScheduleSettingsView: View {
                     }
 
                     Button(store.L("Lưu bảng ca học", "Save Shift Schedule")) {
-                        store.updateShiftSchedules(draftTracks)
+                        let merged = SettingsDraftMerge.tracks(base: baselineTracks, draft: draftTracks, latest: store.data.shiftSchedules)
+                        store.updateShiftSchedules(merged)
+                        draftTracks = store.data.shiftSchedules
+                        baselineTracks = draftTracks
                         savedBanner = true
                     }
                     .buttonStyle(.borderedProminent)
@@ -137,20 +140,27 @@ struct MacShiftScheduleSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .onChange(of: store.data.shiftSchedules) { _, latest in
+            draftTracks = SettingsDraftMerge.tracks(base: baselineTracks, draft: draftTracks, latest: latest)
+            baselineTracks = latest
+            if !draftTracks.contains(where: { $0.id == selectedTrackID }) {
+                selectedTrackID = draftTracks.first?.id ?? DepartmentShiftTrack.fit25ID
+            }
+        }
     }
 
     @ViewBuilder
-    private func shiftRow(trackIndex: Int, shiftNumber: Int) -> some View {
-        let existingSlot = draftTracks[trackIndex].slots.first(where: { $0.shiftNumber == shiftNumber })
+    private func shiftRow(trackID: String, shiftNumber: Int) -> some View {
         HStack(spacing: DesignTokens.spaceSM) {
             Toggle("Ca \(shiftNumber)", isOn: Binding(
-                get: { existingSlot != nil },
+                get: { draftTracks.first(where: { $0.id == trackID })?.slots.contains(where: { $0.shiftNumber == shiftNumber }) ?? false },
                 set: { enabled in
-                    if enabled {
+                    guard let trackIndex = draftTracks.firstIndex(where: { $0.id == trackID }) else { return }
+                    if enabled && !draftTracks[trackIndex].slots.contains(where: { $0.shiftNumber == shiftNumber }) {
                         let fallback = ShiftSlotTime(shiftNumber: shiftNumber, startHour: 7, startMinute: 0, endHour: 9, endMinute: 0)
                         draftTracks[trackIndex].slots.append(fallback)
                         draftTracks[trackIndex].slots.sort { $0.shiftNumber < $1.shiftNumber }
-                    } else {
+                    } else if !enabled {
                         draftTracks[trackIndex].slots.removeAll { $0.shiftNumber == shiftNumber }
                     }
                     savedBanner = false
@@ -159,9 +169,9 @@ struct MacShiftScheduleSettingsView: View {
             .toggleStyle(.checkbox)
             .frame(width: 72, alignment: .leading)
 
-            if let slotIdx = draftTracks[trackIndex].slots.firstIndex(where: { $0.shiftNumber == shiftNumber }) {
+            if let slot = draftTracks.first(where: { $0.id == trackID })?.slots.first(where: { $0.shiftNumber == shiftNumber }) {
                 MacModernTimePicker(
-                    selection: timeBinding(trackIndex: trackIndex, slotIndex: slotIdx, isStart: true),
+                    selection: timeBinding(trackID: trackID, shiftNumber: shiftNumber, isStart: true),
                     language: store.language,
                     accessibilityContext: store.L("Ca \(shiftNumber) bắt đầu", "Shift \(shiftNumber) start")
                 )
@@ -170,14 +180,14 @@ struct MacShiftScheduleSettingsView: View {
                     .foregroundStyle(.secondary)
 
                 MacModernTimePicker(
-                    selection: timeBinding(trackIndex: trackIndex, slotIndex: slotIdx, isStart: false),
+                    selection: timeBinding(trackID: trackID, shiftNumber: shiftNumber, isStart: false),
                     language: store.language,
                     accessibilityContext: store.L("Ca \(shiftNumber) kết thúc", "Shift \(shiftNumber) end")
                 )
 
                 Spacer()
 
-                Text(draftTracks[trackIndex].slots[slotIdx].formattedRange)
+                Text(slot.formattedRange)
                     .font(.caption)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
@@ -190,16 +200,18 @@ struct MacShiftScheduleSettingsView: View {
         }
     }
 
-    private func timeBinding(trackIndex: Int, slotIndex: Int, isStart: Bool) -> Binding<Date> {
+    private func timeBinding(trackID: String, shiftNumber: Int, isStart: Bool) -> Binding<Date> {
         Binding(
             get: {
-                let slot = draftTracks[trackIndex].slots[slotIndex]
+                guard let slot = draftTracks.first(where: { $0.id == trackID })?.slots.first(where: { $0.shiftNumber == shiftNumber }) else { return Date() }
                 var comps = Calendar.current.dateComponents([.year, .month, .day], from: Date())
                 comps.hour = isStart ? slot.startHour : slot.endHour
                 comps.minute = isStart ? slot.startMinute : slot.endMinute
                 return Calendar.current.date(from: comps) ?? Date()
             },
             set: { newDate in
+                guard let trackIndex = draftTracks.firstIndex(where: { $0.id == trackID }),
+                      let slotIndex = draftTracks[trackIndex].slots.firstIndex(where: { $0.shiftNumber == shiftNumber }) else { return }
                 let comps = Calendar.current.dateComponents([.hour, .minute], from: newDate)
                 if isStart {
                     draftTracks[trackIndex].slots[slotIndex].startHour = comps.hour ?? 7

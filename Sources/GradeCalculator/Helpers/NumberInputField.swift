@@ -10,6 +10,8 @@ struct NumericDraftField: View {
     let alignment: TextAlignment
     let accessibilityLabel: String
     let rangeErrorMessage: ((Double) -> String)?
+    let keepInvalidDraft: Bool
+    let isRequired: Bool
     let onValidationChange: ((String?) -> Void)?
     let onCommit: (Double?) -> Void
 
@@ -25,6 +27,8 @@ struct NumericDraftField: View {
         alignment: TextAlignment = .trailing,
         accessibilityLabel: String = AppLocalization.pick("Giá trị", "Value"),
         rangeErrorMessage: ((Double) -> String)? = nil,
+        keepInvalidDraft: Bool = false,
+        isRequired: Bool = false,
         onValidationChange: ((String?) -> Void)? = nil,
         onCommit: @escaping (Double?) -> Void
     ) {
@@ -35,6 +39,8 @@ struct NumericDraftField: View {
         self.alignment = alignment
         self.accessibilityLabel = accessibilityLabel
         self.rangeErrorMessage = rangeErrorMessage
+        self.keepInvalidDraft = keepInvalidDraft
+        self.isRequired = isRequired
         self.onValidationChange = onValidationChange
         self.onCommit = onCommit
     }
@@ -89,6 +95,10 @@ struct NumericDraftField: View {
     private func handleUserEdit(_ newText: String) {
         let trimmed = newText.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
+            if isRequired {
+                updateError(AppLocalization.pick("Cần nhập giá trị", "A value is required"))
+                return
+            }
             updateError(nil)
             if value != nil { onCommit(nil) }
             return
@@ -100,7 +110,7 @@ struct NumericDraftField: View {
             }
             updateError(nil)
             if value != parsed { onCommit(parsed) }
-        } else if trimmed != "-" && !trimmed.hasSuffix(".") && !trimmed.hasSuffix(",") {
+        } else if keepInvalidDraft || (trimmed != "-" && !trimmed.hasSuffix(".") && !trimmed.hasSuffix(",")) {
             updateError(AppLocalization.pick("Giá trị không hợp lệ", "Invalid value"))
         }
     }
@@ -108,6 +118,10 @@ struct NumericDraftField: View {
     private func normalizeDraft() {
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
+            if isRequired {
+                updateError(AppLocalization.pick("Cần nhập giá trị", "A value is required"))
+                return
+            }
             draft = ""
             updateError(nil)
             if value != nil {
@@ -125,6 +139,8 @@ struct NumericDraftField: View {
                 onCommit(parsed)
             }
             draft = formatValue(parsed)
+        } else if keepInvalidDraft {
+            updateError(AppLocalization.pick("Giá trị không hợp lệ", "Invalid value"))
         } else {
             updateError(nil)
             draft = formatValue(value)

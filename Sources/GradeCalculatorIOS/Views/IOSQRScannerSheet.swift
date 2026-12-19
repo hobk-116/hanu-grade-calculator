@@ -5,12 +5,14 @@ import GradeCalculatorCore
 
 struct IOSQRScannerSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     let store: GradeStore
     let onScan: (String) -> Void
 
     @State private var authorizationStatus = AVCaptureDevice.authorizationStatus(for: .video)
     @State private var isTorchOn = false
     @State private var manualCode = ""
+    @State private var torchError: String?
     @State private var scannerError: String?
 
     var body: some View {
@@ -62,6 +64,14 @@ struct IOSQRScannerSheet: View {
                     }
                 }
             }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active {
+                    authorizationStatus = AVCaptureDevice.authorizationStatus(for: .video)
+                    if authorizationStatus != .authorized {
+                        isTorchOn = false
+                    }
+                }
+            }
             .task {
                 if authorizationStatus == .notDetermined {
                     let granted = await AVCaptureDevice.requestAccess(for: .video)
@@ -76,7 +86,7 @@ struct IOSQRScannerSheet: View {
         switch authorizationStatus {
         case .authorized:
             ZStack(alignment: .bottom) {
-                QRCameraPreview(isTorchOn: isTorchOn) { code in
+                QRCameraPreview(isTorchOn: $isTorchOn, torchError: $torchError) { code in
                     onScan(code)
                     dismiss()
                 } onError: { errorText in
@@ -84,7 +94,7 @@ struct IOSQRScannerSheet: View {
                 }
                 .clipShape(RoundedRectangle(cornerRadius: DesignTokens.radiusL))
 
-                if let scannerError {
+                if let scannerError = scannerError ?? torchError {
                     Text(scannerError)
                         .font(.caption)
                         .padding(DesignTokens.spaceS)
@@ -133,7 +143,8 @@ struct IOSQRScannerSheet: View {
 }
 
 private struct QRCameraPreview: UIViewControllerRepresentable {
-    let isTorchOn: Bool
+    @Binding var isTorchOn: Bool
+    @Binding var torchError: String?
     let onDetected: @MainActor (String) -> Void
     let onError: @MainActor (String) -> Void
 
@@ -141,6 +152,10 @@ private struct QRCameraPreview: UIViewControllerRepresentable {
         let controller = QRCameraViewController()
         controller.onDetected = onDetected
         controller.onError = onError
+        controller.onTorchResult = { actual, error in
+            isTorchOn = actual
+            torchError = error
+        }
         return controller
     }
 
@@ -218,12 +233,30 @@ private final class QRScannerSessionController: NSObject, AVCaptureMetadataOutpu
         }
     }
 
-    func setTorch(enabled: Bool) {
+    func setTorch(enabled: Bool, completion: @escaping @MainActor @Sendable (Bool, String?) -> Void = { _, _ in }) {
         sessionQueue.async {
-            guard let device = AVCaptureDevice.default(for: .video), device.hasTorch else { return }
-            try? device.lockForConfiguration()
-            device.torchMode = enabled ? .on : .off
-            device.unlockForConfiguration()
+            guard let device = AVCaptureDevice.default(for: .video), device.hasTorch else {
+                Task { @MainActor in completion(false, nil) }
+                return
+            }
+            let mode: AVCaptureDevice.TorchMode = enabled ? .on : .off
+            var errorMessage: String?
+            if device.torchMode != mode {
+                if device.isTorchModeSupported(mode) {
+                    do {
+                        try device.lockForConfiguration()
+                        defer { device.unlockForConfiguration() }
+                        device.torchMode = mode
+                    } catch {
+                        errorMessage = error.localizedDescription
+                    }
+                } else {
+                    errorMessage = AppLocalization.pick("Không thể đổi trạng thái đèn pin.", "Cannot change the flashlight state.")
+                }
+            }
+            let actual = device.torchMode == .on
+            let message = errorMessage
+            Task { @MainActor in completion(actual, message) }
         }
     }
 
@@ -250,6 +283,8 @@ private final class QRCameraViewController: UIViewController {
     var onDetected: (@MainActor (String) -> Void)?
     var onError: (@MainActor (String) -> Void)?
 
+    var onTorchResult: (@MainActor (Bool, String?) -> Void)?
+    private var torchRequests = TorchRequestTracker()
     private var scannerController: QRScannerSessionController?
     private var previewLayer: AVCaptureVideoPreviewLayer?
 
@@ -288,11 +323,17 @@ private final class QRCameraViewController: UIViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        torchRequests.invalidate()
         scannerController?.setTorch(enabled: false)
         scannerController?.stop()
     }
 
     func setTorch(enabled: Bool) {
-        scannerController?.setTorch(enabled: enabled)
+        loadViewIfNeeded()
+        guard let scannerController, let request = torchRequests.begin(enabled: enabled) else { return }
+        scannerController.setTorch(enabled: enabled) { [weak self] actual, error in
+            guard let self, self.torchRequests.complete(request, actual: actual) else { return }
+            self.onTorchResult?(actual, error)
+        }
     }
 }

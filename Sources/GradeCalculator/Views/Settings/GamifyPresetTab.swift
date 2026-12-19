@@ -4,13 +4,15 @@ import GradeCalculatorCore
 struct GamifyPresetTab: View {
     @Bindable var store: GradeStore
     @Binding var draftPreset: GamifyPreset
+    @Binding var invalidFields: Set<String>
+    @State private var fieldGeneration = UUID()
     @State private var errorMessage: String?
     @State private var savedFeedback = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: DesignTokens.spaceSM) {
-                Text(store.L("Ngưỡng XP qua môn (tự ẩn gợi ý khi đạt)", "Passing XP threshold (hides hints once reached)"))
+                Text(store.L("Ngưỡng EXP qua môn (tự ẩn gợi ý khi đạt)", "Passing EXP threshold (hides hints once reached)"))
                     .font(.body.weight(.medium))
                 NumericDraftField(
                     placeholder: "50",
@@ -18,7 +20,12 @@ struct GamifyPresetTab: View {
                     minValue: 0.1,
                     maxValue: Course.maxXPValue,
                     alignment: .trailing,
-                    accessibilityLabel: store.L("Ngưỡng XP qua môn", "Passing XP threshold")
+                    accessibilityLabel: store.L("Ngưỡng EXP qua môn", "Passing EXP threshold"),
+                    keepInvalidDraft: true,
+                    isRequired: true,
+                    onValidationChange: { error in
+                        if error == nil { invalidFields.remove("passingXP") } else { invalidFields.insert("passingXP") }
+                    }
                 ) { newXP in
                     if let newXP {
                         draftPreset.passingXP = newXP
@@ -36,9 +43,9 @@ struct GamifyPresetTab: View {
                     HStack(spacing: DesignTokens.spaceS) {
                         Text(store.L("Hạng", "Rank"))
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        Text(store.L("XP tối thiểu", "Min XP"))
+                        Text(store.L("EXP tối thiểu", "Min EXP"))
                             .frame(width: 86, alignment: .trailing)
-                        Text(store.L("XP tối đa", "Max XP"))
+                        Text(store.L("EXP tối đa", "Max EXP"))
                             .frame(width: 86, alignment: .trailing)
                         Text(store.L("Điểm tối thiểu", "Min Grade"))
                             .frame(width: 86, alignment: .trailing)
@@ -64,7 +71,11 @@ struct GamifyPresetTab: View {
                                 value: tier.minXP,
                                 minValue: 0,
                                 maxValue: Course.maxXPValue,
-                                accessibilityLabel: store.L("XP tối thiểu của \(displayTitle)", "Min XP for \(displayTitle)")
+                                accessibilityLabel: store.L("EXP tối thiểu của \(displayTitle)", "Min EXP for \(displayTitle)"),
+                                keepInvalidDraft: true,
+                                onValidationChange: { error in
+                                    if error == nil { invalidFields.remove("tier-\(tier.id)-minXP") } else { invalidFields.insert("tier-\(tier.id)-minXP") }
+                                }
                             ) { val in
                                 tier.minXP = val ?? 0
                                 savedFeedback = false
@@ -76,7 +87,11 @@ struct GamifyPresetTab: View {
                                 value: tier.maxXP,
                                 minValue: 0,
                                 maxValue: Course.maxXPValue,
-                                accessibilityLabel: store.L("XP tối đa của \(displayTitle)", "Max XP for \(displayTitle)")
+                                accessibilityLabel: store.L("EXP tối đa của \(displayTitle)", "Max EXP for \(displayTitle)"),
+                                keepInvalidDraft: true,
+                                onValidationChange: { error in
+                                    if error == nil { invalidFields.remove("tier-\(tier.id)-maxXP") } else { invalidFields.insert("tier-\(tier.id)-maxXP") }
+                                }
                             ) { val in
                                 tier.maxXP = val
                                 savedFeedback = false
@@ -88,7 +103,11 @@ struct GamifyPresetTab: View {
                                 value: tier.minGrade,
                                 minValue: 0,
                                 maxValue: 10,
-                                accessibilityLabel: store.L("Điểm tối thiểu của \(displayTitle)", "Min grade for \(displayTitle)")
+                                accessibilityLabel: store.L("Điểm tối thiểu của \(displayTitle)", "Min grade for \(displayTitle)"),
+                                keepInvalidDraft: true,
+                                onValidationChange: { error in
+                                    if error == nil { invalidFields.remove("tier-\(tier.id)-minGrade") } else { invalidFields.insert("tier-\(tier.id)-minGrade") }
+                                }
                             ) { val in
                                 tier.minGrade = val ?? 0
                                 savedFeedback = false
@@ -100,7 +119,11 @@ struct GamifyPresetTab: View {
                                 value: tier.maxGrade,
                                 minValue: 0,
                                 maxValue: 10,
-                                accessibilityLabel: store.L("Điểm tối đa của \(displayTitle)", "Max grade for \(displayTitle)")
+                                accessibilityLabel: store.L("Điểm tối đa của \(displayTitle)", "Max grade for \(displayTitle)"),
+                                keepInvalidDraft: true,
+                                onValidationChange: { error in
+                                    if error == nil { invalidFields.remove("tier-\(tier.id)-maxGrade") } else { invalidFields.insert("tier-\(tier.id)-maxGrade") }
+                                }
                             ) { val in
                                 tier.maxGrade = val ?? 10
                                 savedFeedback = false
@@ -123,6 +146,7 @@ struct GamifyPresetTab: View {
                             .frame(width: 40)
 
                             Button(role: .destructive) {
+                                invalidFields = invalidFields.filter { !$0.hasPrefix("tier-\(tier.id)-") }
                                 draftPreset.tiers.removeAll { $0.id == tier.id }
                                 savedFeedback = false
                             } label: {
@@ -159,6 +183,8 @@ struct GamifyPresetTab: View {
 
                 Button(store.L("Khôi phục bảng gốc", "Restore Defaults")) {
                     draftPreset = .defaultPreset
+                    invalidFields.removeAll()
+                    fieldGeneration = UUID()
                     errorMessage = nil
                     savedFeedback = false
                 }
@@ -167,10 +193,12 @@ struct GamifyPresetTab: View {
 
                 Button(store.L("Hủy", "Cancel")) {
                     draftPreset = store.data.gamifyPreset
+                    invalidFields.removeAll()
+                    fieldGeneration = UUID()
                     errorMessage = nil
                     savedFeedback = false
                 }
-                .disabled(draftPreset == store.data.gamifyPreset)
+                .disabled(draftPreset == store.data.gamifyPreset && invalidFields.isEmpty)
 
                 Button(store.L("Lưu Preset", "Save Preset")) {
                     if let error = store.updateGamifyPreset(draftPreset) {
@@ -183,9 +211,10 @@ struct GamifyPresetTab: View {
                     }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(draftPreset == store.data.gamifyPreset)
+                .disabled(draftPreset == store.data.gamifyPreset || !invalidFields.isEmpty)
             }
         }
         .padding(DesignTokens.spaceS)
+        .id(fieldGeneration)
     }
 }

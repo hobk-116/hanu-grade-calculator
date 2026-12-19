@@ -46,7 +46,7 @@ public struct StudentProfile: Codable, Equatable, Sendable {
             studentID.trimmingCharacters(in: .whitespacesAndNewlines),
             className.trimmingCharacters(in: .whitespacesAndNewlines)
         ].filter { !$0.isEmpty }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
 }
 
@@ -713,5 +713,80 @@ public enum ScheduleWeekday: Int, CaseIterable, Identifiable, Sendable {
         case .saturday: return language.pick("T7", "Sat")
         case .sunday: return language.pick("CN", "Sun")
         }
+    }
+}
+
+/// Giữ phần người dùng đã sửa, lấy các giá trị còn lại từ dữ liệu mới nhất.
+public enum SettingsDraftMerge {
+    public static func profile(base: StudentProfile, draft: StudentProfile, latest: StudentProfile) -> StudentProfile {
+        var result = latest
+        if draft.fullName != base.fullName { result.fullName = draft.fullName }
+        if draft.studentID != base.studentID { result.studentID = draft.studentID }
+        if draft.className != base.className { result.className = draft.className }
+        if draft.defaultDepartmentTrackID != base.defaultDepartmentTrackID { result.defaultDepartmentTrackID = draft.defaultDepartmentTrackID }
+        return result
+    }
+
+    public static func tracks(base: [DepartmentShiftTrack], draft: [DepartmentShiftTrack], latest: [DepartmentShiftTrack]) -> [DepartmentShiftTrack] {
+        if draft == base { return latest }
+        var result = latest
+        for local in draft {
+            guard let old = base.first(where: { $0.id == local.id }) else {
+                if !result.contains(where: { $0.id == local.id }) { result.append(local) }
+                continue
+            }
+            guard let index = result.firstIndex(where: { $0.id == local.id }) else {
+                if local != old { result.append(local) }
+                continue
+            }
+            if local.name != old.name { result[index].name = local.name }
+            let numbers = Set(old.slots.map(\.shiftNumber) + local.slots.map(\.shiftNumber))
+            for number in numbers {
+                let before = old.slots.first { $0.shiftNumber == number }
+                let edited = local.slots.first { $0.shiftNumber == number }
+                guard before != edited else { continue }
+                if let before, let edited,
+                   let slot = result[index].slots.firstIndex(where: { $0.shiftNumber == number }) {
+                    if (edited.startHour, edited.startMinute) != (before.startHour, before.startMinute) {
+                        result[index].slots[slot].startHour = edited.startHour
+                        result[index].slots[slot].startMinute = edited.startMinute
+                    }
+                    if (edited.endHour, edited.endMinute) != (before.endHour, before.endMinute) {
+                        result[index].slots[slot].endHour = edited.endHour
+                        result[index].slots[slot].endMinute = edited.endMinute
+                    }
+                } else {
+                    result[index].slots.removeAll { $0.shiftNumber == number }
+                    if let edited { result[index].slots.append(edited) }
+                }
+            }
+            result[index].slots.sort { $0.shiftNumber < $1.shiftNumber }
+        }
+        return result
+    }
+}
+
+/// Theo dõi yêu cầu đèn đang chờ để bỏ qua kết quả cũ.
+public struct TorchRequestTracker: Sendable {
+    private var generation = 0
+    public init() {}
+    public private(set) var requested: Bool?
+
+    public mutating func begin(enabled: Bool) -> Int? {
+        guard requested != enabled else { return nil }
+        generation += 1
+        requested = enabled
+        return generation
+    }
+
+    public mutating func complete(_ request: Int, actual: Bool) -> Bool {
+        guard request == generation else { return false }
+        requested = actual
+        return true
+    }
+
+    public mutating func invalidate() {
+        generation += 1
+        requested = nil
     }
 }

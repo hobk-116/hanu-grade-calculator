@@ -4,10 +4,8 @@ import UIKit
 import GradeCalculatorCore
 
 struct IOSSettingsView: View {
-    @Environment(\.dismiss) private var dismiss
     @Bindable var store: GradeStore
     let updateChecker: AppUpdateChecker
-    let isEmbeddedInTab: Bool
 
     @State private var standardDraft: StandardPreset
     @State private var gamifyDraft: GamifyPreset
@@ -31,35 +29,24 @@ struct IOSSettingsView: View {
     @State private var copied2FASecret = false
     @State private var showDisable2FASheet = false
     @State private var disable2FACode = ""
+    @State private var twoFASheetError: String?
     @State private var confirmCloudLogout = false
     @State private var isCloudActionBusy = false
     @State private var isSyncBusy = false
-    @State private var confirmDisconnect = false
     @State private var syncFeedback: String?
     @State private var syncIsError = false
     @State private var diagnosticNote: String?
     @State private var presetError: String?
     @State private var presetSavedText: String?
 
-    init(store: GradeStore, updateChecker: AppUpdateChecker, isEmbeddedInTab: Bool = false) {
+    init(store: GradeStore, updateChecker: AppUpdateChecker) {
         self.store = store
         self.updateChecker = updateChecker
-        self.isEmbeddedInTab = isEmbeddedInTab
         _standardDraft = State(initialValue: store.data.standardPreset)
         _gamifyDraft = State(initialValue: store.data.gamifyPreset)
     }
 
     var body: some View {
-        Group {
-            if isEmbeddedInTab {
-                settingsContent
-            } else {
-                NavigationStack { settingsContent }
-            }
-        }
-    }
-
-    private var settingsContent: some View {
         systemSettingsForm
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle(store.L("Cài đặt", "Settings"))
@@ -121,25 +108,18 @@ struct IOSSettingsView: View {
                 "Existing grade data on your iPhone will be preserved."
             ))
         }
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                if !isEmbeddedInTab {
-                    Button(store.L("Xong", "Done")) { dismiss() }
-                }
-            }
-        }
     }
 
     private var standardSummary: String {
         let pass = GradeFormatter.formatScore(store.data.standardPreset.passingScore)
         let targetA = GradeFormatter.formatScore(store.data.standardPreset.gradeATargetScore)
-        return store.L("Qua môn \(pass) · Đạt A \(targetA)", "Pass \(pass) · Grade A \(targetA)")
+        return store.L("Qua môn \(pass), Đạt A \(targetA)", "Pass \(pass), Grade A \(targetA)")
     }
 
     private var gamifySummary: String {
         let tiers = store.data.gamifyPreset.tiers.count
         let passXP = GradeFormatter.formatScore(store.data.gamifyPreset.passingXP)
-        return store.L("\(tiers) hạng · Qua môn \(passXP) XP", "\(tiers) ranks · Pass \(passXP) XP")
+        return store.L("\(tiers) hạng, Qua môn \(passXP) EXP", "\(tiers) ranks, Pass \(passXP) EXP")
     }
 
     private var profileSummary: String {
@@ -148,7 +128,7 @@ struct IOSSettingsView: View {
             return store.L("Chưa thiết lập họ tên, MSSV, lớp", "Set full name, student ID, and class")
         }
         if let sub = store.data.studentProfile.subtitleLine {
-            return "\(name) · \(sub)"
+            return "\(name), \(sub)"
         }
         return name
     }
@@ -246,7 +226,7 @@ struct IOSSettingsView: View {
                 } label: {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(store.L("Preset Gamify (XP & Hạng)", "Gamify Preset (XP & Rank)"))
+                            Text(store.L("Preset Gamify (EXP & Hạng)", "Gamify Preset (EXP & Rank)"))
                             Text(gamifySummary)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -433,6 +413,7 @@ struct IOSSettingsView: View {
                 if store.isCloud2FAEnabled {
                     Button {
                         disable2FACode = ""
+                        twoFASheetError = nil
                         showDisable2FASheet = true
                     } label: {
                         Label(store.L("Tắt xác thực 2 lớp (2FA)", "Disable 2FA"), systemImage: "shield.slash")
@@ -446,6 +427,7 @@ struct IOSSettingsView: View {
                             switch res {
                             case .success(let setup):
                                 pending2FASetup = setup
+                                twoFASheetError = nil
                                 setup2FAConfirmCode = ""
                                 setup2FARecoveryCodes = nil
                                 copied2FASecret = false
@@ -704,16 +686,19 @@ struct IOSSettingsView: View {
                         TextField("123456", text: $setup2FAConfirmCode)
                             .keyboardType(.numberPad)
 
+                        if let twoFASheetError {
+                            Text(twoFASheetError).foregroundStyle(.orange)
+                        }
+
                         Button(store.L("Kích hoạt 2FA", "Enable 2FA")) {
                             Task {
                                 let res = await store.confirmCloud2FASetup(code: setup2FAConfirmCode)
                                 switch res {
                                 case .success(let codes):
                                     setup2FARecoveryCodes = codes
-                                    cloudIsError = false
+                                    twoFASheetError = nil
                                 case .failure(let error):
-                                    cloudIsError = true
-                                    cloudFeedback = error.localizedDescription
+                                    twoFASheetError = error.localizedDescription
                                 }
                             }
                         }
@@ -748,12 +733,17 @@ struct IOSSettingsView: View {
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
 
+                    if let twoFASheetError {
+                        Text(twoFASheetError).foregroundStyle(.orange)
+                    }
+
                     Button(store.L("Xác nhận tắt 2FA", "Disable 2FA"), role: .destructive) {
                         Task {
                             let err = await store.disableCloud2FA(code: disable2FACode)
-                            cloudIsError = err != nil
-                            cloudFeedback = err ?? store.cloudStatusMessage
+                            twoFASheetError = err
                             if err == nil {
+                                cloudIsError = false
+                                cloudFeedback = store.cloudStatusMessage
                                 showDisable2FASheet = false
                             }
                         }
@@ -924,14 +914,14 @@ struct IOSSettingsView: View {
         Form {
             Section(store.L("Ngưỡng qua môn", "Passing Threshold")) {
                 HStack {
-                    Text(store.L("Ngưỡng XP qua môn", "Passing XP threshold"))
+                    Text(store.L("Ngưỡng EXP qua môn", "Passing EXP threshold"))
                     Spacer()
                     NumericDraftField(
                         placeholder: "50",
                         value: gamifyDraft.passingXP,
                         minValue: 0.1,
                         maxValue: Course.maxXPValue,
-                        accessibilityLabel: store.L("Ngưỡng XP qua môn", "Passing XP threshold")
+                        accessibilityLabel: store.L("Ngưỡng EXP qua môn", "Passing EXP threshold")
                     ) { newXP in
                         if let newXP {
                             gamifyDraft.passingXP = newXP
@@ -965,11 +955,11 @@ struct IOSSettingsView: View {
                         }
 
                         HStack(spacing: DesignTokens.spaceS) {
-                            compactTierInput(store.L("XP từ", "XP from"), value: tier.minXP, max: Course.maxXPValue) {
+                            compactTierInput(store.L("EXP từ", "EXP from"), value: tier.minXP, max: Course.maxXPValue) {
                                 tier.minXP = $0 ?? 0
                                 presetSavedText = nil
                             }
-                            compactTierInput(store.L("XP đến", "XP to"), placeholder: "∞", value: tier.maxXP, max: Course.maxXPValue) {
+                            compactTierInput(store.L("EXP đến", "EXP to"), placeholder: "∞", value: tier.maxXP, max: Course.maxXPValue) {
                                 tier.maxXP = $0
                                 presetSavedText = nil
                             }
