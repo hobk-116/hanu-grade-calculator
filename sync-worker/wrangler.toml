@@ -10,3 +10,6 @@ migrations_dir = "migrations"
 
 [placement]
 mode = "smart"
+
+[triggers]
+crons = ["0 * * * *"]

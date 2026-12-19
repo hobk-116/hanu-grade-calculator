@@ -287,6 +287,14 @@ async function handle(request: Request, env: Env): Promise<Response> {
   return err("not_found", 404);
 }
 export default {
+  async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
+    const time = now();
+    for (const table of ["sessions", "login_challenges", "link_tokens"]) {
+      await sql(env, `DELETE FROM ${table} WHERE id IN (
+        SELECT id FROM ${table} WHERE expires_at <= ? ORDER BY expires_at LIMIT 1000
+      )`, time).run();
+    }
+  },
   async fetch(request: Request, env: Env): Promise<Response> {
     let response: Response;
     try { response = await handle(request, env); } catch { response = err("internal_error", 500); }

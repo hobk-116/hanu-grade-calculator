@@ -1,11 +1,15 @@
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 
 class Database {
   db = new DatabaseSync(":memory:");
-  constructor() { this.db.exec(readFileSync(new URL("../migrations/0001_init.sql", import.meta.url), "utf8")); }
+  constructor() {
+    for (const file of ["0001_init.sql", "0002_expiry_indexes.sql"]) {
+      this.db.exec(readFileSync(new URL(`../migrations/${file}`, import.meta.url), "utf8"));
+    }
+  }
   prepare(query: string) {
     const db = this.db;
     const statement = {
@@ -52,6 +56,31 @@ async function totp(secret: string, step: number) {
   return String(n).padStart(6, "0");
 }
 describe("sync worker", () => {
+  it("dọn tối đa 1000 bản ghi hết hạn mỗi bảng và giữ dữ liệu khác", async () => {
+    const time = 1_800_000_000;
+    using clock = vi.spyOn(Date, "now").mockReturnValue(time * 1000);
+    for (let i = 0; i < 1001; i++) {
+      db.db.prepare("INSERT INTO sessions VALUES (?, 'user', ?, ?, 0, 0)").run(`s${i}`, `s${i}`, time - (i === 1000 ? 0 : 1));
+      db.db.prepare("INSERT INTO login_challenges VALUES (?, 'user', ?, ?)").run(`c${i}`, `c${i}`, time - (i === 1000 ? 0 : 1));
+      db.db.prepare("INSERT INTO link_tokens VALUES (?, 'user', ?, 'payload', ?)").run(`l${i}`, `l${i}`, time - (i === 1000 ? 0 : 1));
+    }
+    db.db.prepare("INSERT INTO sessions VALUES ('valid', 'user', 'valid', ?, 0, 0)").run(time + 1);
+    db.db.prepare("INSERT INTO login_challenges VALUES ('valid', 'user', 'valid', ?)").run(time + 1);
+    db.db.prepare("INSERT INTO link_tokens VALUES ('valid', 'user', 'valid', 'payload', ?)").run(time + 1);
+    db.db.exec("INSERT INTO vaults VALUES ('keep', x'01', 'etag', 1, 0)");
+    db.db.exec("INSERT INTO rate_limits VALUES ('keep', 1, 0, 0)");
+    await worker.scheduled({} as ScheduledController, env);
+    for (const table of ["sessions", "login_challenges", "link_tokens"]) {
+      expect(db.db.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.n).toBe(2);
+      expect(db.db.prepare(`SELECT count(*) AS n FROM ${table} WHERE id = 'valid'`).get()?.n).toBe(1);
+    }
+    expect(db.db.prepare("SELECT count(*) AS n FROM rate_limits").get()?.n).toBe(1);
+    await worker.scheduled({} as ScheduledController, env);
+    for (const table of ["sessions", "login_challenges", "link_tokens"]) {
+      expect(db.db.prepare(`SELECT id FROM ${table}`).all()).toEqual([{ id: "valid" }]);
+    }
+    expect(db.db.prepare("SELECT user_id FROM vaults").all()).toEqual([{ user_id: "keep" }]);
+  });
   it("trả salt giả ổn định, salt thật và từ chối đăng ký trùng", async () => {
     const fake = await (await call("/v1/auth/kdf-params", { email: "user@example.com" })).json();
     expect(await (await call("/v1/auth/kdf-params", { email: " USER@example.com " })).json()).toEqual(fake);
