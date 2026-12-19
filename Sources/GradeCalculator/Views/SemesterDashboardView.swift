@@ -83,7 +83,7 @@ struct SemesterDashboardView: View {
                     semester.formattedDateRange(for: store.language)
                 ].compactMap { $0 }
                 if !subtitleParts.isEmpty {
-                    Text(subtitleParts.joined(separator: " • "))
+                    SeparatedMetaLine(parts: subtitleParts, color: .accentColor)
                         .font(.subheadline)
                         .monospacedDigit()
                         .foregroundStyle(.secondary)

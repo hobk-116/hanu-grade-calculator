@@ -86,7 +86,7 @@ struct CourseAttendanceAndEventsView: View {
             MacBalancedMetricGrid {
                 statBox(
                     label: store.L("Tiến độ buổi học", "Session Progress"),
-                    value: "Lec \(summary.markedLectureCount)/\(max(summary.plannedLectureCount, summary.scheduledLectureCount)) · Tut \(summary.markedTutorialCount)/\(max(summary.plannedTutorialCount, summary.scheduledTutorialCount))"
+                    value: summary.attendanceProgressText
                 )
                 statBox(
                     label: store.L("Chuyên cần đã qua", "Attendance Rate"),
@@ -95,7 +95,7 @@ struct CourseAttendanceAndEventsView: View {
                 statBox(
                     label: store.L("Ngân sách còn lại", "Remaining Budget"),
                     value: summary.isTracked
-                        ? store.L("Nghỉ \(summary.canSkipCount) · Muộn \(summary.canLateCount)", "Skip \(summary.canSkipCount) · Late \(summary.canLateCount)")
+                        ? store.L("Nghỉ \(summary.canSkipCount), Muộn \(summary.canLateCount)", "Skip \(summary.canSkipCount), Late \(summary.canLateCount)")
                         : "-"
                 )
                 statBox(
@@ -201,9 +201,15 @@ struct CourseAttendanceAndEventsView: View {
                         Text(store.L("Còn lại sau giả lập", "Remaining After Simulation"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        Text(store.L("Nghỉ \(simulation.projectedCanSkipCount) · Muộn \(simulation.projectedCanLateCount)", "Skip \(simulation.projectedCanSkipCount) · Late \(simulation.projectedCanLateCount)"))
-                            .font(.callout.bold())
-                            .monospacedDigit()
+                        SeparatedMetaLine(
+                            parts: [
+                                store.L("Nghỉ \(simulation.projectedCanSkipCount)", "Skip \(simulation.projectedCanSkipCount)"),
+                                store.L("Muộn \(simulation.projectedCanLateCount)", "Late \(simulation.projectedCanLateCount)")
+                            ],
+                            color: DashboardUI.color(for: simulation.projectedHealth)
+                        )
+                        .font(.callout.bold())
+                        .monospacedDigit()
                     }
 
                     Spacer()
@@ -334,10 +340,16 @@ struct CourseAttendanceAndEventsView: View {
                     }
 
                     HStack(spacing: 8) {
-                        Text("\(DashboardUI.formattedShortDate(event.startDate, language: store.language)) · \(DashboardUI.formattedTimeRange(for: event, language: store.language))")
-                            .font(.caption)
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
+                        SeparatedMetaLine(
+                            parts: [
+                                DashboardUI.formattedShortDate(event.startDate, language: store.language),
+                                DashboardUI.formattedTimeRange(for: event, language: store.language)
+                            ],
+                            color: DashboardUI.color(for: event.kind)
+                        )
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
 
                         let defaultRoom = event.kind == .lecture ? course.lectureRoom : (event.kind == .tutorial ? course.practiceRoom : "")
                         let effectiveRoom = event.roomOverride.isEmpty ? defaultRoom : event.roomOverride

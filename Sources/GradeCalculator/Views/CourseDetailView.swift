@@ -805,13 +805,13 @@ struct CourseDetailView: View {
 
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                Text(store.L("Cộng thêm XP", "Add Extra XP"))
+                Text(store.L("Cộng thêm EXP", "Add Extra EXP"))
                     .font(.callout)
                     .frame(width: 110, alignment: .leading)
 
-                Slider(value: $simulatedExtraXP, in: 0...60, step: 0.5)
+                Slider(value: $simulatedExtraXP, in: 0...130, step: 0.5)
 
-                Text("+\(GradeFormatter.formatScore(simulatedExtraXP, minFractionDigits: 0, maxFractionDigits: 1)) XP")
+                Text("+\(GradeFormatter.formatScore(simulatedExtraXP, minFractionDigits: 0, maxFractionDigits: 1)) EXP")
                     .font(.callout.weight(.semibold))
                     .monospacedDigit()
                     .frame(width: 72, alignment: .trailing)
@@ -842,8 +842,8 @@ struct CourseDetailView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(store.L(
-                        "Dự kiến: \(GradeFormatter.formatScore(previewXP, minFractionDigits: 0, maxFractionDigits: 1)) XP, điểm \(GradeFormatter.formatScore(simSummary.grade, minFractionDigits: 1, maxFractionDigits: 1)) / 10",
-                        "Projected: \(GradeFormatter.formatScore(previewXP, minFractionDigits: 0, maxFractionDigits: 1)) XP, grade \(GradeFormatter.formatScore(simSummary.grade, minFractionDigits: 1, maxFractionDigits: 1)) / 10"
+                        "Dự kiến: \(GradeFormatter.formatScore(previewXP, minFractionDigits: 0, maxFractionDigits: 1)) EXP, điểm \(GradeFormatter.formatScore(simSummary.grade, minFractionDigits: 1, maxFractionDigits: 1)) / 10",
+                        "Projected: \(GradeFormatter.formatScore(previewXP, minFractionDigits: 0, maxFractionDigits: 1)) EXP, grade \(GradeFormatter.formatScore(simSummary.grade, minFractionDigits: 1, maxFractionDigits: 1)) / 10"
                     ))
                         .font(.callout.weight(.semibold))
                         .monospacedDigit()

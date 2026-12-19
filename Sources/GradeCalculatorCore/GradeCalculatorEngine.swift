@@ -262,13 +262,13 @@ public enum GradeCalculatorEngine {
             if let neededA {
                 let aText = GradeFormatter.formatScore(neededA, minFractionDigits: 0, maxFractionDigits: 1)
                 combinedTargetHint = AppLocalization.pick(
-                    "Cần \(passText) exp để qua môn, \(aText) exp để đạt A",
-                    "Need \(passText) XP to pass, \(aText) XP for A"
+                    "Cần \(passText) EXP để qua môn, \(aText) EXP để đạt A",
+                    "Need \(passText) EXP to pass, \(aText) EXP for A"
                 )
             } else {
                 combinedTargetHint = AppLocalization.pick(
-                    "Cần \(passText) exp nữa để qua môn",
-                    "Need \(passText) more XP to pass"
+                    "Cần \(passText) EXP nữa để qua môn",
+                    "Need \(passText) more EXP to pass"
                 )
             }
         } else {
@@ -280,8 +280,8 @@ public enum GradeCalculatorEngine {
             guard hasPassed, let neededA else { return nil }
             let aText = GradeFormatter.formatScore(neededA, minFractionDigits: 0, maxFractionDigits: 1)
             return AppLocalization.pick(
-                "Cần \(aText) exp nữa để đạt A",
-                "Need \(aText) more XP for A"
+                "Cần \(aText) EXP nữa để đạt A",
+                "Need \(aText) more EXP for A"
             )
         }()
 

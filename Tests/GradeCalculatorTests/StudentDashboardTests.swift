@@ -41,6 +41,18 @@ import Testing
         #expect(course == original)
     }
 
+    @Test func attendanceProgressTextUsesSeparateSessionCounts() {
+        let events = (0..<12).map { _ in event(.lecture) }
+            + [event(.tutorial, .present), event(.tutorial)]
+        let course = Course(name: "Test", plannedLectureCount: 10, plannedPracticeCount: 1, events: events)
+        let summary = StudentDashboardEngine.calculateAttendance(for: course, referenceDate: now)
+        #expect(summary.attendanceProgressText == "Lec 0/12, Tut 1/2")
+
+        let planned = Course(name: "Test", plannedLectureCount: 15, plannedPracticeCount: 4, events: events)
+        let plannedSummary = StudentDashboardEngine.calculateAttendance(for: planned, referenceDate: now)
+        #expect(plannedSummary.attendanceProgressText == "Lec 0/15, Tut 1/4")
+    }
+
     @Test func attendanceHealthStates() {
         func health(_ events: [AcademicEvent], planned: Int = 10, end: Date? = nil) -> CourseAttendanceHealth {
             StudentDashboardEngine.calculateAttendance(for: Course(name: "Test", endDate: end, plannedLectureCount: planned, events: events), referenceDate: now, calendar: StudentDashboardEngine.hanuCalendar).health
@@ -343,6 +355,7 @@ import Testing
         let logCSV = """
         Buổi,Môn học,Loại,Thời gian,Trạng thái,Trạng thái nộp,Nộp trên,Link
         EIS - Lecture 01,"Enterprise Information Systems (https://www.notion.so/abc123)",Lí thuyết,15/09/2026,Có mặt,,,
+        EIS - Lecture 01,"Enterprise Information Systems (https://www.notion.so/abc123)",Lí thuyết,15/09/2026 14:00,Có mặt,,,
         EIS Midterm Assignment,"Enterprise Information Systems (https://www.notion.so/abc123)",Deadline,20/10/2026 23:59,,Đã nộp,LMS,https://lms.hanu.vn/assign/1
         Final Exam EIS,"Enterprise Information Systems (https://www.notion.so/abc123)",Thi,15/12/2026 07:10 → 09:15,Vắng thi,,,
         [TEMP DUPLICATE - SAFE TO TRASH],EIS,Lí thuyết,16/09/2026,Có mặt,,,
@@ -357,12 +370,12 @@ import Testing
         )
         #expect(preview.newSemesterCount == 1)
         #expect(preview.newCourseCount == 2)
-        #expect(preview.newEventCount == 3)
+        #expect(preview.newEventCount == 4)
         #expect(preview.skippedTempRecords == 2)
 
         let result = store.applyNotionImport(preview)
         #expect(result.createdCourses == 2)
-        #expect(result.createdEvents == 3)
+        #expect(result.createdEvents == 4)
 
         let eis = try #require(store.data.semesters.first?.courses.first(where: { $0.alias == "EIS" }))
         let pe = try #require(store.data.semesters.first?.courses.first(where: { $0.alias == "CB" }))
@@ -371,7 +384,7 @@ import Testing
         #expect(eis.excludeFromCumulativeGPA == false)
         #expect(pe.departmentTrackID == DepartmentShiftTrack.gdtcQP2ID)
         #expect(pe.excludeFromCumulativeGPA == true)
-        #expect(eis.events.count == 3)
+        #expect(eis.events.count == 4)
         #expect(eis.events.first(where: { $0.kind == .deadline })?.submissionStatus == .submitted)
         #expect(eis.events.first(where: { $0.kind == .exam })?.examStatus == .absent)
 
@@ -384,7 +397,7 @@ import Testing
             against: store.data
         )
         #expect(secondPreview.newEventCount == 0)
-        #expect(secondPreview.skippedDuplicateEventCount == 3)
+        #expect(secondPreview.skippedDuplicateEventCount == 4)
 
         // Kiểm tra định dạng JSON xuất từ Notion
         let jsonExport = """
@@ -404,6 +417,35 @@ import Testing
             against: store.data
         )
         #expect(jsonPreview.newCourseCount == 1)
+    }
+
+    @Test func symbolMergePreservesIndependentEditAndReset() throws {
+        var baseCourse = Course(name: "Sample")
+        baseCourse.symbolName = "book"
+        let base = AppData(semesters: [Semester(name: "Test", academicYear: "2026", courses: [baseCourse])])
+        var local = base
+        var remote = base
+        local.semesters[0].courses[0].alias = "NEW"
+        remote.semesters[0].courses[0].symbolName = "star"
+        let merged = AppDataMerger.mergeThreeWay(base: base, local: local, remote: remote)
+        #expect(merged.semesters[0].courses[0].symbolName == "star")
+        #expect(merged.semesters[0].courses[0].alias == "NEW")
+        let reversed = AppDataMerger.mergeThreeWay(base: base, local: remote, remote: local)
+        #expect(reversed.semesters[0].courses[0].symbolName == "star")
+        #expect(reversed.semesters[0].courses[0].alias == "NEW")
+        remote.semesters[0].courses[0].symbolName = nil
+        let reset = AppDataMerger.mergeThreeWay(base: base, local: local, remote: remote)
+        #expect(reset.semesters[0].courses[0].symbolName == nil)
+        let resetReversed = AppDataMerger.mergeThreeWay(base: base, local: remote, remote: local)
+        #expect(resetReversed.semesters[0].courses[0].symbolName == nil)
+    }
+
+    @Test func regeneratingUnchangedSessionsPreservesTimestamps() {
+        var course = Course(name: "Test", startDate: now, lectureWeekday: 2, lectureShiftCode: "Ca 2", plannedLectureCount: 3)
+        course.events = StudentDashboardEngine.generateRecurringSessions(for: course, semester: nil, referenceDate: now)
+        #expect(!course.events.isEmpty)
+        let regenerated = StudentDashboardEngine.generateRecurringSessions(for: course, semester: nil, referenceDate: now.addingTimeInterval(60))
+        #expect(regenerated == course.events)
     }
 
     @Test func threeWayAndTwoWayMergePreservesIndependentEdits() throws {

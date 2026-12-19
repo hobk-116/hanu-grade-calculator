@@ -207,10 +207,9 @@ struct IOSCourseDetailView: View {
                     semester?.name ?? ""
                 ].filter { !$0.isEmpty }
                 if !subtitleParts.isEmpty {
-                    Text(subtitleParts.joined(separator: " · "))
+                    SeparatedMetaLine(parts: subtitleParts, color: .accentColor)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
                 }
             }
 

@@ -785,7 +785,7 @@ public struct GamifyPreset: Codable, Equatable, Sendable {
             return AppLocalization.pick("Cần ít nhất 1 bậc Rank Gamify.", "At least 1 Gamify Rank tier is required.")
         }
         guard passingXP.isFinite && passingXP > 0 else {
-            return AppLocalization.pick("Ngưỡng XP qua môn phải lớn hơn 0.", "Passing XP threshold must be greater than 0.")
+            return AppLocalization.pick("Ngưỡng EXP qua môn phải lớn hơn 0.", "Passing EXP threshold must be greater than 0.")
         }
 
         let ordered = tiers.sorted { $0.minXP < $1.minXP }
@@ -799,50 +799,50 @@ public struct GamifyPreset: Codable, Equatable, Sendable {
             let tierName = tier.localizedTitle()
             if !tier.minXP.isFinite || tier.minXP < 0 || tier.minXP > Course.maxXPValue {
                 return AppLocalization.pick(
-                    "Min XP của \"\(tierName)\" phải nằm trong 0 đến \(Int(Course.maxXPValue)).",
-                    "Min XP of \"\(tierName)\" must be between 0 and \(Int(Course.maxXPValue))."
+                    "Min EXP của \"\(tierName)\" phải nằm trong 0 đến \(Int(Course.maxXPValue)).",
+                    "Min EXP of \"\(tierName)\" must be between 0 and \(Int(Course.maxXPValue))."
                 )
             }
             if let maxXP = tier.maxXP {
                 if !maxXP.isFinite || maxXP < tier.minXP {
                     return AppLocalization.pick(
-                        "Max XP của \"\(tierName)\" phải lớn hơn hoặc bằng Min XP.",
-                        "Max XP of \"\(tierName)\" must be greater than or equal to Min XP."
+                        "Max EXP của \"\(tierName)\" phải lớn hơn hoặc bằng Min EXP.",
+                        "Max EXP of \"\(tierName)\" must be greater than or equal to Min EXP."
                     )
                 }
                 if maxXP > Course.maxXPValue {
                     return AppLocalization.pick(
-                        "Max XP của \"\(tierName)\" không được vượt quá \(Int(Course.maxXPValue)).",
-                        "Max XP of \"\(tierName)\" cannot exceed \(Int(Course.maxXPValue))."
+                        "Max EXP của \"\(tierName)\" không được vượt quá \(Int(Course.maxXPValue)).",
+                        "Max EXP of \"\(tierName)\" cannot exceed \(Int(Course.maxXPValue))."
                     )
                 }
             }
             if tier.maxXP == nil && index < ordered.count - 1 {
                 return AppLocalization.pick(
-                    "Chỉ bậc cao nhất mới được để trống Max XP.",
-                    "Only the highest tier can have an empty Max XP."
+                    "Chỉ bậc cao nhất mới được để trống Max EXP.",
+                    "Only the highest tier can have an empty Max EXP."
                 )
             }
             if let prevMax = previousMaxXP {
                 if tier.minXP <= prevMax {
                     return AppLocalization.pick(
-                        "Khoảng XP của \"\(tierName)\" bị trùng hoặc chồng chéo với bậc trước.",
-                        "XP range of \"\(tierName)\" overlaps with the previous tier."
+                        "Khoảng EXP của \"\(tierName)\" bị trùng hoặc chồng chéo với bậc trước.",
+                        "EXP range of \"\(tierName)\" overlaps with the previous tier."
                     )
                 }
                 if tier.minXP > prevMax + 1.0001 {
                     let prevText = GradeFormatter.formatScore(prevMax, maxFractionDigits: 1)
                     let minText = GradeFormatter.formatScore(tier.minXP, maxFractionDigits: 1)
                     return AppLocalization.pick(
-                        "Khoảng XP giữa bậc trước (\(prevText)) và \"\(tierName)\" (\(minText)) không được có khoảng trống.",
+                        "Khoảng EXP giữa bậc trước (\(prevText)) và \"\(tierName)\" (\(minText)) không được có khoảng trống.",
                         "There cannot be a gap between the previous tier (\(prevText)) and \"\(tierName)\" (\(minText))."
                     )
                 }
             }
             if index > 0, ordered[index - 1].minXP == tier.minXP {
                 return AppLocalization.pick(
-                    "Các bậc không được trùng Min XP.",
-                    "Tiers cannot have duplicate Min XP."
+                    "Các bậc không được trùng Min EXP.",
+                    "Tiers cannot have duplicate Min EXP."
                 )
             }
             if !tier.minGrade.isFinite || !tier.maxGrade.isFinite ||

@@ -106,16 +106,22 @@ struct CourseOverviewCard: View {
         return HStack(spacing: DesignTokens.spaceS) {
             Label {
                 if att.totalMarkedSessions > 0 {
-                    Text(store.L(
-                        "Chuyên cần \(DashboardUI.formatPercent(att.attendanceRateOnMarked)) · Nghỉ còn \(att.canSkipCount)",
-                        "Attendance \(DashboardUI.formatPercent(att.attendanceRateOnMarked)) · Skip \(att.canSkipCount) left"
-                    ))
+                    SeparatedMetaLine(
+                        parts: [
+                            store.L("Chuyên cần \(DashboardUI.formatPercent(att.attendanceRateOnMarked))", "Attendance \(DashboardUI.formatPercent(att.attendanceRateOnMarked))"),
+                            store.L("Nghỉ còn \(att.canSkipCount)", "Skip \(att.canSkipCount) left")
+                        ],
+                        color: tint
+                    )
                     .monospacedDigit()
                 } else {
-                    Text(store.L(
-                        "Chuyên cần · \(att.effectiveTotalSessions) buổi",
-                        "Attendance · \(att.effectiveTotalSessions) sessions"
-                    ))
+                    SeparatedMetaLine(
+                        parts: [
+                            store.L("Chuyên cần", "Attendance"),
+                            store.L("\(att.effectiveTotalSessions) buổi", "\(att.effectiveTotalSessions) sessions")
+                        ],
+                        color: tint
+                    )
                     .monospacedDigit()
                 }
             } icon: {
@@ -161,7 +167,7 @@ struct CourseOverviewCard: View {
                 Spacer()
 
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text("\(GradeFormatter.formatScore(course.totalXP, minFractionDigits: 0, maxFractionDigits: 1)) XP")
+                    Text("\(GradeFormatter.formatScore(course.totalXP, minFractionDigits: 0, maxFractionDigits: 1)) EXP")
                         .font(.caption.weight(.semibold))
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
@@ -271,7 +277,7 @@ struct CourseOverviewCard: View {
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                Text(store.L("Chưa nhập XP", "No XP entered"))
+                Text(store.L("Chưa nhập EXP", "No EXP entered"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)

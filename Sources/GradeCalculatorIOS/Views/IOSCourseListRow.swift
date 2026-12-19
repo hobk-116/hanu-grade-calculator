@@ -26,7 +26,7 @@ struct IOSCourseListRow: View {
                                 .fill(Color(hex: tier.colorHex))
                                 .frame(width: 7, height: 7)
                         }
-                        Text("\(GradeFormatter.formatScore(course.totalXP, minFractionDigits: 0, maxFractionDigits: 1)) XP")
+                        Text("\(GradeFormatter.formatScore(course.totalXP, minFractionDigits: 0, maxFractionDigits: 1)) EXP")
                             .font(.caption)
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
@@ -77,7 +77,7 @@ struct IOSCourseListRow: View {
         } else {
             let summary = store.weightedSummary(for: course)
             VStack(alignment: .trailing, spacing: 2) {
-                Text(GradeFormatter.formatScore(summary.accumulatedScore, minFractionDigits: 1, maxFractionDigits: 1))
+                Text(summary.enteredCount == 0 ? "-" : GradeFormatter.formatScore(summary.accumulatedScore, minFractionDigits: 1, maxFractionDigits: 1))
                     .font(.headline.weight(.semibold))
                     .monospacedDigit()
                 if summary.allComponentsEntered, let letter = summary.letterGrade {

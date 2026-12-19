@@ -5,7 +5,6 @@ struct IOSCourseFormSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let semesters: [Semester]
-    let initialSemesterID: UUID
     let editingCourse: Course?
     let standardPreset: StandardPreset
     let shiftSchedules: [DepartmentShiftTrack]
@@ -50,7 +49,6 @@ struct IOSCourseFormSheet: View {
         onSave: @escaping (CourseFormPayload) -> Void
     ) {
         self.semesters = semesters
-        self.initialSemesterID = initialSemesterID
         self.editingCourse = editingCourse
         self.standardPreset = standardPreset
         self.shiftSchedules = shiftSchedules

@@ -81,14 +81,14 @@ struct GradeCalculatorEngineTests {
         let under50 = GradeCalculatorEngine.calculateGamify(xp: 35.5)
         #expect(under50.tier?.title == "Bronze - Đồng")
         #expect(under50.letterGrade == nil)
-        #expect(under50.combinedTargetHint == "Cần 14,5 exp để qua môn, 63,8 exp để đạt A")
+        #expect(under50.combinedTargetHint == "Cần 14,5 EXP để qua môn, 63,8 EXP để đạt A")
         #expect(under50.hasPassed == false)
 
         let at50 = GradeCalculatorEngine.calculateGamify(xp: 50)
         #expect(at50.tier?.title == "Gold - Vàng")
         #expect(at50.combinedTargetHint == nil)
         #expect(at50.letterGrade == LetterGradeResult(letter: "D+", isPassing: true))
-        #expect(at50.gradeAHint == "Cần 49,3 exp nữa để đạt A")
+        #expect(at50.gradeAHint == "Cần 49,3 EXP nữa để đạt A")
         #expect(at50.hasPassed == true)
 
         let at993 = GradeCalculatorEngine.calculateGamify(xp: 99.3)

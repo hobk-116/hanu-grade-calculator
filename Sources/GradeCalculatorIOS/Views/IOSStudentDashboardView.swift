@@ -423,14 +423,20 @@ struct IOSStudentDashboardView: View {
                             }
 
                             HStack(spacing: 6) {
-                                Text("\(DashboardUI.formattedShortDate(item.event.startDate, language: store.language)) · \(DashboardUI.formattedTimeRange(for: item.event, language: store.language))")
-                                    .font(.caption)
-                                    .monospacedDigit()
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                                    .layoutPriority(1)
+                                SeparatedMetaLine(
+                                    parts: [
+                                        DashboardUI.formattedShortDate(item.event.startDate, language: store.language),
+                                        DashboardUI.formattedTimeRange(for: item.event, language: store.language)
+                                    ],
+                                    color: tint
+                                )
+                                .font(.caption)
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                                .layoutPriority(1)
                                 if !item.effectiveRoom.isEmpty {
-                                    Text("· \(item.effectiveRoom)")
+                                    MetaSeparatorBar(color: tint)
+                                    Text(item.effectiveRoom)
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
@@ -553,10 +559,13 @@ struct IOSStudentDashboardView: View {
                             Text(alert.course.name)
                                 .font(.subheadline.weight(.medium))
                                 .foregroundStyle(.primary)
-                            Text(store.L(
-                                "Còn nghỉ \(alert.summary.canSkipCount) · Còn muộn \(alert.summary.canLateCount)",
-                                "Skip \(alert.summary.canSkipCount) left · Late \(alert.summary.canLateCount) left"
-                            ))
+                            SeparatedMetaLine(
+                                parts: [
+                                    store.L("Còn nghỉ \(alert.summary.canSkipCount)", "Skip \(alert.summary.canSkipCount) left"),
+                                    store.L("Còn muộn \(alert.summary.canLateCount)", "Late \(alert.summary.canLateCount) left")
+                                ],
+                                color: tint
+                            )
                             .font(.caption)
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
@@ -594,10 +603,19 @@ struct IOSStudentDashboardView: View {
                             Text(item.displayCompactTitle)
                                 .font(.subheadline.weight(.medium))
                                 .foregroundStyle(.primary)
-                            Text("\(item.displayCourseTag) · \(DashboardUI.formattedShortDate(item.event.startDate, language: store.language))")
-                                .font(.caption)
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
+                            let kindTint = DashboardUI.color(for: item.event.kind)
+                            HStack(spacing: 6) {
+                                Text(item.displayCourseTag)
+                                    .font(.caption.bold())
+                                    .foregroundStyle(kindTint)
+                                    .lineLimit(1)
+                                MetaSeparatorBar(color: kindTint)
+                                Text(DashboardUI.formattedShortDate(item.event.startDate, language: store.language))
+                                    .font(.caption)
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
                         }
                         Spacer()
                         Text(DashboardUI.relativeCountdown(to: item.event.effectiveEndDate, from: referenceDate, language: store.language))

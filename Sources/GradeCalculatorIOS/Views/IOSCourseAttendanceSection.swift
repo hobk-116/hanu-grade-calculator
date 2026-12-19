@@ -75,7 +75,7 @@ struct IOSCourseAttendanceSection: View {
             LazyVGrid(columns: columns, spacing: DesignTokens.spaceS) {
                 statTile(
                     label: store.L("Tiến độ buổi học", "Progress"),
-                    value: "Lec \(summary.markedLectureCount)/\(max(summary.plannedLectureCount, summary.scheduledLectureCount)) · Tut \(summary.markedTutorialCount)/\(max(summary.plannedTutorialCount, summary.scheduledTutorialCount))"
+                    value: summary.attendanceProgressText
                 )
                 statTile(
                     label: store.L("Chuyên cần đã qua", "Attendance Rate"),
@@ -84,7 +84,7 @@ struct IOSCourseAttendanceSection: View {
                 statTile(
                     label: store.L("Ngân sách còn lại", "Remaining"),
                     value: summary.isTracked
-                        ? store.L("Nghỉ \(summary.canSkipCount) · Muộn \(summary.canLateCount)", "Skip \(summary.canSkipCount) · Late \(summary.canLateCount)")
+                        ? store.L("Nghỉ \(summary.canSkipCount), Muộn \(summary.canLateCount)", "Skip \(summary.canSkipCount), Late \(summary.canLateCount)")
                         : "-"
                 )
                 statTile(
@@ -197,10 +197,13 @@ struct IOSCourseAttendanceSection: View {
                         ))
                         .font(.subheadline.bold())
                         .monospacedDigit()
-                        Text(store.L(
-                            "Còn nghỉ \(simulation.projectedCanSkipCount) · Còn muộn \(simulation.projectedCanLateCount)",
-                            "Skip \(simulation.projectedCanSkipCount) left · Late \(simulation.projectedCanLateCount) left"
-                        ))
+                        SeparatedMetaLine(
+                            parts: [
+                                store.L("Còn nghỉ \(simulation.projectedCanSkipCount)", "Skip \(simulation.projectedCanSkipCount) left"),
+                                store.L("Còn muộn \(simulation.projectedCanLateCount)", "Late \(simulation.projectedCanLateCount) left")
+                            ],
+                            color: projTint
+                        )
                         .font(.caption)
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
@@ -294,10 +297,16 @@ struct IOSCourseAttendanceSection: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(event.title)
                         .font(.subheadline.weight(.medium))
-                    Text("\(DashboardUI.formattedShortDate(event.startDate, language: store.language)) · \(DashboardUI.formattedTimeRange(for: event, language: store.language))")
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                    SeparatedMetaLine(
+                        parts: [
+                            DashboardUI.formattedShortDate(event.startDate, language: store.language),
+                            DashboardUI.formattedTimeRange(for: event, language: store.language)
+                        ],
+                        color: DashboardUI.color(for: event.kind)
+                    )
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
                     if progress.total > 0 {
                         Button {
                             toggleChecklist(event.id)

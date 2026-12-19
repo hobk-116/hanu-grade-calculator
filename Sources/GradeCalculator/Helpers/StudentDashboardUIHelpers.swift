@@ -256,6 +256,38 @@ struct MacBalancedMetricGrid<Content: View>: View {
     }
 }
 
+struct MetaSeparatorBar: View {
+    var color: Color = .secondary
+    var height: CGFloat = 10
+
+    var body: some View {
+        Capsule()
+            .fill(color.opacity(0.45))
+            .frame(width: 2, height: height)
+            .accessibilityHidden(true)
+    }
+}
+
+struct SeparatedMetaLine: View {
+    let parts: [String]
+    var color: Color = .secondary
+    var spacing: CGFloat = 6
+    var separatorHeight: CGFloat = 10
+
+    var body: some View {
+        let nonEmpty = parts.filter { !$0.isEmpty }
+        HStack(spacing: spacing) {
+            ForEach(Array(nonEmpty.enumerated()), id: \.offset) { index, part in
+                if index > 0 {
+                    MetaSeparatorBar(color: color, height: separatorHeight)
+                }
+                Text(part)
+                    .lineLimit(1)
+            }
+        }
+    }
+}
+
 #if canImport(AppKit)
 @MainActor
 // MARK: - macOS Modern Date & Time Pickers
@@ -758,7 +790,7 @@ struct MacModernDatePicker: View {
         guard includesTime else { return datePart }
         let comps = calendar.dateComponents([.hour, .minute], from: selection)
         let timePart = String(format: "%02d:%02d", comps.hour ?? 0, comps.minute ?? 0)
-        return "\(datePart) · \(timePart)"
+        return "\(datePart), \(timePart)"
     }
 
     private var dateOnlyBinding: Binding<Date> {

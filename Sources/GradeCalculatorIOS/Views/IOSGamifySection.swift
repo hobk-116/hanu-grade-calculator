@@ -22,7 +22,7 @@ struct IOSGamifySection: View {
 
         VStack(alignment: .leading, spacing: DesignTokens.spaceM) {
             HStack(spacing: DesignTokens.spaceS) {
-                Text(store.L("Điểm XP & Cộng dồn", "XP & Bonus Items"))
+                Text(store.L("Điểm EXP & Cộng dồn", "EXP & Bonus Items"))
                     .font(.headline)
                 Spacer()
                 Button {
@@ -76,11 +76,11 @@ struct IOSGamifySection: View {
             VStack(alignment: .leading, spacing: DesignTokens.spaceSM) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(store.L("XP trực tiếp", "Direct XP"))
+                        Text(store.L("EXP trực tiếp", "Direct EXP"))
                             .font(.headline)
                         Text(store.L(
-                            "Tổng: \(GradeFormatter.formatScore(course.totalXP, minFractionDigits: 0, maxFractionDigits: 1)) XP",
-                            "Total: \(GradeFormatter.formatScore(course.totalXP, minFractionDigits: 0, maxFractionDigits: 1)) XP"
+                            "Tổng: \(GradeFormatter.formatScore(course.totalXP, minFractionDigits: 0, maxFractionDigits: 1)) EXP",
+                            "Total: \(GradeFormatter.formatScore(course.totalXP, minFractionDigits: 0, maxFractionDigits: 1)) EXP"
                         ))
                             .font(.caption.weight(.medium))
                             .monospacedDigit()
@@ -94,7 +94,7 @@ struct IOSGamifySection: View {
                         value: course.gamifyBaseXP,
                         minValue: 0,
                         maxValue: Course.maxXPValue,
-                        accessibilityLabel: store.L("XP trực tiếp", "Direct XP")
+                        accessibilityLabel: store.L("EXP trực tiếp", "Direct EXP")
                     ) { newXP in
                         store.setGamifyBaseXP(courseID: course.id, xp: newXP ?? 0)
                     }
@@ -121,7 +121,7 @@ struct IOSGamifySection: View {
 
                 if let delta = course.lastGamifyXPDelta {
                     let sign = delta > 0 ? "+" : ""
-                    let text = "\(sign)\(GradeFormatter.formatScore(delta, minFractionDigits: 0, maxFractionDigits: 1)) XP"
+                    let text = "\(sign)\(GradeFormatter.formatScore(delta, minFractionDigits: 0, maxFractionDigits: 1)) EXP"
                     Text(store.L("Cập nhật gần nhất: \(text)", "Latest update: \(text)"))
                         .font(.caption)
                         .monospacedDigit()
@@ -146,7 +146,7 @@ struct IOSGamifySection: View {
                             value: newGamifyXP,
                             minValue: 0,
                             maxValue: Course.maxXPValue,
-                            accessibilityLabel: store.L("XP mục mới", "New item XP")
+                            accessibilityLabel: store.L("EXP mục mới", "New item EXP")
                         ) { xp in
                             newGamifyXP = xp ?? 0
                         }
@@ -154,7 +154,7 @@ struct IOSGamifySection: View {
 
                         Button(store.L("Thêm", "Add")) {
                             let clean = newGamifyTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-                            let title = clean.isEmpty ? store.L("Mục XP #\(course.gamifyItems.count + 1)", "XP Item #\(course.gamifyItems.count + 1)") : clean
+                            let title = clean.isEmpty ? store.L("Mục EXP #\(course.gamifyItems.count + 1)", "EXP Item #\(course.gamifyItems.count + 1)") : clean
                             store.addGamifyItem(courseID: course.id, title: title, xp: newGamifyXP)
                             newGamifyTitle = ""
                             newGamifyXP = 10
@@ -181,7 +181,7 @@ struct IOSGamifySection: View {
                                     value: item.xp,
                                     minValue: 0,
                                     maxValue: Course.maxXPValue,
-                                    accessibilityLabel: store.L("XP của \(item.title)", "XP for \(item.title)")
+                                    accessibilityLabel: store.L("EXP của \(item.title)", "EXP for \(item.title)")
                                 ) { newXP in
                                     store.updateGamifyItem(courseID: course.id, itemID: item.id, title: item.title, xp: newXP ?? 0)
                                 }
@@ -211,8 +211,8 @@ struct IOSGamifySection: View {
                         .font(.headline)
                     Spacer()
                     Text(store.L(
-                        "Qua môn: \(GradeFormatter.formatScore(store.data.gamifyPreset.passingXP, minFractionDigits: 0, maxFractionDigits: 1)) XP",
-                        "Pass: \(GradeFormatter.formatScore(store.data.gamifyPreset.passingXP, minFractionDigits: 0, maxFractionDigits: 1)) XP"
+                        "Qua môn: \(GradeFormatter.formatScore(store.data.gamifyPreset.passingXP, minFractionDigits: 0, maxFractionDigits: 1)) EXP",
+                        "Pass: \(GradeFormatter.formatScore(store.data.gamifyPreset.passingXP, minFractionDigits: 0, maxFractionDigits: 1)) EXP"
                     ))
                         .font(.caption)
                         .monospacedDigit()
@@ -238,7 +238,7 @@ struct IOSGamifySection: View {
                                             .foregroundStyle(.green)
                                     }
                                 }
-                                Text("\(tier.xpRangeText) XP")
+                                Text("\(tier.xpRangeText) EXP")
                                     .font(.caption)
                                     .monospacedDigit()
                                     .foregroundStyle(.secondary)

@@ -6,9 +6,7 @@ struct IOSCourseNotebookSection: View {
     @Bindable var store: GradeStore
     let course: Course
 
-    @State private var enrollmentKeyDraft = ""
-    @State private var teamNameDraft = ""
-    @State private var notesDraft = ""
+    @State private var textEdits: [WritableKeyPath<CourseNotebook, String>: (courseID: UUID, stored: String, draft: String)] = [:]
     @State private var copiedKey = false
 
     @State private var newLinkTitle = ""
@@ -26,8 +24,6 @@ struct IOSCourseNotebookSection: View {
             teamCard
             notesCard
         }
-        .onAppear { syncDrafts() }
-        .onChange(of: course.id) { _, _ in syncDrafts() }
     }
 
     private var enrollmentAndLinksCard: some View {
@@ -36,14 +32,13 @@ struct IOSCourseNotebookSection: View {
                 .font(.headline)
 
             HStack(spacing: DesignTokens.spaceS) {
-                TextField(store.L("Mã ghi danh (Key)", "Enrollment Key"), text: $enrollmentKeyDraft)
+                TextField(store.L("Mã ghi danh (Key)", "Enrollment Key"), text: notebookBinding(\.enrollmentKey))
                     .textFieldStyle(.roundedBorder)
                     .frame(minHeight: 44)
                     .accessibilityLabel(store.L("Mã ghi danh", "Enrollment Key"))
-                    .onChange(of: enrollmentKeyDraft) { _, _ in commitTextFields() }
 
                 Button {
-                    let key = enrollmentKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let key = currentNotebook.enrollmentKey.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !key.isEmpty else { return }
                     UIPasteboard.general.string = key
                     copiedKey = true
@@ -60,12 +55,12 @@ struct IOSCourseNotebookSection: View {
                 }
                 .buttonStyle(.bordered)
                 .frame(minHeight: 44)
-                .disabled(enrollmentKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(currentNotebook.enrollmentKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
 
             Divider()
 
-            ForEach(course.notebook.links) { link in
+            ForEach(currentNotebook.links) { link in
                 HStack(spacing: DesignTokens.spaceS) {
                     Image(systemName: link.category.sfSymbol)
                         .foregroundStyle(Color.accentColor)
@@ -85,7 +80,7 @@ struct IOSCourseNotebookSection: View {
                         }
                     }
                     Button(role: .destructive) {
-                        var updated = course.notebook
+                        guard var updated = store.course(for: course.id)?.notebook else { return }
                         updated.links.removeAll { $0.id == link.id }
                         store.updateCourseNotebook(courseID: course.id, notebook: updated)
                     } label: {
@@ -135,19 +130,18 @@ struct IOSCourseNotebookSection: View {
             Label(store.L("Nhóm / Clan & Thành viên", "Team / Clan & Members"), systemImage: "person.3")
                 .font(.headline)
 
-            TextField(store.L("Tên nhóm / Clan", "Team / Clan Name"), text: $teamNameDraft)
+            TextField(store.L("Tên nhóm / Clan", "Team / Clan Name"), text: notebookBinding(\.teamName))
                 .accessibilityLabel(store.L("Tên nhóm / Clan", "Team / Clan Name"))
                 .textFieldStyle(.roundedBorder)
-                .onChange(of: teamNameDraft) { _, _ in commitTextFields() }
 
-            ForEach(course.notebook.teammates) { mate in
+            ForEach(currentNotebook.teammates) { mate in
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(mate.name)
                             .font(.subheadline.weight(.medium))
-                        let sub = [mate.studentID, mate.role, mate.contact].filter { !$0.isEmpty }.joined(separator: " · ")
-                        if !sub.isEmpty {
-                            Text(sub)
+                        let subParts = [mate.studentID, mate.role, mate.contact].filter { !$0.isEmpty }
+                        if !subParts.isEmpty {
+                            SeparatedMetaLine(parts: subParts, color: .secondary)
                                 .font(.caption)
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)
@@ -155,7 +149,7 @@ struct IOSCourseNotebookSection: View {
                     }
                     Spacer()
                     Button(role: .destructive) {
-                        var updated = course.notebook
+                        guard var updated = store.course(for: course.id)?.notebook else { return }
                         updated.teammates.removeAll { $0.id == mate.id }
                         store.updateCourseNotebook(courseID: course.id, notebook: updated)
                     } label: {
@@ -199,38 +193,44 @@ struct IOSCourseNotebookSection: View {
             Label(store.L("Ghi chú đề cương & môn học", "Syllabus & Notes"), systemImage: "note.text")
                 .font(.headline)
 
-            TextEditor(text: $notesDraft)
+            TextEditor(text: notebookBinding(\.notes))
                 .accessibilityLabel(store.L("Ghi chú đề cương & môn học", "Syllabus & Notes"))
                 .frame(minHeight: 140)
                 .padding(6)
                 .background(Color(uiColor: .tertiarySystemGroupedBackground), in: .rect(cornerRadius: DesignTokens.radiusM))
-                .onChange(of: notesDraft) { _, _ in commitTextFields() }
         }
         .padding(DesignTokens.spaceM)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
     }
 
-    private func syncDrafts() {
-        enrollmentKeyDraft = course.notebook.enrollmentKey
-        teamNameDraft = course.notebook.teamName
-        notesDraft = course.notebook.notes
+    private var currentNotebook: CourseNotebook {
+        store.course(for: course.id)?.notebook ?? course.notebook
     }
 
-    private func commitTextFields() {
-        var updated = course.notebook
-        updated.enrollmentKey = enrollmentKeyDraft
-        updated.teamName = teamNameDraft
-        updated.notes = notesDraft
-        guard updated.enrollmentKey != course.notebook.enrollmentKey ||
-              updated.teamName != course.notebook.teamName ||
-              updated.notes != course.notebook.notes else { return }
-        store.updateCourseNotebook(courseID: course.id, notebook: updated)
+    private func notebookBinding(_ keyPath: WritableKeyPath<CourseNotebook, String>) -> Binding<String> {
+        Binding(
+            get: {
+                let stored = currentNotebook[keyPath: keyPath]
+                if let edit = textEdits[keyPath], edit.courseID == course.id, edit.stored == stored {
+                    return edit.draft
+                }
+                return stored
+            },
+            set: { value in
+                guard var updated = store.course(for: course.id)?.notebook else { return }
+                updated[keyPath: keyPath] = value
+                store.updateCourseNotebook(courseID: course.id, notebook: updated)
+                if let stored = store.course(for: course.id)?.notebook[keyPath: keyPath] {
+                    textEdits[keyPath] = (course.id, stored, value)
+                }
+            }
+        )
     }
 
     private func addLink() {
         let cleanURL = newLinkURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanURL.isEmpty else { return }
-        var updated = course.notebook
+        guard var updated = store.course(for: course.id)?.notebook else { return }
         let title = newLinkTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         updated.links.append(CourseResourceLink(
             title: title.isEmpty ? newLinkCategory.localizedTitle(for: store.language) : title,
@@ -246,7 +246,7 @@ struct IOSCourseNotebookSection: View {
     private func addTeammate() {
         let cleanName = newMateName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanName.isEmpty else { return }
-        var updated = course.notebook
+        guard var updated = store.course(for: course.id)?.notebook else { return }
         updated.teammates.append(CourseTeammate(
             name: cleanName,
             studentID: newMateID.trimmingCharacters(in: .whitespacesAndNewlines),

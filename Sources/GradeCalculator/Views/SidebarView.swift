@@ -77,7 +77,7 @@ struct SidebarView: View {
                                     .font(.callout.weight(.semibold))
                                     .foregroundStyle(.primary)
                                     .lineLimit(1)
-                                Text(store.data.studentProfile.subtitleLine ?? store.L("MSSV · Lớp hành chính", "Student ID · Class"))
+                                Text(store.data.studentProfile.subtitleLine ?? store.L("MSSV, Lớp hành chính", "Student ID, Class"))
                                     .font(.caption)
                                     .monospacedDigit()
                                     .foregroundStyle(.secondary)
@@ -457,7 +457,7 @@ private struct SidebarCourseRow: View {
             HStack(spacing: 10) {
                 if course.mode == .gamify {
                     let summary = store.gamifySummary(for: course)
-                    Text("\(GradeFormatter.formatScore(course.totalXP, minFractionDigits: 0, maxFractionDigits: 1)) XP")
+                    Text("\(GradeFormatter.formatScore(course.totalXP, minFractionDigits: 0, maxFractionDigits: 1)) EXP")
                         .font(.caption)
                         .monospacedDigit()
                         .foregroundStyle(isSelected ? Color.primary.opacity(0.9) : Color.secondary)

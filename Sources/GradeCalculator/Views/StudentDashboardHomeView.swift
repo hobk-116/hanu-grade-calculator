@@ -77,11 +77,12 @@ struct StudentDashboardHomeView: View {
 
                 HStack(spacing: DesignTokens.spaceS) {
                     if let activeSemester {
-                        Text(activeSemester.academicYear.isEmpty
-                             ? activeSemester.name
-                             : "\(activeSemester.name) · \(activeSemester.academicYear)")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                        SeparatedMetaLine(
+                            parts: [activeSemester.name, activeSemester.academicYear],
+                            color: .accentColor
+                        )
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                     } else {
                         Text(store.L("Chưa có học kỳ nào", "No semesters yet"))
                             .font(.subheadline)
@@ -89,8 +90,7 @@ struct StudentDashboardHomeView: View {
                     }
 
                     if let profileSub = store.data.studentProfile.subtitleLine {
-                        Text("·")
-                            .foregroundStyle(.tertiary)
+                        MetaSeparatorBar(color: .secondary)
                         Text(profileSub)
                             .font(.subheadline)
                             .monospacedDigit()
@@ -230,10 +230,16 @@ struct StudentDashboardHomeView: View {
                         .font(.callout.weight(.medium))
                         .lineLimit(1)
                 }
-                Text("\(DashboardUI.formattedShortDate(item.event.startDate, language: store.language)) · \(DashboardUI.formattedTimeRange(for: item.event, language: store.language))")
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                SeparatedMetaLine(
+                    parts: [
+                        DashboardUI.formattedShortDate(item.event.startDate, language: store.language),
+                        DashboardUI.formattedTimeRange(for: item.event, language: store.language)
+                    ],
+                    color: DashboardUI.color(for: item.event.kind)
+                )
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
             }
 
             Spacer(minLength: DesignTokens.spaceS)
@@ -539,10 +545,13 @@ struct StudentDashboardHomeView: View {
                                         .font(.callout.weight(.medium))
                                         .foregroundStyle(.primary)
                                         .lineLimit(1)
-                                    Text(store.L(
-                                        "Còn nghỉ \(alert.summary.canSkipCount) · Còn muộn \(alert.summary.canLateCount)",
-                                        "Skip \(alert.summary.canSkipCount) left · Late \(alert.summary.canLateCount) left"
-                                    ))
+                                    SeparatedMetaLine(
+                                        parts: [
+                                            store.L("Còn nghỉ \(alert.summary.canSkipCount)", "Skip \(alert.summary.canSkipCount) left"),
+                                            store.L("Còn muộn \(alert.summary.canLateCount)", "Late \(alert.summary.canLateCount) left")
+                                        ],
+                                        color: DashboardUI.color(for: alert.summary.health)
+                                    )
                                     .font(.caption)
                                     .monospacedDigit()
                                     .foregroundStyle(.secondary)

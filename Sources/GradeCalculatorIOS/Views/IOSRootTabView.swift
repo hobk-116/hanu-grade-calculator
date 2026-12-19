@@ -89,7 +89,7 @@ struct IOSRootTabView: View {
 
     private var settings: some View {
         NavigationStack {
-            IOSSettingsView(store: store, updateChecker: updateChecker, isEmbeddedInTab: true)
+            IOSSettingsView(store: store, updateChecker: updateChecker)
         }
     }
 

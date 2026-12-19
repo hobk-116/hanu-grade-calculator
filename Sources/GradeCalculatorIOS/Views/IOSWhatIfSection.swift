@@ -108,15 +108,15 @@ struct IOSWhatIfSection: View {
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(store.L("Cộng thêm XP", "Add Extra XP"))
+                Text(store.L("Cộng thêm EXP", "Add Extra EXP"))
                     .font(.subheadline)
                 Spacer()
-                Text("+\(GradeFormatter.formatScore(simulatedExtraXP, minFractionDigits: 0, maxFractionDigits: 1)) XP")
+                Text("+\(GradeFormatter.formatScore(simulatedExtraXP, minFractionDigits: 0, maxFractionDigits: 1)) EXP")
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
             }
 
-            Slider(value: $simulatedExtraXP, in: 0...60, step: 0.5)
+            Slider(value: $simulatedExtraXP, in: 0...130, step: 0.5)
 
             HStack(spacing: DesignTokens.spaceS) {
                 ForEach([5.0, 10.0, 20.0], id: \.self) { step in
@@ -140,8 +140,8 @@ struct IOSWhatIfSection: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(store.L(
-                    "Dự kiến: \(GradeFormatter.formatScore(previewXP, minFractionDigits: 0, maxFractionDigits: 1)) XP, điểm \(GradeFormatter.formatScore(simSummary.grade, minFractionDigits: 1, maxFractionDigits: 1)) / 10",
-                    "Projected: \(GradeFormatter.formatScore(previewXP, minFractionDigits: 0, maxFractionDigits: 1)) XP, grade \(GradeFormatter.formatScore(simSummary.grade, minFractionDigits: 1, maxFractionDigits: 1)) / 10"
+                    "Dự kiến: \(GradeFormatter.formatScore(previewXP, minFractionDigits: 0, maxFractionDigits: 1)) EXP, điểm \(GradeFormatter.formatScore(simSummary.grade, minFractionDigits: 1, maxFractionDigits: 1)) / 10",
+                    "Projected: \(GradeFormatter.formatScore(previewXP, minFractionDigits: 0, maxFractionDigits: 1)) EXP, grade \(GradeFormatter.formatScore(simSummary.grade, minFractionDigits: 1, maxFractionDigits: 1)) / 10"
                 ))
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()

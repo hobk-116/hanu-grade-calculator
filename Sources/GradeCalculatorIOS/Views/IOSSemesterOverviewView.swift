@@ -25,7 +25,7 @@ struct IOSSemesterOverviewView: View {
                 overviewContent
             } else {
                 overviewContent
-                    .navigationTitle(semester?.name ?? "Tổng quan kỳ")
+                    .navigationTitle(semester?.name ?? store.L("Tổng quan kỳ", "Semester Overview"))
                     .navigationBarTitleDisplayMode(.large)
             }
         }
@@ -37,16 +37,16 @@ struct IOSSemesterOverviewView: View {
                 overviewScroll(for: semester)
             } else {
                 ContentUnavailableView(
-                    "Kỳ học không còn tồn tại",
+                    store.L("Kỳ học không còn tồn tại", "Semester no longer exists"),
                     systemImage: "folder",
-                    description: Text("Kỳ học này có thể đã bị xóa hoặc cập nhật từ thiết bị khác.")
+                    description: Text(store.L("Kỳ học này có thể đã bị xóa hoặc cập nhật từ thiết bị khác.", "This semester may have been deleted or updated on another device."))
                 )
             }
         }
         .toolbar {
             if let semester {
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button("Sửa kỳ") {
+                    Button(store.L("Sửa kỳ", "Edit Semester")) {
                         onEditSemester(semester)
                     }
                     Button {
@@ -113,7 +113,7 @@ struct IOSSemesterOverviewView: View {
                     semester.formattedDateRange(for: store.language)
                 ].compactMap { $0 }
                 if !subtitleParts.isEmpty {
-                    Text(subtitleParts.joined(separator: " • "))
+                    SeparatedMetaLine(parts: subtitleParts, color: .accentColor)
                         .font(.subheadline)
                         .monospacedDigit()
                         .foregroundStyle(.secondary)

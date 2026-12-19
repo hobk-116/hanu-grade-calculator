@@ -222,7 +222,7 @@ struct MainSplitView: View {
         switch store.activeSection {
         case .dashboard:
             if let sem = store.currentSemester() {
-                return sem.academicYear.isEmpty ? sem.name : "\(sem.name) · \(sem.academicYear)"
+                return sem.academicYear.isEmpty ? sem.name : "\(sem.name), \(sem.academicYear)"
             }
             return ""
         case .schedule:
@@ -235,13 +235,13 @@ struct MainSplitView: View {
                     sem.name,
                     course.credits.map { store.L("\($0) TC", "\($0) cr") }
                 ].compactMap { $0 }
-                return parts.joined(separator: " · ")
+                return parts.joined(separator: ", ")
             }
             if let semester = store.semester(for: store.selectedSemesterID) {
                 return [
                     semester.academicYear.isEmpty ? nil : semester.academicYear,
                     semester.formattedDateRange(for: store.language)
-                ].compactMap { $0 }.joined(separator: " · ")
+                ].compactMap { $0 }.joined(separator: ", ")
             }
             return ""
         }

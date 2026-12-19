@@ -69,6 +69,10 @@ public struct AttendanceSummary: Equatable, Sendable {
     public let progressRateOnPlanned: Double?
     public let health: CourseAttendanceHealth
 
+    public var attendanceProgressText: String {
+        "Lec \(markedLectureCount)/\(max(plannedLectureCount, scheduledLectureCount)), Tut \(markedTutorialCount)/\(max(plannedTutorialCount, scheduledTutorialCount))"
+    }
+
     public var effectiveTotalSessions: Int {
         max(totalPlannedSessions, scheduledLectureCount + scheduledTutorialCount)
     }
@@ -547,7 +551,7 @@ public enum StudentDashboardEngine {
         )
     }
 
-    /// Ghép chuỗi hiển thị lịch học gọn gàng, ẩn hoàn toàn phần trống (tránh lỗi `"Ca 2 · "` trên Notion).
+    /// Ghép chuỗi hiển thị lịch học gọn gàng, ẩn hoàn toàn phần trống.
     public static func formatScheduleBadge(
         weekday: Int? = nil,
         shiftCode: String = "",
@@ -566,7 +570,7 @@ public enum StudentDashboardEngine {
         if !cleanRoom.isEmpty {
             parts.append(cleanRoom)
         }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
 
     // MARK: - Recurring Session Generator
@@ -647,7 +651,8 @@ public enum StudentDashboardEngine {
 
                 if let existingIdx = existingEvents.firstIndex(where: { $0.occurrenceKey == key }) {
                     // Chỉ cập nhật thời gian nếu người dùng chưa điểm danh và chưa sửa thủ công.
-                    if existingEvents[existingIdx].attendanceStatus == .unmarked && !existingEvents[existingIdx].isManuallyEdited {
+                    if existingEvents[existingIdx].attendanceStatus == .unmarked && !existingEvents[existingIdx].isManuallyEdited &&
+                        (existingEvents[existingIdx].startDate != startDate || existingEvents[existingIdx].endDate != endDate || existingEvents[existingIdx].title != title) {
                         existingEvents[existingIdx].startDate = startDate
                         existingEvents[existingIdx].endDate = endDate
                         existingEvents[existingIdx].title = title
