@@ -34,6 +34,7 @@ struct SyncSettingsTab: View {
     @State private var show2FASetupSheet = false
     @State private var showDisable2FASheet = false
     @State private var disable2FACode = ""
+    @State private var twoFASheetError: String?
     @State private var confirmCloudLogout = false
     @State private var isCloudActionBusy = false
 
@@ -250,6 +251,7 @@ struct SyncSettingsTab: View {
                 if store.isCloud2FAEnabled {
                     Button {
                         disable2FACode = ""
+                        twoFASheetError = nil
                         showDisable2FASheet = true
                     } label: {
                         Label(store.L("Tắt 2FA", "Disable 2FA"), systemImage: "shield.slash")
@@ -264,6 +266,7 @@ struct SyncSettingsTab: View {
                             switch result {
                             case .success(let setup):
                                 pending2FASetup = setup
+                                twoFASheetError = nil
                                 setup2FAConfirmCode = ""
                                 setup2FARecoveryCodes = nil
                                 copied2FASecret = false
@@ -533,6 +536,10 @@ struct SyncSettingsTab: View {
                     .controlSize(.small)
                 }
 
+                if let twoFASheetError {
+                    Text(twoFASheetError).foregroundStyle(.orange)
+                }
+
                 HStack(spacing: 10) {
                     TextField(store.L("Mã 6 số xác nhận", "6-digit confirmation code"), text: $setup2FAConfirmCode)
                         .textFieldStyle(.roundedBorder)
@@ -543,10 +550,9 @@ struct SyncSettingsTab: View {
                             switch res {
                             case .success(let codes):
                                 setup2FARecoveryCodes = codes
-                                cloudIsError = false
+                                twoFASheetError = nil
                             case .failure(let error):
-                                cloudIsError = true
-                                cloudFeedback = error.localizedDescription
+                                twoFASheetError = error.localizedDescription
                             }
                         }
                     }
@@ -579,6 +585,10 @@ struct SyncSettingsTab: View {
             TextField(store.L("Mã 2FA / Mã khôi phục", "2FA / Recovery Code"), text: $disable2FACode)
                 .textFieldStyle(.roundedBorder)
 
+            if let twoFASheetError {
+                Text(twoFASheetError).foregroundStyle(.orange)
+            }
+
             HStack {
                 Spacer()
                 Button(store.L("Hủy", "Cancel")) {
@@ -589,9 +599,10 @@ struct SyncSettingsTab: View {
                 Button(store.L("Tắt 2FA", "Disable 2FA"), role: .destructive) {
                     Task {
                         let err = await store.disableCloud2FA(code: disable2FACode)
-                        cloudIsError = err != nil
-                        cloudFeedback = err ?? store.cloudStatusMessage
+                        twoFASheetError = err
                         if err == nil {
+                            cloudIsError = false
+                            cloudFeedback = store.cloudStatusMessage
                             showDisable2FASheet = false
                         }
                     }

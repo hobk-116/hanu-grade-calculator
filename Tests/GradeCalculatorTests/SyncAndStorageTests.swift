@@ -39,4 +39,46 @@ struct SyncAndStorageTests {
         let backups = try FileManager.default.contentsOfDirectory(atPath: standaloneURL.deletingLastPathComponent().path).filter { $0.contains("store.backup-") }
         #expect(backups.count == 1)
     }
+
+    @Test("Nhập không vượt khóa bảo vệ dữ liệu")
+    @MainActor
+    func importRespectsPersistenceLock() async throws {
+        let root = try makeIsolatedDir("locked_import")
+        let (defaults, suite) = try makeIsolatedDefaults()
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let source = GradeStore(storageURL: root.appendingPathComponent("source/store.json"), bookmarkDefaults: defaults)
+        _ = source.addSemester(name: "New", academicYear: "2026")
+        let target = GradeStore(storageURL: root.appendingPathComponent("target/store.json"), bookmarkDefaults: defaults)
+        _ = target.addSemester(name: "Old", academicYear: "2025")
+        target.isPersistenceLocked = true
+        let error = await target.importStoreFileAsync(from: root.appendingPathComponent("source/store.json"))
+        #expect(error != nil)
+        #expect(target.isPersistenceLocked)
+        #expect(target.data.semesters.map(\.name) == ["Old"])
+    }
+
+    @Test("Nhập dừng khi không thể tạo bản sao lưu")
+    @MainActor
+    func importStopsWhenBackupFails() async throws {
+        let root = try makeIsolatedDir("backup_failure")
+        let (defaults, suite) = try makeIsolatedDefaults()
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let sourceURL = root.appendingPathComponent("source/store.json")
+        let source = GradeStore(storageURL: sourceURL, bookmarkDefaults: defaults)
+        _ = source.addSemester(name: "New", academicYear: "2026")
+        let targetDir = root.appendingPathComponent("target")
+        let target = GradeStore(storageURL: targetDir.appendingPathComponent("store.json"), bookmarkDefaults: defaults)
+        _ = target.addSemester(name: "Old", academicYear: "2025")
+        try FileManager.default.removeItem(at: targetDir)
+        try Data("block directory".utf8).write(to: targetDir)
+        let error = await target.importStoreFileAsync(from: sourceURL)
+        #expect(error != nil)
+        #expect(target.data.semesters.map(\.name) == ["Old"])
+    }
 }

@@ -417,16 +417,22 @@ public extension GradeStore {
         cloudSyncPendingFollowUp = false
 
         var remoteError: String?
-        if let secrets = try? await cloudSecretStorage.loadSecrets() {
-            do {
-                try await cloudClient.logout(
-                    serverURL: cloudServerURL,
-                    sessionToken: secrets.sessionToken,
-                    deleteVault: deleteRemoteVault
-                )
-            } catch {
-                remoteError = error.localizedDescription
+        do {
+            if let secrets = try await cloudSecretStorage.loadSecrets() {
+                do {
+                    try await cloudClient.logout(
+                        serverURL: cloudServerURL,
+                        sessionToken: secrets.sessionToken,
+                        deleteVault: deleteRemoteVault
+                    )
+                } catch {
+                    remoteError = error.localizedDescription
+                }
+            } else if deleteRemoteVault {
+                remoteError = L("Không có thông tin phiên để xóa dữ liệu trên đám mây.", "No session credentials available to delete cloud data.")
             }
+        } catch {
+            if deleteRemoteVault { remoteError = error.localizedDescription }
         }
 
         if deleteRemoteVault, let remoteError {
@@ -671,9 +677,13 @@ public extension GradeStore {
                     return nil
                 }
 
-                let merged = mergeWithBaseline(local: data, remote: remoteAppData, baselineBytes: baselineData)
+                let latestLocal = data
+                let latestBytes = try encoder.encode(latestLocal)
                 let backupFolder = storageURL.deletingLastPathComponent()
-                _ = CoordinatedFileIO.writeBackup(data: localBytes, prefix: "cloud-conflict", in: backupFolder)
+                guard CoordinatedFileIO.writeBackup(data: latestBytes, prefix: "cloud-conflict", in: backupFolder) != nil else {
+                    return L("Không thể sao lưu trước khi gộp.", "Could not back up before merging.")
+                }
+                let merged = mergeWithBaseline(local: latestLocal, remote: remoteAppData, baselineBytes: baselineData)
 
                 let saveErr = applyRemoteCloudData(merged)
                 if let saveErr {
@@ -786,7 +796,9 @@ public extension GradeStore {
                 let latestLocal = data
                 let latestBytes = try encoder.encode(latestLocal)
                 let backupFolder = storageURL.deletingLastPathComponent()
-                _ = CoordinatedFileIO.writeBackup(data: latestBytes, prefix: "cloud-conflict", in: backupFolder)
+                guard CoordinatedFileIO.writeBackup(data: latestBytes, prefix: "cloud-conflict", in: backupFolder) != nil else {
+                    return L("Không thể sao lưu trước khi gộp.", "Could not back up before merging.")
+                }
 
                 let merged = mergeWithBaseline(local: latestLocal, remote: remoteData, baselineBytes: activeBaselineBytes)
                 if let saveErr = applyRemoteCloudData(merged) {

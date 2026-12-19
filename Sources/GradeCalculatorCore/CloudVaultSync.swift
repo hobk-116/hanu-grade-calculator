@@ -250,7 +250,7 @@ public protocol CloudSyncSecretStorage: Sendable {
     func deleteSecrets() async throws
 }
 
-/// Lưu Session Token và khóa giải mã DEK trong Apple Keychain (tách biệt khỏi UserDefaults và store.json).
+/// Lưu thông tin phiên tách khỏi UserDefaults và store.json trong kho cục bộ trên macOS và Keychain trên iOS.
 public actor KeychainCloudSyncSecretStorage: CloudSyncSecretStorage {
     private struct StoredBundle: Codable {
         let sessionToken: String
@@ -318,11 +318,13 @@ public actor KeychainCloudSyncSecretStorage: CloudSyncSecretStorage {
                 return nil
             }
             let secrets = CloudSyncSecrets(sessionToken: token, dek: dek)
-            if let encoded = try? JSONEncoder().encode(StoredBundle(sessionToken: token, dek: dek)) {
-                try? upsertItem(data: encoded, account: bundleAccount)
-                try? deleteItem(account: sessionAccount)
-                try? deleteItem(account: dekAccount)
+            let encoded = try JSONEncoder().encode(StoredBundle(sessionToken: token, dek: dek))
+            try upsertItem(data: encoded, account: bundleAccount)
+            guard try loadItem(account: bundleAccount) == encoded else {
+                throw CocoaError(.fileReadCorruptFile)
             }
+            try? deleteItem(account: sessionAccount)
+            try? deleteItem(account: dekAccount)
             cachedSecrets = secrets
             isLoaded = true
             return secrets
@@ -757,7 +759,7 @@ public struct CloudflareVaultHTTPClient: CloudVaultRemoteClient {
     }
 }
 
-/// Lưu metadata không nhạy cảm của Cloud Sync trong UserDefaults (tách biệt khỏi token và khóa giải mã).
+/// Lưu metadata và bản chụp dữ liệu học tập làm mốc gộp trong UserDefaults, tách biệt khỏi token và khóa giải mã.
 // MARK: - Sync Metadata Storage
 
 public struct CloudSyncMetadataStorage: @unchecked Sendable {
@@ -818,6 +820,7 @@ public struct CloudSyncMetadataStorage: @unchecked Sendable {
         nonmutating set { userDefaults.set(newValue, forKey: "\(prefix).hasPendingChanges") }
     }
 
+    /// Bản sao AppData dùng để gộp dữ liệu, được xóa khi đăng xuất.
     public var baselineSnapshotData: Data? {
         get { userDefaults.data(forKey: "\(prefix).baselineSnapshot") }
         nonmutating set {

@@ -307,6 +307,9 @@ public final class GradeStore {
     /// Nạp dữ liệu một lần từ một tệp store.json bất kỳ (tự tạo bản sao lưu dữ liệu hiện có trước khi thay).
     @discardableResult
     public func importStoreFileAsync(from fileURL: URL) async -> String? {
+        guard !isPersistenceLocked else {
+            return L("Đang khóa ghi để bảo vệ dữ liệu gốc.", "Writing is locked to protect the original data.")
+        }
         let didStart = fileURL.startAccessingSecurityScopedResource()
         defer {
             if didStart {
@@ -334,16 +337,20 @@ public final class GradeStore {
         do {
             let decoded = try decoder.decode(AppData.self, from: raw)
             let sanitized = Self.sanitizeLoadedData(decoded).data
-            if !data.isEffectivelyEmpty, let currentBytes = try? encoder.encode(data) {
-                _ = CoordinatedFileIO.writeBackup(
-                    data: currentBytes,
-                    prefix: "backup",
-                    in: storageURL.deletingLastPathComponent()
-                )
+            if !data.isEffectivelyEmpty {
+                guard let currentBytes = try? encoder.encode(data),
+                      CoordinatedFileIO.writeBackup(
+                          data: currentBytes,
+                          prefix: "backup",
+                          in: storageURL.deletingLastPathComponent()
+                      ) != nil else {
+                    let message = L("Không thể sao lưu dữ liệu hiện tại.", "Could not back up the current data.")
+                    storageWarning = message
+                    return message
+                }
             }
             recordUndoSnapshot(data)
             self.data = sanitized
-            self.isPersistenceLocked = false
             reconcileSelectionAfterReload()
             return save()
         } catch {

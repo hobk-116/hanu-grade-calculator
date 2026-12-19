@@ -192,8 +192,20 @@ private actor MockCloudVaultServer {
     }
 }
 
+private actor OneShotFetchHook {
+    private var action: (@MainActor @Sendable () -> Void)?
+
+    func set(_ action: @escaping @MainActor @Sendable () -> Void) { self.action = action }
+    func run() async {
+        let pending = action
+        action = nil
+        await pending?()
+    }
+}
+
 private struct MockCloudVaultClient: CloudVaultRemoteClient {
     let server: MockCloudVaultServer
+    var fetchHook: OneShotFetchHook? = nil
 
     func fetchKDFParams(serverURL: URL, email: String) async throws -> CloudKDFParams {
         await server.kdfParams(email: email)
@@ -234,7 +246,9 @@ private struct MockCloudVaultClient: CloudVaultRemoteClient {
     }
 
     func fetchVault(serverURL: URL, sessionToken: String, ifNoneMatch: String?) async throws -> CloudVaultFetchResult {
-        try await server.fetchVault(sessionToken: sessionToken, ifNoneMatch: ifNoneMatch)
+        let result = try await server.fetchVault(sessionToken: sessionToken, ifNoneMatch: ifNoneMatch)
+        await fetchHook?.run()
+        return result
     }
 
     func putVault(serverURL: URL, sessionToken: String, ciphertext: Data, ifMatch: String?, ifNoneMatchStar: Bool) async throws -> CloudVaultPutResult {
@@ -258,6 +272,42 @@ struct CloudSyncTests {
         let suite = "com.local.gradecalculator.cloudtests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         return (defaults, suite)
+    }
+
+    @Test("Xóa metadata phiên xóa cả bản chụp mốc gộp")
+    func logoutMetadataRemovesBaseline() throws {
+        let (defaults, suiteName) = try makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let metadata = CloudSyncMetadataStorage(userDefaults: defaults)
+        metadata.baselineSnapshotData = Data("fake student data".utf8)
+        metadata.clearSessionMetadata()
+        #expect(metadata.baselineSnapshotData == nil)
+    }
+
+    @Test("Xóa vault từ xa yêu cầu thông tin phiên và giữ trạng thái để thử lại")
+    @MainActor
+    func deleteRemoteVaultRequiresSecrets() async throws {
+        let root = try makeIsolatedDir("missing_secrets")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (defaults, suiteName) = try makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let secrets = InMemoryCloudSecretStorage()
+        let server = MockCloudVaultServer()
+        let store = GradeStore(
+            storageURL: root.appendingPathComponent("store.json"),
+            bookmarkDefaults: defaults,
+            cloudSecretStorage: secrets,
+            cloudClient: MockCloudVaultClient(server: server),
+            defaultCloudServerURL: URL(string: "https://example.invalid")!
+        )
+        #expect(await store.registerCloudAccount(email: "student@example.invalid", password: "Password@2026") == nil)
+        let userID = store.cloudMetadata.userID
+        #expect(!userID.isEmpty)
+        try await secrets.deleteSecrets()
+        let error = await store.logoutCloudAccount(deleteRemoteVault: true)
+        #expect(error != nil)
+        #expect(store.isCloudSyncConfigured)
+        #expect(store.cloudMetadata.userID == userID)
     }
 
     @Test("Mã hóa AES-256-GCM bảo toàn dữ liệu và từ chối khi sai khóa, sai revision hoặc bị sửa byte")
@@ -318,6 +368,76 @@ struct CloudSyncTests {
         #expect(mergedIDs.contains(courseKeep.id))
         #expect(mergedIDs.contains(courseNew.id))
         #expect(!mergedIDs.contains(courseDelete.id))
+    }
+
+    @Test("Backup gộp chứa thay đổi phát sinh trong lúc tải")
+    @MainActor
+    func conflictBackupIncludesEditDuringFetch() async throws {
+        try await verifyBackupDuringFetch(failBackup: false)
+    }
+
+    @Test("Dừng gộp nếu backup thay đổi trong lúc tải thất bại")
+    @MainActor
+    func conflictBackupFailureStopsMerge() async throws {
+        try await verifyBackupDuringFetch(failBackup: true)
+    }
+
+    @MainActor
+    private func verifyBackupDuringFetch(failBackup: Bool) async throws {
+        let root = try makeIsolatedDir("fetch_backup")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (remoteDefaults, remoteSuite) = try makeIsolatedDefaults()
+        let (localDefaults, localSuite) = try makeIsolatedDefaults()
+        defer {
+            remoteDefaults.removePersistentDomain(forName: remoteSuite)
+            localDefaults.removePersistentDomain(forName: localSuite)
+        }
+        let server = MockCloudVaultServer()
+        let hook = OneShotFetchHook()
+        let url = URL(string: "https://example.invalid")!
+        let remote = GradeStore(storageURL: root.appendingPathComponent("remote/store.json"),
+                                bookmarkDefaults: remoteDefaults,
+                                cloudSecretStorage: InMemoryCloudSecretStorage(),
+                                cloudClient: MockCloudVaultClient(server: server), defaultCloudServerURL: url)
+        let localDir = root.appendingPathComponent("local")
+        let local = GradeStore(storageURL: localDir.appendingPathComponent("store.json"),
+                               bookmarkDefaults: localDefaults,
+                               cloudSecretStorage: InMemoryCloudSecretStorage(),
+                               cloudClient: MockCloudVaultClient(server: server, fetchHook: hook), defaultCloudServerURL: url)
+        let semester = remote.addSemester(name: "Base", academicYear: "2026")
+        #expect(await remote.registerCloudAccount(email: "fetch@example.invalid", password: "Password@2026") == nil)
+        guard case .signedIn = await local.loginCloudAccount(email: "fetch@example.invalid", password: "Password@2026") else {
+            Issue.record("Không đăng nhập được client giả")
+            return
+        }
+        _ = remote.addCourse(toSemesterID: semester.id, name: "Remote", code: "REMOTE", group: "", subGroup: "", mode: .standard)
+        #expect(await remote.syncWithCloudNow() == nil)
+        await hook.set {
+            _ = local.addCourse(toSemesterID: semester.id, name: "During fetch", code: "LOCAL", group: "", subGroup: "", mode: .standard)
+            if failBackup {
+                try? FileManager.default.removeItem(at: localDir)
+                try? Data("block directory".utf8).write(to: localDir)
+            }
+        }
+        let error = await local.syncWithCloudNow()
+        let codes = local.data.semesters.flatMap(\.courses).map(\.code)
+        #expect(codes.contains("LOCAL"))
+        if failBackup {
+            #expect(error != nil)
+            #expect(!codes.contains("REMOTE"))
+        } else {
+            #expect(error == nil)
+            #expect(codes.contains("REMOTE"))
+            let names = try FileManager.default.contentsOfDirectory(atPath: localDir.path)
+                .filter { $0.hasPrefix("store.cloud-conflict-") }
+            let name = try #require(names.first)
+            #expect(names.count == 1)
+            let bytes = try Data(contentsOf: localDir.appendingPathComponent(name))
+            let saved = try JSONDecoder().decode(AppData.self, from: bytes)
+            let savedCodes = saved.semesters.flatMap(\.courses).map(\.code)
+            #expect(savedCodes.contains("LOCAL"))
+            #expect(!savedCodes.contains("REMOTE"))
+        }
     }
 
     @Test("Đăng ký, đăng nhập 2FA, liên kết QR và giải quyết xung đột 409 giữa hai thiết bị")

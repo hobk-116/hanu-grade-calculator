@@ -294,6 +294,11 @@ public enum AppDataMerger {
         let preferRemoteDashboard = isNewer(remote.lastDashboardUpdatedAt, than: local.lastDashboardUpdatedAt)
         result.name = resolveString(base: base?.name, local: local.name, remote: remote.name, preferRemoteOnConflict: preferRemoteDashboard)
         result.code = resolveString(base: base?.code, local: local.code, remote: remote.code, preferRemoteOnConflict: preferRemoteDashboard)
+        result.symbolName = resolveScalar(
+            base: base.map { $0.symbolName }, local: local.symbolName, remote: remote.symbolName,
+            preferRemoteIfEmpty: local.symbolName == nil,
+            preferRemoteOnConflict: preferRemoteDashboard && (base != nil || remote.symbolName != nil)
+        )
         result.alias = resolveString(base: base?.alias, local: local.alias, remote: remote.alias, preferRemoteOnConflict: preferRemoteDashboard)
         result.group = resolveString(base: base?.group, local: local.group, remote: remote.group, preferRemoteOnConflict: preferRemoteDashboard)
         result.subGroup = resolveString(base: base?.subGroup, local: local.subGroup, remote: remote.subGroup, preferRemoteOnConflict: preferRemoteDashboard)
