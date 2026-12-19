@@ -108,6 +108,33 @@ public struct ScheduleTimelineWeekLayout: Equatable, Sendable {
     }
 }
 
+public enum ScheduleTimelineCardStyle: Equatable, Sendable {
+    case ios
+    case macos
+}
+
+public enum ScheduleTimelineTitleMode: Equatable, Sendable {
+    case aliasOnly
+    case aliasWithCompact
+    case fullTitle
+}
+
+public struct ScheduleTimelineCardMetrics: Equatable, Sendable {
+    public let titleFontSize: Double
+    public let metaFontSize: Double
+    public let titleLineHeight: Double
+    public let metaLineHeight: Double
+    public let verticalPadding: Double
+    public let horizontalPadding: Double
+    public let spacing: Double
+    public let showTime: Bool
+    public let showRoom: Bool
+    public let inlineRoomWithTime: Bool
+    public let showCourseTag: Bool
+    public let titleMode: ScheduleTimelineTitleMode
+    public let titleLineLimit: Int
+}
+
 public enum ScheduleTimelineEngine {
     public static func listAutoScrollDay(
         sections: [(day: Date, events: [AcademicEventWithCourse])],
@@ -142,8 +169,8 @@ public enum ScheduleTimelineEngine {
         days: [Date],
         events: [AcademicEventWithCourse],
         calendar: Calendar = StudentDashboardEngine.hanuCalendar,
-        defaultStartHour: Int = 5,
-        defaultEndHour: Int = 23,
+        defaultStartHour: Int = 0,
+        defaultEndHour: Int = 24,
         minVisualMinutes: Int = 45,
         minPointVisualMinutes: Int = 30
     ) -> ScheduleTimelineWeekLayout {
@@ -501,6 +528,139 @@ public enum ScheduleTimelineEngine {
         }
         let rounded = Int(projectedDays.rounded())
         return max(-safeMax, min(safeMax, rounded))
+    }
+
+    public static func cardMetrics(
+        blockHeight: Double,
+        blockWidth: Double = 120,
+        hasRoom: Bool,
+        hasAlias: Bool = false,
+        style: ScheduleTimelineCardStyle
+    ) -> ScheduleTimelineCardMetrics {
+        let safeHeight = max(0, blockHeight)
+        let safeWidth = max(0, blockWidth)
+        let titleFontSize: Double
+        let metaFontSize: Double
+        let titleLineHeight: Double
+        let metaLineHeight: Double
+        let verticalPadding: Double
+        let horizontalPadding: Double
+        let spacing: Double
+        let showTime: Bool
+        let showRoom: Bool
+        let inlineRoomWithTime: Bool
+        let showCourseTag: Bool
+        let titleMode: ScheduleTimelineTitleMode
+
+        switch style {
+        case .ios:
+            if safeHeight < 48 {
+                titleFontSize = 10
+                titleLineHeight = 12
+                metaFontSize = 9
+                metaLineHeight = 11
+                verticalPadding = 2
+                horizontalPadding = 4
+                spacing = 1
+            } else if safeHeight < 86 {
+                titleFontSize = 11
+                titleLineHeight = 13.2
+                metaFontSize = 9.5
+                metaLineHeight = 11.5
+                verticalPadding = 3
+                horizontalPadding = 4.5
+                spacing = 1
+            } else {
+                titleFontSize = 11.5
+                titleLineHeight = 14
+                metaFontSize = 10
+                metaLineHeight = 12
+                verticalPadding = 4
+                horizontalPadding = 5
+                spacing = 1.5
+            }
+            showTime = safeHeight >= 28
+            showRoom = hasRoom && (safeHeight >= 52 || (safeWidth >= 160 && safeHeight >= 28))
+            inlineRoomWithTime = showRoom && safeWidth >= 160
+            showCourseTag = false
+            if !hasAlias {
+                titleMode = .fullTitle
+            } else if safeWidth < 68 || safeHeight < 28 {
+                titleMode = .aliasOnly
+            } else if safeWidth >= 160 || safeHeight >= 76 {
+                titleMode = .fullTitle
+            } else {
+                titleMode = .aliasWithCompact
+            }
+        case .macos:
+            if safeHeight < 48 {
+                titleFontSize = 9.5
+                titleLineHeight = 11
+                metaFontSize = 8.5
+                metaLineHeight = 9.5
+                verticalPadding = 1.5
+                horizontalPadding = 5
+                spacing = 0.5
+            } else if safeHeight < 86 {
+                titleFontSize = 10
+                titleLineHeight = 12
+                metaFontSize = 9
+                metaLineHeight = 10.5
+                verticalPadding = 2.5
+                horizontalPadding = 6
+                spacing = 1
+            } else {
+                titleFontSize = 10.5
+                titleLineHeight = 13
+                metaFontSize = 9.5
+                metaLineHeight = 11.5
+                verticalPadding = 3.5
+                horizontalPadding = 6
+                spacing = 1.5
+            }
+            showTime = safeHeight >= 24
+            showRoom = hasRoom && safeHeight >= 46
+            inlineRoomWithTime = false
+            showCourseTag = false
+            titleMode = hasAlias ? .aliasWithCompact : .fullTitle
+        }
+
+        let extraLines = (showTime ? 1 : 0) + (((showRoom && !inlineRoomWithTime) || showCourseTag) ? 1 : 0)
+        let reservedMetaHeight = Double(extraLines) * (metaLineHeight + spacing)
+        let remainingHeight = safeHeight - verticalPadding * 2 - reservedMetaHeight
+        let titleLineLimit = min(6, max(1, Int(floor(remainingHeight / titleLineHeight))))
+
+        return ScheduleTimelineCardMetrics(
+            titleFontSize: titleFontSize,
+            metaFontSize: metaFontSize,
+            titleLineHeight: titleLineHeight,
+            metaLineHeight: metaLineHeight,
+            verticalPadding: verticalPadding,
+            horizontalPadding: horizontalPadding,
+            spacing: spacing,
+            showTime: showTime,
+            showRoom: showRoom,
+            inlineRoomWithTime: inlineRoomWithTime,
+            showCourseTag: showCourseTag,
+            titleMode: titleMode,
+            titleLineLimit: titleLineLimit
+        )
+    }
+
+    public static func minimumHourHeight(
+        viewportHeight: Double,
+        totalHours: Int,
+        gridTopInset: Double,
+        gridBottomInset: Double,
+        floorHourHeight: Double = 16,
+        maxHourHeight: Double = 58,
+        fallbackHourHeight: Double = 32
+    ) -> Double {
+        guard viewportHeight > 0, totalHours > 0 else { return fallbackHourHeight }
+        let availableHeight = viewportHeight - gridTopInset - gridBottomInset
+        guard availableHeight > 0 else { return floorHourHeight }
+        let fitHeight = availableHeight / Double(totalHours)
+        return min(maxHourHeight, max(floorHourHeight, fitHeight))
     }
 
     public static func anchoredZoomOffset(

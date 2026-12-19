@@ -7,8 +7,6 @@ struct EventFormSheet: View {
 
     let fixedCourseID: UUID?
     let editingEvent: AcademicEvent?
-    let initialKind: AcademicEventKind
-    let initialDate: Date
 
     @State private var selectedCourseID: UUID?
     @State private var kind: AcademicEventKind
@@ -38,6 +36,8 @@ struct EventFormSheet: View {
         store: GradeStore,
         fixedCourseID: UUID? = nil,
         editingEvent: AcademicEvent? = nil,
+        initialCourseID: UUID? = nil,
+        initialDraft: AcademicEvent? = nil,
         initialKind: AcademicEventKind = .deadline,
         initialDate: Date = .now,
         initialEndDate: Date? = nil
@@ -45,32 +45,32 @@ struct EventFormSheet: View {
         self.store = store
         self.fixedCourseID = fixedCourseID
         self.editingEvent = editingEvent
-        self.initialKind = initialKind
-        self.initialDate = initialDate
 
+        let draft = initialDraft ?? editingEvent
         let fallbackCourseID = fixedCourseID
+            ?? initialCourseID
             ?? store.selectedCourseID
             ?? store.currentSemester()?.courses.first?.id
             ?? store.data.semesters.first?.courses.first?.id
         _selectedCourseID = State(initialValue: fallbackCourseID)
-        _kind = State(initialValue: editingEvent?.kind ?? initialKind)
-        _title = State(initialValue: editingEvent?.title ?? "")
-        let start = editingEvent?.startDate ?? initialDate
+        _kind = State(initialValue: draft?.kind ?? initialKind)
+        _title = State(initialValue: draft?.title ?? "")
+        let start = draft?.startDate ?? initialDate
         _startDate = State(initialValue: start)
-        let resolvedInitialKind = editingEvent?.kind ?? initialKind
+        let resolvedInitialKind = draft?.kind ?? initialKind
         let defaultEnd = initialEndDate.map { max($0, start) }
-        _hasEndDate = State(initialValue: editingEvent?.endDate != nil || (resolvedInitialKind != .deadline && defaultEnd != nil))
-        _endDate = State(initialValue: editingEvent?.endDate ?? defaultEnd ?? start.addingTimeInterval(3600))
-        _shiftOverride = State(initialValue: editingEvent?.shiftOverride ?? "")
-        _roomOverride = State(initialValue: editingEvent?.roomOverride ?? "")
-        _attendanceStatus = State(initialValue: editingEvent?.attendanceStatus ?? .unmarked)
-        _exemptFromAttendancePenalty = State(initialValue: editingEvent?.exemptFromAttendancePenalty ?? false)
-        _submissionStatus = State(initialValue: editingEvent?.submissionStatus ?? .pending)
-        _submissionPlatform = State(initialValue: editingEvent?.submissionPlatform)
-        _examStatus = State(initialValue: editingEvent?.examStatus ?? .upcoming)
-        _externalLink = State(initialValue: editingEvent?.externalLink ?? "")
-        _notes = State(initialValue: editingEvent?.notes ?? "")
-        _checklist = State(initialValue: editingEvent?.checklist ?? [])
+        _hasEndDate = State(initialValue: draft?.endDate != nil || (resolvedInitialKind != .deadline && defaultEnd != nil))
+        _endDate = State(initialValue: draft?.endDate ?? defaultEnd ?? start.addingTimeInterval(3600))
+        _shiftOverride = State(initialValue: draft?.shiftOverride ?? "")
+        _roomOverride = State(initialValue: draft?.roomOverride ?? "")
+        _attendanceStatus = State(initialValue: draft?.attendanceStatus ?? .unmarked)
+        _exemptFromAttendancePenalty = State(initialValue: draft?.exemptFromAttendancePenalty ?? false)
+        _submissionStatus = State(initialValue: draft?.submissionStatus ?? .pending)
+        _submissionPlatform = State(initialValue: draft?.submissionPlatform)
+        _examStatus = State(initialValue: draft?.examStatus ?? .upcoming)
+        _externalLink = State(initialValue: draft?.externalLink ?? "")
+        _notes = State(initialValue: draft?.notes ?? "")
+        _checklist = State(initialValue: draft?.checklist ?? [])
     }
 
     private var activeCourse: Course? {

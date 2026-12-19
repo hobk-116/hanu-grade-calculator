@@ -29,7 +29,6 @@ private struct MacScheduleDaySection: Identifiable {
     var id: Date { day }
     let day: Date
     let formattedTitle: String
-    let isToday: Bool
     let events: [AcademicEventWithCourse]
 }
 
@@ -44,9 +43,8 @@ private struct FullEditorTarget: Identifiable {
     let id = UUID()
     let fixedCourseID: UUID?
     let editingEvent: AcademicEvent?
-    let initialKind: AcademicEventKind
-    let initialDate: Date
-    let initialEndDate: Date?
+    let initialCourseID: UUID?
+    let draft: AcademicEvent
 }
 
 struct ScheduleCalendarView: View {
@@ -132,7 +130,6 @@ struct ScheduleCalendarView: View {
             return MacScheduleDaySection(
                 day: day,
                 formattedTitle: DashboardUI.formattedShortDate(day, language: key.language),
-                isToday: calendar.isDateInToday(day),
                 events: dayEvents
             )
         }
@@ -211,9 +208,8 @@ struct ScheduleCalendarView: View {
                 store: store,
                 fixedCourseID: target.fixedCourseID,
                 editingEvent: target.editingEvent,
-                initialKind: target.initialKind,
-                initialDate: target.initialDate,
-                initialEndDate: target.initialEndDate
+                initialCourseID: target.initialCourseID,
+                initialDraft: target.draft
             )
         }
         .popover(isPresented: $showShiftReference) {
@@ -232,14 +228,13 @@ struct ScheduleCalendarView: View {
                 initialEndDate: endDate,
                 calendar: calendar,
                 onClose: onClose,
-                onExpandFullEditor: { courseID, kind, start, end in
+                onExpandFullEditor: { courseID, draft in
                     onClose()
                     fullEditorTarget = FullEditorTarget(
                         fixedCourseID: nil,
                         editingEvent: nil,
-                        initialKind: kind,
-                        initialDate: start,
-                        initialEndDate: end
+                        initialCourseID: courseID,
+                        draft: draft
                     )
                 }
             )
@@ -253,14 +248,13 @@ struct ScheduleCalendarView: View {
                 initialEndDate: item.event.endDate,
                 calendar: calendar,
                 onClose: onClose,
-                onExpandFullEditor: { courseID, kind, start, end in
+                onExpandFullEditor: { courseID, draft in
                     onClose()
                     fullEditorTarget = FullEditorTarget(
                         fixedCourseID: courseID ?? item.courseID,
                         editingEvent: item.event,
-                        initialKind: kind,
-                        initialDate: start,
-                        initialEndDate: end
+                        initialCourseID: courseID,
+                        draft: draft
                     )
                 }
             )
@@ -870,7 +864,7 @@ struct ScheduleCalendarView: View {
                                 let prefix = ScheduleTimelineEngine.isAllDayEvent(item.event, calendar: calendar)
                                     ? store.L("Cả ngày", "All-day")
                                     : ScheduleTimelineEngine.formattedClockTime(item.event.startDate, calendar: calendar)
-                                Text("\(prefix) · \(item.event.title)")
+                                Text("\(prefix) - \(item.event.title)")
                             }
                         }
                     } label: {
@@ -973,7 +967,7 @@ struct ScheduleCalendarView: View {
             .clipShape(.rect(cornerRadius: 4))
         }
         .buttonStyle(.plain)
-        .help("\(item.displayCourseTag) · \(item.event.title)")
+        .help("\(item.displayCourseTag) - \(item.event.title)")
         .contextMenu {
             eventQuickContextMenu(item)
         }

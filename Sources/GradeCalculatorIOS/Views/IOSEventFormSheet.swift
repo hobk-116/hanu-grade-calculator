@@ -7,8 +7,6 @@ struct IOSEventFormSheet: View {
 
     let fixedCourseID: UUID?
     let editingEvent: AcademicEvent?
-    let initialKind: AcademicEventKind
-    let initialDate: Date
 
     @State private var selectedCourseID: UUID?
     @State private var kind: AcademicEventKind
@@ -44,8 +42,6 @@ struct IOSEventFormSheet: View {
         self.store = store
         self.fixedCourseID = fixedCourseID
         self.editingEvent = editingEvent
-        self.initialKind = initialKind
-        self.initialDate = initialDate
 
         let fallbackCourseID = fixedCourseID
             ?? store.currentSemester()?.courses.first?.id

@@ -61,11 +61,29 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
     private let headerHeight: CGFloat = 38
     private let gridTopInset: CGFloat = 12
     private let gridBottomInset: CGFloat = 24
-    private let minHourHeight: CGFloat = 34
+    private let fallbackMinHourHeight: CGFloat = 34
+    private let floorHourHeight: CGFloat = 16
     private let maxHourHeight: CGFloat = 130
     private let defaultHourHeight: CGFloat = 58
 
-    private var layout = ScheduleTimelineWeekLayout(startHour: 5, endHour: 23, columns: [])
+    private var effectiveMinHourHeight: CGFloat {
+        let visibleViewportHeight = scrollView.bounds.height
+            - scrollView.adjustedContentInset.top
+            - scrollView.adjustedContentInset.bottom
+        return CGFloat(
+            ScheduleTimelineEngine.minimumHourHeight(
+                viewportHeight: Double(visibleViewportHeight),
+                totalHours: layout.totalHours,
+                gridTopInset: Double(gridTopInset),
+                gridBottomInset: Double(gridBottomInset),
+                floorHourHeight: Double(floorHourHeight),
+                maxHourHeight: Double(defaultHourHeight),
+                fallbackHourHeight: Double(fallbackMinHourHeight)
+            )
+        )
+    }
+
+    private var layout = ScheduleTimelineWeekLayout(startHour: 0, endHour: 24, columns: [])
     private var visibleCount: Int = 3
     private var bufferEachSide: Int = 7
     private var selectedDay: Date = Date()
@@ -111,9 +129,7 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
     private var lastScrollOrigin: CGPoint = .zero
     private var didInitialAutoScroll = false
     private var isRecenteringHorizontal = false
-    private var isPinching = false
     private var dragStartOffsetX: CGFloat = 0
-    private var dragStartColumnIndex: Int = 7
     private var pinchBaseHourHeight: CGFloat = 58
     private var minuteTask: Task<Void, Never>?
     private var currentAllDayHeight: CGFloat = 0
@@ -123,7 +139,7 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
         let controller: UIHostingController<IOSTimelineEventCard<MenuContent>>
         let columnIndex: Int
         let block: ScheduleTimelineBlock
-        let lastBlockHeight: CGFloat
+        let lastBlockSize: CGSize
     }
 
     init(
@@ -132,7 +148,7 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
         language: AppLanguage,
         contextMenuBuilder: @escaping (AcademicEventWithCourse) -> MenuContent
     ) {
-        self.hourHeight = max(34, min(130, initialHourHeight))
+        self.hourHeight = max(floorHourHeight, min(maxHourHeight, initialHourHeight))
         self.calendar = calendar
         self.language = language
         self.contextMenuBuilder = contextMenuBuilder
@@ -404,11 +420,15 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
         let colWidth = dayWidth
         let totalCols = max(1, layout.columns.count)
         let contentWidth = CGFloat(totalCols) * colWidth
-        let contentHeight = max(bodyHeight, totalGridHeight)
 
         timeAxisView.frame = CGRect(x: 0, y: 0, width: timeAxisWidth, height: bodyHeight)
         scrollView.frame = CGRect(x: timeAxisWidth, y: 0, width: max(1, bounds.width - timeAxisWidth), height: bodyHeight)
         gridCanvasView.frame = scrollView.frame
+
+        if !didInitialAutoScroll {
+            hourHeight = max(effectiveMinHourHeight, hourHeight)
+        }
+        let contentHeight = max(bodyHeight, totalGridHeight)
 
         contentContainer.frame = CGRect(x: 0, y: 0, width: contentWidth, height: contentHeight)
         cardsLayer.frame = contentContainer.bounds
@@ -634,16 +654,14 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
         mountedCardRange = nil
     }
 
-    private func cardHeightTier(for height: CGFloat, isPointInTime: Bool) -> Int {
-        let baseTier: Int
-        if height >= 78 { baseTier = 6 }
-        else if height >= 56 { baseTier = 5 }
-        else if height >= 40 { baseTier = 4 }
-        else if height >= 36 { baseTier = 3 }
-        else if height >= 32 { baseTier = 2 }
-        else if height >= 30 { baseTier = 1 }
-        else { baseTier = 0 }
-        return isPointInTime ? (baseTier + 10) : baseTier
+    private func cardMetrics(for size: CGSize, block: ScheduleTimelineBlock) -> ScheduleTimelineCardMetrics {
+        ScheduleTimelineEngine.cardMetrics(
+            blockHeight: Double(size.height),
+            blockWidth: Double(size.width),
+            hasRoom: !block.event.effectiveRoom.isEmpty,
+            hasAlias: !block.event.courseAlias.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            style: .ios
+        )
     }
 
     private func updateVisibleCardRangeAndFrames(forceReposition: Bool = false) {
@@ -670,22 +688,23 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
                     let frame = frameForBlock(block, columnIndex: colIndex)
                     if let existing = mountedCards[block.id] {
                         let needsRootUpdate = forceReposition
-                            || cardHeightTier(for: existing.lastBlockHeight, isPointInTime: existing.block.isPointInTime)
-                                != cardHeightTier(for: frame.height, isPointInTime: block.isPointInTime)
+                            || cardMetrics(for: existing.lastBlockSize, block: existing.block)
+                                != cardMetrics(for: frame.size, block: block)
                         if needsRootUpdate {
-                            existing.controller.rootView = makeCardView(block: block, blockHeight: frame.height)
+                            existing.controller.rootView = makeCardView(block: block, blockSize: frame.size)
                         }
                         existing.controller.view.frame = frame
                         mountedCards[block.id] = MountedCardEntry(
                             controller: existing.controller,
                             columnIndex: colIndex,
                             block: block,
-                            lastBlockHeight: frame.height
+                            lastBlockSize: frame.size
                         )
                     } else {
-                        let cardView = makeCardView(block: block, blockHeight: frame.height)
+                        let cardView = makeCardView(block: block, blockSize: frame.size)
                         let host = UIHostingController(rootView: cardView)
                         host.view.backgroundColor = .clear
+                        host.safeAreaRegions = []
                         host.view.frame = frame
                         addChild(host)
                         cardsLayer.addSubview(host.view)
@@ -694,7 +713,7 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
                             controller: host,
                             columnIndex: colIndex,
                             block: block,
-                            lastBlockHeight: frame.height
+                            lastBlockSize: frame.size
                         )
                     }
                 }
@@ -709,25 +728,26 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
             let frame = frameForBlock(entry.block, columnIndex: entry.columnIndex)
             entry.controller.view.frame = frame
             let needsRootUpdate = forceRootViewUpdate
-                || cardHeightTier(for: entry.lastBlockHeight, isPointInTime: entry.block.isPointInTime)
-                    != cardHeightTier(for: frame.height, isPointInTime: entry.block.isPointInTime)
+                || cardMetrics(for: entry.lastBlockSize, block: entry.block)
+                    != cardMetrics(for: frame.size, block: entry.block)
             if needsRootUpdate {
-                entry.controller.rootView = makeCardView(block: entry.block, blockHeight: frame.height)
+                entry.controller.rootView = makeCardView(block: entry.block, blockSize: frame.size)
             }
             mountedCards[id] = MountedCardEntry(
                 controller: entry.controller,
                 columnIndex: entry.columnIndex,
                 block: entry.block,
-                lastBlockHeight: frame.height
+                lastBlockSize: frame.size
             )
         }
     }
 
-    private func makeCardView(block: ScheduleTimelineBlock, blockHeight: CGFloat) -> IOSTimelineEventCard<MenuContent> {
+    private func makeCardView(block: ScheduleTimelineBlock, blockSize: CGSize) -> IOSTimelineEventCard<MenuContent> {
         let menuBuilder = self.contextMenuBuilder
         return IOSTimelineEventCard(
             block: block,
-            blockHeight: blockHeight,
+            blockWidth: blockSize.width,
+            blockHeight: blockSize.height,
             language: language,
             calendar: calendar,
             onSelect: { [weak self] in
@@ -786,7 +806,6 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         dragStartOffsetX = centerOffsetX
-        dragStartColumnIndex = bufferEachSide
     }
 
     func scrollViewWillEndDragging(
@@ -869,11 +888,10 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
     @objc private func handlePinch(_ recognizer: UIPinchGestureRecognizer) {
         switch recognizer.state {
         case .began:
-            isPinching = true
             pinchBaseHourHeight = hourHeight
             scrollView.panGestureRecognizer.isEnabled = false
         case .changed:
-            let newHeight = max(minHourHeight, min(maxHourHeight, pinchBaseHourHeight * recognizer.scale))
+            let newHeight = max(effectiveMinHourHeight, min(maxHourHeight, pinchBaseHourHeight * recognizer.scale))
             let oldHeight = hourHeight
             guard abs(newHeight - oldHeight) >= 0.05 else { return }
 
@@ -905,7 +923,6 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
                 syncDrawingProperties()
             }
         case .ended, .cancelled, .failed:
-            isPinching = false
             scrollView.panGestureRecognizer.isEnabled = true
             onCommitHourHeight?(Double(hourHeight))
         default:
@@ -1116,8 +1133,8 @@ private final class IOSTimelineHeaderColumnView: UIView {
 
 @MainActor
 private final class IOSTimeAxisDrawingView: UIView {
-    var startHour: Int = 5
-    var endHour: Int = 23
+    var startHour: Int = 0
+    var endHour: Int = 24
     var hourHeight: CGFloat = 58
     var gridTopInset: CGFloat = 12
     var verticalOffset: CGFloat = 0
@@ -1201,8 +1218,8 @@ private final class IOSTimeAxisDrawingView: UIView {
 
 @MainActor
 private final class IOSTimelineGridCanvasView: UIView {
-    var startHour: Int = 5
-    var endHour: Int = 23
+    var startHour: Int = 0
+    var endHour: Int = 24
     var hourHeight: CGFloat = 58
     var gridTopInset: CGFloat = 12
     var dayWidth: CGFloat = 100

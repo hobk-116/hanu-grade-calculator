@@ -98,17 +98,17 @@ struct ScheduleTimelineLayoutTests {
         #expect(layout.endHour == 24)
     }
 
-    @Test func hourBoundsAutoExpand() {
+    @Test func hourBoundsCoverFullDayByDefault() {
         let day = makeDate(day: 14)
         let normal = makeEvent(title: "Morning", start: makeDate(day: 14, hour: 7, minute: 10), end: makeDate(day: 14, hour: 9, minute: 15))
         let normalLayout = ScheduleTimelineEngine.buildWeekLayout(days: [day], events: [normal], calendar: calendar)
-        #expect(normalLayout.startHour == 5)
-        #expect(normalLayout.endHour == 23)
+        #expect(normalLayout.startHour == 0)
+        #expect(normalLayout.endHour == 24)
 
         let early = makeEvent(title: "Early", start: makeDate(day: 14, hour: 4, minute: 15), end: makeDate(day: 14, hour: 5, minute: 30))
         let late = makeEvent(title: "Late", start: makeDate(day: 14, hour: 22, minute: 45), end: makeDate(day: 14, hour: 23, minute: 30))
         let expandedLayout = ScheduleTimelineEngine.buildWeekLayout(days: [day], events: [early, late], calendar: calendar)
-        #expect(expandedLayout.startHour == 4)
+        #expect(expandedLayout.startHour == 0)
         #expect(expandedLayout.endHour == 24)
     }
 
@@ -257,6 +257,117 @@ struct ScheduleTimelineLayoutTests {
         #expect(clampedTop == 0)
     }
 
+    @Test func minimumHourHeightFitsViewportWithInsets() {
+        let fitMac = ScheduleTimelineEngine.minimumHourHeight(
+            viewportHeight: 620,
+            totalHours: 24,
+            gridTopInset: 12,
+            gridBottomInset: 24
+        )
+        #expect(abs(fitMac - (584.0 / 24.0)) < 1e-6)
+
+        let fitSmallIOS = ScheduleTimelineEngine.minimumHourHeight(
+            viewportHeight: 350,
+            totalHours: 24,
+            gridTopInset: 12,
+            gridBottomInset: 24,
+            floorHourHeight: 16
+        )
+        #expect(fitSmallIOS == 16)
+
+        let fitTall = ScheduleTimelineEngine.minimumHourHeight(
+            viewportHeight: 2000,
+            totalHours: 24,
+            gridTopInset: 12,
+            gridBottomInset: 24,
+            maxHourHeight: 58
+        )
+        #expect(fitTall == 58)
+
+        let fallback = ScheduleTimelineEngine.minimumHourHeight(
+            viewportHeight: 0,
+            totalHours: 24,
+            gridTopInset: 12,
+            gridBottomInset: 24,
+            fallbackHourHeight: 32
+        )
+        #expect(fallback == 32)
+    }
+
+    @Test func cardMetricsAdaptsLinesWithoutOverflow() {
+        let tinyIOS = ScheduleTimelineEngine.cardMetrics(blockHeight: 24, blockWidth: 105, hasRoom: true, hasAlias: true, style: .ios)
+        #expect(tinyIOS.showTime == false)
+        #expect(tinyIOS.showRoom == false)
+        #expect(tinyIOS.titleMode == .aliasOnly)
+        #expect(tinyIOS.titleLineLimit == 1)
+
+        let overlapIOS = ScheduleTimelineEngine.cardMetrics(blockHeight: 42, blockWidth: 52, hasRoom: false, hasAlias: true, style: .ios)
+        #expect(overlapIOS.titleMode == .aliasOnly)
+
+        let compactIOS = ScheduleTimelineEngine.cardMetrics(blockHeight: 42, blockWidth: 105, hasRoom: false, hasAlias: true, style: .ios)
+        #expect(compactIOS.showTime == true)
+        #expect(compactIOS.titleMode == .aliasWithCompact)
+        #expect(compactIOS.titleLineLimit == 2)
+
+        let midIOSNoRoom = ScheduleTimelineEngine.cardMetrics(blockHeight: 70, blockWidth: 105, hasRoom: false, hasAlias: true, style: .ios)
+        #expect(midIOSNoRoom.showTime == true)
+        #expect(midIOSNoRoom.showRoom == false)
+        #expect(midIOSNoRoom.titleMode == .aliasWithCompact)
+        #expect(midIOSNoRoom.titleLineLimit == 3)
+
+        let midIOSWithRoom = ScheduleTimelineEngine.cardMetrics(blockHeight: 70, blockWidth: 105, hasRoom: true, hasAlias: true, style: .ios)
+        #expect(midIOSWithRoom.showRoom == true)
+        #expect(midIOSWithRoom.inlineRoomWithTime == false)
+        #expect(midIOSWithRoom.titleLineLimit == 2)
+
+        let expandedHeightIOS = ScheduleTimelineEngine.cardMetrics(blockHeight: 80, blockWidth: 105, hasRoom: true, hasAlias: true, style: .ios)
+        #expect(expandedHeightIOS.titleMode == .fullTitle)
+
+        let wideOneDayIOS = ScheduleTimelineEngine.cardMetrics(blockHeight: 42, blockWidth: 330, hasRoom: true, hasAlias: true, style: .ios)
+        #expect(wideOneDayIOS.titleMode == .fullTitle)
+        #expect(wideOneDayIOS.showRoom == true)
+        #expect(wideOneDayIOS.inlineRoomWithTime == true)
+
+        let compactTitleItem = makeEvent(
+            title: "Computer Network (lecture 02)",
+            start: makeDate(day: 14, hour: 7, minute: 10),
+            end: makeDate(day: 14, hour: 9, minute: 15)
+        )
+        let aliasedItem = AcademicEventWithCourse(
+            semesterID: compactTitleItem.semesterID,
+            semesterName: compactTitleItem.semesterName,
+            courseID: compactTitleItem.courseID,
+            courseName: "Computer Network",
+            courseAlias: "CNE",
+            courseCode: compactTitleItem.courseCode,
+            defaultRoom: compactTitleItem.defaultRoom,
+            defaultShiftCode: compactTitleItem.defaultShiftCode,
+            event: compactTitleItem.event
+        )
+        #expect(aliasedItem.displayCompactTitle == "lecture 02")
+
+        for style in [ScheduleTimelineCardStyle.ios, .macos] {
+            for hasRoom in [false, true] {
+                for width in [52.0, 105.0, 330.0] {
+                    for height in stride(from: 24.0, through: 160.0, by: 6.0) {
+                        let m = ScheduleTimelineEngine.cardMetrics(
+                            blockHeight: height,
+                            blockWidth: width,
+                            hasRoom: hasRoom,
+                            hasAlias: true,
+                            style: style
+                        )
+                        let extraLines = (m.showTime ? 1 : 0) + (((m.showRoom && !m.inlineRoomWithTime) || m.showCourseTag) ? 1 : 0)
+                        let used = m.verticalPadding * 2
+                            + Double(m.titleLineLimit) * m.titleLineHeight
+                            + Double(extraLines) * (m.metaLineHeight + m.spacing)
+                        #expect(used <= height + 1e-6)
+                    }
+                }
+            }
+        }
+    }
+
     @Test func initialScrollCollisionAndZeroPaddedClockFormatting() {
         let day = makeDate(day: 17)
         let layout = ScheduleTimelineEngine.buildWeekLayout(days: [day], events: [], calendar: calendar)
@@ -270,8 +381,8 @@ struct ScheduleTimelineLayoutTests {
             now: now,
             calendar: calendar
         )
-        // Target is 15:25 (10h25m from 05:00 = 625pt)
-        #expect(abs(todayOffset - 625.0) < 1e-6)
+        // Target is 15:25 (15h25m from 00:00 = 925pt)
+        #expect(abs(todayOffset - 925.0) < 1e-6)
 
         let otherWeekOffset = ScheduleTimelineEngine.initialScrollOffsetY(
             layout: layout,
@@ -281,8 +392,8 @@ struct ScheduleTimelineLayoutTests {
             now: now,
             calendar: calendar
         )
-        // Target is 07:00 (2h from 05:00 = 120pt)
-        #expect(abs(otherWeekOffset - 120.0) < 1e-6)
+        // Target is 07:00 (7h from 00:00 = 420pt)
+        #expect(abs(otherWeekOffset - 420.0) < 1e-6)
 
         let currentMins = Double(16 * 60 + 10)
         #expect(ScheduleTimelineEngine.shouldHideHourLabel(hour: 16, currentMinutes: currentMins, hourHeight: 60))

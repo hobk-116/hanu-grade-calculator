@@ -63,12 +63,27 @@ final class MacTimelineRootView: NSView, NSPopoverDelegate {
     private let headerHeight: CGFloat = 38
     private let gridTopInset: CGFloat = 12
     private let gridBottomInset: CGFloat = 24
-    private let minHourHeight: CGFloat = 32
+    private let fallbackMinHourHeight: CGFloat = 32
+    private let floorHourHeight: CGFloat = 16
     private let maxHourHeight: CGFloat = 130
     private let defaultHourHeight: CGFloat = 58
+
+    private var effectiveMinHourHeight: CGFloat {
+        CGFloat(
+            ScheduleTimelineEngine.minimumHourHeight(
+                viewportHeight: Double(scrollView.contentView.bounds.height),
+                totalHours: timelineLayout.totalHours,
+                gridTopInset: Double(gridTopInset),
+                gridBottomInset: Double(gridBottomInset),
+                floorHourHeight: Double(floorHourHeight),
+                maxHourHeight: Double(defaultHourHeight),
+                fallbackHourHeight: Double(fallbackMinHourHeight)
+            )
+        )
+    }
     private let minGridViewportWidth: CGFloat = 620
 
-    private var timelineLayout = ScheduleTimelineWeekLayout(startHour: 5, endHour: 23, columns: [])
+    private var timelineLayout = ScheduleTimelineWeekLayout(startHour: 0, endHour: 24, columns: [])
     private var visibleCount: Int = 7
     private var bufferEachSide: Int = 7
     private var referenceDate: Date = Date()
@@ -162,7 +177,7 @@ final class MacTimelineRootView: NSView, NSPopoverDelegate {
         contextMenuBuilder: @escaping (AcademicEventWithCourse) -> AnyView,
         popoverContentBuilder: @escaping (MacTimelinePopoverRequest, @escaping () -> Void) -> AnyView
     ) {
-        self.hourHeight = max(32, min(130, initialHourHeight))
+        self.hourHeight = max(floorHourHeight, min(maxHourHeight, initialHourHeight))
         self.calendar = calendar
         self.language = language
         self.contextMenuBuilder = contextMenuBuilder
@@ -506,11 +521,15 @@ final class MacTimelineRootView: NSView, NSPopoverDelegate {
         let colWidth = dayWidth
         let totalCols = max(1, timelineLayout.columns.count)
         let contentWidth = CGFloat(totalCols) * colWidth
-        let contentHeight = max(bodyHeight, totalGridHeight)
 
         timeAxisView.frame = NSRect(x: 0, y: 0, width: timeAxisWidth, height: bodyHeight)
         scrollView.frame = NSRect(x: timeAxisWidth, y: 0, width: max(1, bounds.width - timeAxisWidth), height: bodyHeight)
         gridCanvasView.frame = scrollView.frame
+
+        if !didInitialAutoScroll {
+            hourHeight = max(effectiveMinHourHeight, hourHeight)
+        }
+        let contentHeight = max(bodyHeight, totalGridHeight)
 
         let currentOrigin = scrollView.contentView.bounds.origin
         documentContainer.frame = NSRect(x: 0, y: 0, width: contentWidth, height: contentHeight)
@@ -809,15 +828,12 @@ final class MacTimelineRootView: NSView, NSPopoverDelegate {
         mountedCardRange = nil
     }
 
-    private func cardHeightTier(for height: CGFloat, isPointInTime: Bool) -> Int {
-        let baseTier: Int
-        if height >= 76 { baseTier = 5 }
-        else if height >= 54 { baseTier = 4 }
-        else if height >= 36 { baseTier = 3 }
-        else if height >= 34 { baseTier = 2 }
-        else if height >= 30 { baseTier = 1 }
-        else { baseTier = 0 }
-        return isPointInTime ? (baseTier + 10) : baseTier
+    private func cardMetrics(for height: CGFloat, block: ScheduleTimelineBlock) -> ScheduleTimelineCardMetrics {
+        ScheduleTimelineEngine.cardMetrics(
+            blockHeight: Double(height),
+            hasRoom: !block.event.effectiveRoom.isEmpty,
+            style: .macos
+        )
     }
 
     private func updateVisibleCardRangeAndFrames(forceReposition: Bool = false) {
@@ -842,8 +858,8 @@ final class MacTimelineRootView: NSView, NSPopoverDelegate {
                     let frame = frameForBlock(block, columnIndex: colIndex)
                     if let existing = mountedCards[block.id] {
                         let needsRootUpdate = forceReposition
-                            || cardHeightTier(for: existing.lastBlockHeight, isPointInTime: existing.block.isPointInTime)
-                                != cardHeightTier(for: frame.height, isPointInTime: block.isPointInTime)
+                            || cardMetrics(for: existing.lastBlockHeight, block: existing.block)
+                                != cardMetrics(for: frame.height, block: block)
                         if needsRootUpdate {
                             existing.host.rootView = makeCardView(block: block, blockHeight: frame.height)
                         }
@@ -879,8 +895,8 @@ final class MacTimelineRootView: NSView, NSPopoverDelegate {
             let frame = frameForBlock(entry.block, columnIndex: entry.columnIndex)
             entry.host.frame = frame
             let needsRootUpdate = forceRootViewUpdate
-                || cardHeightTier(for: entry.lastBlockHeight, isPointInTime: entry.block.isPointInTime)
-                    != cardHeightTier(for: frame.height, isPointInTime: entry.block.isPointInTime)
+                || cardMetrics(for: entry.lastBlockHeight, block: entry.block)
+                    != cardMetrics(for: frame.height, block: entry.block)
             if needsRootUpdate {
                 entry.host.rootView = makeCardView(block: entry.block, blockHeight: frame.height)
             }
@@ -990,7 +1006,7 @@ final class MacTimelineRootView: NSView, NSPopoverDelegate {
             guard deltaY != 0 else { return }
             let direction: CGFloat = deltaY >= 0 ? 1 : -1
             let base = zoomAnimation?.target ?? hourHeight
-            let targetHeight = max(minHourHeight, min(maxHourHeight, (base / 4).rounded() * 4 + direction * 4))
+            let targetHeight = max(effectiveMinHourHeight, min(maxHourHeight, (base / 4).rounded() * 4 + direction * 4))
             zoomAnimation = (hourHeight, targetHeight, CACurrentMediaTime(), locationInWindow)
             ensureAuxiliaryDisplayLink()
         }
@@ -998,7 +1014,7 @@ final class MacTimelineRootView: NSView, NSPopoverDelegate {
 
     private func applyAnchoredZoom(factor: CGFloat, locationInWindow: NSPoint) {
         let oldHeight = hourHeight
-        let newHeight = max(minHourHeight, min(maxHourHeight, oldHeight * factor))
+        let newHeight = max(effectiveMinHourHeight, min(maxHourHeight, oldHeight * factor))
         guard abs(newHeight - oldHeight) >= 0.04 else { return }
 
         let clipView = scrollView.contentView
@@ -1817,8 +1833,8 @@ private final class MacTimelineHeaderColumnView: NSView {
 
 @MainActor
 private final class MacTimeAxisDrawingView: NSView {
-    var startHour: Int = 5
-    var endHour: Int = 23
+    var startHour: Int = 0
+    var endHour: Int = 24
     var hourHeight: CGFloat = 58
     var gridTopInset: CGFloat = 12
     var verticalOffset: CGFloat = 0
@@ -1894,8 +1910,8 @@ private final class MacTimeAxisDrawingView: NSView {
 
 @MainActor
 private final class MacTimelineGridCanvasView: NSView {
-    var startHour: Int = 5
-    var endHour: Int = 23
+    var startHour: Int = 0
+    var endHour: Int = 24
     var hourHeight: CGFloat = 58
     var gridTopInset: CGFloat = 12
     var dayWidth: CGFloat = 100

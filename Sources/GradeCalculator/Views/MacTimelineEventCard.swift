@@ -23,15 +23,17 @@ struct MacTimelineEventCard<MenuContent: View>: View {
         ScheduleTimelineEngine.formattedClockTimeRange(for: item.event, calendar: calendar)
     }
 
-    private var titleLineLimit: Int {
-        if blockHeight >= 76 { return 3 }
-        if blockHeight >= 34 { return 2 }
-        return 1
+    private var metrics: ScheduleTimelineCardMetrics {
+        ScheduleTimelineEngine.cardMetrics(
+            blockHeight: Double(blockHeight),
+            hasRoom: !item.effectiveRoom.isEmpty,
+            style: .macos
+        )
     }
 
     private var tooltipText: String {
         var parts = [
-            "\(item.displayCourseTag) · \(item.event.title)",
+            "\(item.displayCourseTag) - \(item.event.title)",
             timeRangeText
         ]
         if !item.effectiveRoom.isEmpty {
@@ -81,45 +83,68 @@ struct MacTimelineEventCard<MenuContent: View>: View {
         .accessibilityValue("\(timeRangeText)\(item.effectiveRoom.isEmpty ? "" : ", \(item.effectiveRoom)"), \(item.event.localizedStatusLabel(language: language))")
     }
 
-    private var standardContent: some View {
-        VStack(alignment: .leading, spacing: 1.5) {
-            Text(item.event.title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.primary)
-                .lineLimit(titleLineLimit)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
+    private var hasAlias: Bool {
+        !item.courseAlias.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
-            if blockHeight >= 30 {
+    private func titleText(fontSize: CGFloat) -> Text {
+        if hasAlias {
+            return Text(item.displayCourseTag)
+                .font(.system(size: fontSize, weight: .bold))
+                .foregroundStyle(kindColor)
+            + Text(" ")
+            + Text(item.displayCompactTitle)
+                .font(.system(size: fontSize, weight: .semibold))
+                .foregroundStyle(.primary)
+        }
+        return Text(item.event.title)
+            .font(.system(size: fontSize, weight: .semibold))
+            .foregroundStyle(.primary)
+    }
+
+    private var standardContent: some View {
+        let m = metrics
+        return VStack(alignment: .leading, spacing: m.spacing) {
+            titleText(fontSize: m.titleFontSize)
+                .lineLimit(m.titleLineLimit)
+                .allowsTightening(true)
+                .minimumScaleFactor(m.titleLineLimit == 1 ? 0.88 : 1.0)
+                .multilineTextAlignment(.leading)
+                .layoutPriority(1)
+
+            if m.showTime {
                 HStack(spacing: 4) {
                     if block.isPointInTime {
                         Image(systemName: item.event.kind.sfSymbol)
-                            .font(.system(size: 9, weight: .semibold))
+                            .font(.system(size: max(8, m.metaFontSize - 0.5), weight: .semibold))
                             .foregroundStyle(kindColor)
                     }
                     Text(timeRangeText)
-                        .font(.caption2)
+                        .font(.system(size: m.metaFontSize))
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .allowsTightening(true)
                 }
             }
 
-            if blockHeight >= 54, !item.effectiveRoom.isEmpty {
+            if m.showRoom {
                 Text(item.effectiveRoom)
-                    .font(.caption2)
+                    .font(.system(size: m.metaFontSize))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-            } else if blockHeight >= 76 {
+                    .allowsTightening(true)
+            } else if m.showCourseTag {
                 Text(item.displayCourseTag)
-                    .font(.caption2)
+                    .font(.system(size: m.metaFontSize))
                     .foregroundStyle(kindColor)
                     .lineLimit(1)
+                    .allowsTightening(true)
             }
 
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, blockHeight < 36 ? 2 : 4)
+        .padding(.horizontal, m.horizontalPadding)
+        .padding(.vertical, m.verticalPadding)
     }
 }

@@ -120,7 +120,6 @@ private final class NativeTimeWheelColumn: NSScrollView {
     private var wheelSnapTask: Task<Void, Never>?
     private var isInteracting = false
     private var isProgrammaticScroll = false
-    private var currentCommittedValue = 0
     private var selectedRow = 0
 
     var label: String {
@@ -243,7 +242,6 @@ private final class NativeTimeWheelColumn: NSScrollView {
         let clamped = min(count - 1, max(0, value))
         guard force || clamped != selectedRow else { return }
         selectedRow = clamped
-        currentCommittedValue = clamped
         scrollToRow(clamped, animated: false)
     }
 
@@ -252,7 +250,6 @@ private final class NativeTimeWheelColumn: NSScrollView {
         wheelSnapTask = nil
         let targetRow = isInteracting ? liveScrolledRow : selectedRow
         selectedRow = targetRow
-        currentCommittedValue = targetRow
         scrollToRow(targetRow, animated: false)
         isInteracting = false
         onSettle?()
@@ -328,7 +325,6 @@ private final class NativeTimeWheelColumn: NSScrollView {
         wheelSnapTask = nil
         let targetRow = liveScrolledRow
         selectedRow = targetRow
-        currentCommittedValue = targetRow
         let targetPoint = NSPoint(x: 0, y: CGFloat(targetRow) * rowHeight)
 
         if abs(contentView.bounds.origin.y - targetPoint.y) > 0.5 {
@@ -362,7 +358,6 @@ private final class NativeTimeWheelColumn: NSScrollView {
         let targetRow = min(count - 1, max(0, liveScrolledRow + rowOffset))
         isInteracting = true
         selectedRow = targetRow
-        currentCommittedValue = targetRow
         scrollToRow(targetRow, animated: true)
         isInteracting = false
         onSettle?()
@@ -389,7 +384,6 @@ private final class NativeTimeWheelColumn: NSScrollView {
     private func adjustBy(_ delta: Int) -> Bool {
         let next = min(count - 1, max(0, selectedRow + delta))
         selectedRow = next
-        currentCommittedValue = next
         scrollToRow(next, animated: true)
         onSettle?()
         return true

@@ -472,17 +472,6 @@ public enum NotionImportService {
                 continue
             }
 
-            let existingEvents = data.semesters[match.semesterIdx].courses[match.courseIdx].events
-            let isDuplicate = existingEvents.contains { existing in
-                existing.kind == importedEvent.kind &&
-                normalizedMatchKey(existing.title) == normalizedMatchKey(importedEvent.title) &&
-                calendar.isDate(existing.startDate, inSameDayAs: importedEvent.startDate)
-            }
-            if isDuplicate {
-                skippedDuplicateEvents += 1
-                continue
-            }
-
             var resolvedStart = importedEvent.startDate
             var resolvedEnd = importedEvent.endDate
             let course = data.semesters[match.semesterIdx].courses[match.courseIdx]
@@ -502,6 +491,17 @@ public enum NotionImportService {
                ) {
                 resolvedStart = interval.startDate
                 resolvedEnd = interval.endDate
+            }
+
+            let existingEvents = data.semesters[match.semesterIdx].courses[match.courseIdx].events
+            let isDuplicate = existingEvents.contains { existing in
+                existing.kind == importedEvent.kind &&
+                normalizedMatchKey(existing.title) == normalizedMatchKey(importedEvent.title) &&
+                existing.startDate == resolvedStart && existing.endDate == resolvedEnd
+            }
+            if isDuplicate {
+                skippedDuplicateEvents += 1
+                continue
             }
 
             let event = AcademicEvent(

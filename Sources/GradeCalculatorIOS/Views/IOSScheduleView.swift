@@ -34,7 +34,6 @@ private struct IOSScheduleDaySection: Identifiable {
     var id: Date { day }
     let day: Date
     let formattedTitle: String
-    let isToday: Bool
     let events: [AcademicEventWithCourse]
 }
 
@@ -125,7 +124,6 @@ struct IOSScheduleView: View {
             return IOSScheduleDaySection(
                 day: day,
                 formattedTitle: DashboardUI.formattedShortDate(day, language: key.language),
-                isToday: calendar.isDateInToday(day),
                 events: dayEvents
             )
         }

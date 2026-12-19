@@ -6,12 +6,9 @@ struct MacEventQuickPopover: View {
 
     let fixedCourseID: UUID?
     let editingEvent: AcademicEvent?
-    let initialKind: AcademicEventKind
-    let initialStartDate: Date
-    let initialEndDate: Date?
     let calendar: Calendar
     let onClose: () -> Void
-    let onExpandFullEditor: (UUID?, AcademicEventKind, Date, Date?) -> Void
+    let onExpandFullEditor: (UUID?, AcademicEvent) -> Void
 
     @State private var selectedCourseID: UUID?
     @State private var kind: AcademicEventKind
@@ -38,14 +35,11 @@ struct MacEventQuickPopover: View {
         initialEndDate: Date? = nil,
         calendar: Calendar = StudentDashboardEngine.hanuCalendar,
         onClose: @escaping () -> Void,
-        onExpandFullEditor: @escaping (UUID?, AcademicEventKind, Date, Date?) -> Void
+        onExpandFullEditor: @escaping (UUID?, AcademicEvent) -> Void
     ) {
         self.store = store
         self.fixedCourseID = fixedCourseID
         self.editingEvent = editingEvent
-        self.initialKind = initialKind
-        self.initialStartDate = initialStartDate
-        self.initialEndDate = initialEndDate
         self.calendar = calendar
         self.onClose = onClose
         self.onExpandFullEditor = onExpandFullEditor
@@ -245,7 +239,20 @@ struct MacEventQuickPopover: View {
 
             Button {
                 let resolvedEnd: Date? = (kind != .deadline && hasEndDate) ? max(endDate, startDate) : nil
-                onExpandFullEditor(selectedCourseID, kind, startDate, resolvedEnd)
+                var draft = editingEvent ?? AcademicEvent(title: title, kind: kind, startDate: startDate)
+                draft.title = title
+                draft.kind = kind
+                draft.startDate = startDate
+                draft.endDate = resolvedEnd
+                draft.roomOverride = roomOverride
+                draft.submissionPlatform = submissionPlatform
+                draft.attendanceStatus = attendanceStatus
+                draft.exemptFromAttendancePenalty = exemptFromAttendancePenalty
+                draft.submissionStatus = submissionStatus
+                draft.examStatus = examStatus
+                draft.externalLink = externalLink
+                draft.notes = notes
+                onExpandFullEditor(selectedCourseID, draft)
             } label: {
                 Image(systemName: "arrow.up.left.and.arrow.down.right")
                     .font(.system(size: 11, weight: .semibold))

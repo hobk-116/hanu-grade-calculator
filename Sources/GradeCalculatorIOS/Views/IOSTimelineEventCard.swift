@@ -3,6 +3,7 @@ import GradeCalculatorCore
 
 struct IOSTimelineEventCard<MenuContent: View>: View {
     let block: ScheduleTimelineBlock
+    let blockWidth: CGFloat
     let blockHeight: CGFloat
     let language: AppLanguage
     let calendar: Calendar
@@ -22,10 +23,14 @@ struct IOSTimelineEventCard<MenuContent: View>: View {
         ScheduleTimelineEngine.formattedClockTimeRange(for: item.event, calendar: calendar)
     }
 
-    private var titleLineLimit: Int {
-        if blockHeight >= 78 { return 3 }
-        if blockHeight >= 40 { return 2 }
-        return 1
+    private var metrics: ScheduleTimelineCardMetrics {
+        ScheduleTimelineEngine.cardMetrics(
+            blockHeight: Double(blockHeight),
+            blockWidth: Double(blockWidth),
+            hasRoom: !item.effectiveRoom.isEmpty,
+            hasAlias: hasAlias,
+            style: .ios
+        )
     }
 
     var body: some View {
@@ -65,40 +70,78 @@ struct IOSTimelineEventCard<MenuContent: View>: View {
         .accessibilityValue("\(timeRangeText)\(item.effectiveRoom.isEmpty ? "" : ", \(item.effectiveRoom)"), \(item.event.localizedStatusLabel(language: language))")
     }
 
-    private var standardContent: some View {
-        VStack(alignment: .leading, spacing: 1.5) {
-            Text(item.event.title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.primary)
-                .lineLimit(titleLineLimit)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
+    private var hasAlias: Bool {
+        !item.courseAlias.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
-            if blockHeight >= 30 {
+    private func titleText(fontSize: CGFloat, mode: ScheduleTimelineTitleMode) -> Text {
+        switch mode {
+        case .aliasOnly:
+            return Text(item.displayCourseTag)
+                .font(.system(size: fontSize, weight: .bold))
+                .foregroundStyle(kindColor)
+        case .aliasWithCompact:
+            return Text(item.displayCourseTag)
+                .font(.system(size: fontSize, weight: .bold))
+                .foregroundStyle(kindColor)
+            + Text(" ")
+            + Text(item.displayCompactTitle)
+                .font(.system(size: fontSize, weight: .semibold))
+                .foregroundStyle(.primary)
+        case .fullTitle:
+            return Text(item.event.title)
+                .font(.system(size: fontSize, weight: .semibold))
+                .foregroundStyle(.primary)
+        }
+    }
+
+    private var standardContent: some View {
+        let m = metrics
+        return VStack(alignment: .leading, spacing: m.spacing) {
+            titleText(fontSize: m.titleFontSize, mode: m.titleMode)
+                .lineLimit(m.titleLineLimit)
+                .allowsTightening(true)
+                .minimumScaleFactor(m.titleLineLimit == 1 ? 0.85 : 1.0)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+
+            if m.showTime {
                 HStack(spacing: 4) {
                     if block.isPointInTime {
                         Image(systemName: item.event.kind.sfSymbol)
-                            .font(.system(size: 9, weight: .semibold))
+                            .font(.system(size: max(8, m.metaFontSize - 0.5), weight: .semibold))
                             .foregroundStyle(kindColor)
                     }
                     Text(timeRangeText)
-                        .font(.caption2)
+                        .font(.system(size: m.metaFontSize))
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .allowsTightening(true)
+
+                    if m.inlineRoomWithTime {
+                        MetaSeparatorBar(color: kindColor, height: max(7, m.metaFontSize - 1))
+                        Text(item.effectiveRoom)
+                            .font(.system(size: m.metaFontSize))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .allowsTightening(true)
+                    }
                 }
             }
 
-            if blockHeight >= 56, !item.effectiveRoom.isEmpty {
+            if m.showRoom && !m.inlineRoomWithTime {
                 Text(item.effectiveRoom)
-                    .font(.caption2)
+                    .font(.system(size: m.metaFontSize))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    .allowsTightening(true)
             }
 
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 5)
-        .padding(.vertical, blockHeight < 36 ? 2 : 4)
+        .padding(.horizontal, m.horizontalPadding)
+        .padding(.vertical, m.verticalPadding)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
