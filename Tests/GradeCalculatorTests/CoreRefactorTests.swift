@@ -3,6 +3,57 @@ import Testing
 @testable import GradeCalculatorCore
 
 @Suite struct CoreRefactorTests {
+    @Test func torchRequestTrackerRejectsStaleResultsAndAllowsRetry() throws {
+        var tracker = TorchRequestTracker()
+        func begin(_ enabled: Bool) -> Int? { tracker.begin(enabled: enabled) }
+        func complete(_ id: Int, actual: Bool) -> Bool { tracker.complete(id, actual: actual) }
+        let first = try #require(begin(true))
+        #expect(complete(first, actual: false))
+        #expect(tracker.requested == false)
+        #expect(begin(false) == nil)
+        let retry = try #require(begin(true))
+        #expect(!complete(first, actual: false))
+        #expect(complete(retry, actual: true))
+        #expect(tracker.requested == true)
+        let off = try #require(begin(false))
+        #expect(complete(off, actual: true))
+        #expect(tracker.requested == true)
+        let pending = try #require(begin(false))
+        tracker.invalidate()
+        #expect(!complete(pending, actual: false))
+        #expect(tracker.requested == nil)
+        #expect(begin(false) != nil)
+    }
+
+    @Test func settingsDraftsMergeStoreChanges() throws {
+        let base = StudentProfile(fullName: "A", studentID: "1", className: "Old")
+        var latest = base
+        latest.className = "New"
+        latest.fullName = "Remote"
+        #expect(SettingsDraftMerge.profile(base: base, draft: base, latest: latest) == latest)
+        var draft = base
+        draft.fullName = "Edited"
+        let profile = SettingsDraftMerge.profile(base: base, draft: draft, latest: latest)
+        #expect(profile.fullName == "Edited")
+        #expect(profile.className == "New")
+
+        let baseTracks = DepartmentShiftTrack.defaultTracks
+        var latestTracks = baseTracks
+        latestTracks[0].slots[0].startMinute = 42
+        latestTracks[0].slots.removeLast()
+        latestTracks.reverse()
+        #expect(SettingsDraftMerge.tracks(base: baseTracks, draft: baseTracks, latest: latestTracks) == latestTracks)
+        var draftTracks = baseTracks
+        draftTracks[0].slots[0].endMinute = 13
+        draftTracks[0].slots[1].endMinute = 17
+        let merged = SettingsDraftMerge.tracks(base: baseTracks, draft: draftTracks, latest: latestTracks)
+        let track = try #require(merged.first { $0.id == baseTracks[0].id })
+        #expect(track.slots.count == baseTracks[0].slots.count - 1)
+        #expect(track.slots[0].startMinute == 42)
+        #expect(track.slots[0].endMinute == 13)
+        #expect(track.slots[1].endMinute == 17)
+    }
+
     @Test @MainActor func preferredDeltaAndSkippedPrerelease() async throws {
         let suite = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))
@@ -23,6 +74,41 @@ import Testing
         #expect(checker.hasUnignoredUpdate)
         checker.skipVersion(release.version.releaseString)
         #expect(checker.hasUnignoredUpdate == false)
+    }
+
+    @Test @MainActor func preferredDeltaRequiresExactSourceRelease() throws {
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let url = AppReleaseConfig.releasesPageURL
+        let target = try #require(AppVersion(parsing: "0.3.0"))
+        func delta(_ version: String, build: Int? = nil) -> DeltaUpdateArtifact {
+            DeltaUpdateArtifact(fromVersion: version, fromBuild: build, filename: "\(version)-\(build ?? 0)", url: url, size: 1)
+        }
+        func release(_ deltas: [DeltaUpdateArtifact]) -> ReleaseUpdateInfo {
+            ReleaseUpdateInfo(version: target, tagName: "v0.3.0", title: "", notes: "", releasePageURL: url, macDeltas: deltas)
+        }
+        let beta2 = delta("0.2.0-beta.2")
+        let beta1 = delta("0.2.0-beta.1")
+        let stable = delta("0.2.0")
+        let betaChecker = AppUpdateChecker(userDefaults: defaults, client: SingleReleaseClient(release: release([])), currentVersion: try #require(AppVersion(parsing: "0.2.0-beta.2", build: 7)))
+        for wrong in [stable, beta1] {
+            #expect(betaChecker.preferredMacDelta(for: release([wrong, beta2])) == beta2)
+            #expect(betaChecker.preferredMacDelta(for: release([beta2, wrong])) == beta2)
+            #expect(betaChecker.preferredMacDelta(for: release([wrong])) == nil)
+        }
+        let stableChecker = AppUpdateChecker(userDefaults: defaults, client: SingleReleaseClient(release: release([])), currentVersion: try #require(AppVersion(parsing: "0.2.0", build: 7)))
+        #expect(stableChecker.preferredMacDelta(for: release([beta2, stable])) == stable)
+        #expect(stableChecker.preferredMacDelta(for: release([stable, beta2])) == stable)
+        #expect(stableChecker.preferredMacDelta(for: release([beta2])) == nil)
+
+        let exactBuild = delta("0.2.0-beta.2", build: 7)
+        for wrongExactBuild in [delta("0.2.0", build: 7), delta("0.2.0-beta.1", build: 7)] {
+            #expect(betaChecker.preferredMacDelta(for: release([wrongExactBuild, beta2])) == beta2)
+            #expect(betaChecker.preferredMacDelta(for: release([beta2, wrongExactBuild])) == beta2)
+        }
+        #expect(betaChecker.preferredMacDelta(for: release([beta2, exactBuild])) == exactBuild)
+        #expect(betaChecker.preferredMacDelta(for: release([exactBuild, beta2])) == exactBuild)
     }
 
     @Test(arguments: [
@@ -104,9 +190,9 @@ import Testing
         let hint = try #require(GradeCalculatorEngine.calculateGamify(xp: 0, preset: preset).gradeAHint)
         let number = hint
             .replacingOccurrences(of: "Cần ", with: "")
-            .replacingOccurrences(of: " exp nữa để đạt A", with: "")
+            .replacingOccurrences(of: " EXP nữa để đạt A", with: "")
             .replacingOccurrences(of: "Need ", with: "")
-            .replacingOccurrences(of: " more XP for A", with: "")
+            .replacingOccurrences(of: " more EXP for A", with: "")
         let xp = try #require(GradeFormatter.parseNumber(number))
         #expect(xp > 800_000)
         #expect(GradeCalculatorEngine.calculateGamify(xp: xp, preset: preset).grade >= 8.5)
