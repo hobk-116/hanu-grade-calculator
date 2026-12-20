@@ -24,6 +24,9 @@ struct MacEventQuickPopover: View {
     @State private var examStatus: ExamStatus
     @State private var externalLink: String
     @State private var notes: String
+    @State private var showBulkScopeDialog = false
+    @State private var pendingUpdatedEvent: AcademicEvent?
+    @State private var pendingFollowingCount = 0
     @FocusState private var isTitleFocused: Bool
 
     init(
@@ -194,6 +197,29 @@ struct MacEventQuickPopover: View {
                 .padding(.vertical, 10)
         }
         .frame(width: 318)
+        .confirmationDialog(
+            store.L("Áp dụng thay đổi lịch học", "Apply Schedule Change"),
+            isPresented: $showBulkScopeDialog,
+            titleVisibility: .visible
+        ) {
+            Button(store.L("Chỉ buổi này", "This Session Only")) {
+                if let pendingUpdatedEvent, let editingEvent, let courseID = selectedCourseID {
+                    store.updateEventWithScope(courseID: courseID, original: editingEvent, updated: pendingUpdatedEvent, scope: .thisOnly, calendar: calendar)
+                }
+                pendingUpdatedEvent = nil
+                onClose()
+            }
+            Button(store.L("Buổi này và \(pendingFollowingCount) buổi sau", "This & \(pendingFollowingCount) Following Sessions")) {
+                if let pendingUpdatedEvent, let editingEvent, let courseID = selectedCourseID {
+                    store.updateEventWithScope(courseID: courseID, original: editingEvent, updated: pendingUpdatedEvent, scope: .thisAndFollowing, calendar: calendar)
+                }
+                pendingUpdatedEvent = nil
+                onClose()
+            }
+            Button(store.L("Hủy", "Cancel"), role: .cancel) {
+                pendingUpdatedEvent = nil
+            }
+        }
         .onAppear {
             if editingEvent == nil {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
@@ -513,11 +539,246 @@ struct MacEventQuickPopover: View {
             isManuallyEdited: true,
             updatedAt: Date()
         )
-        if editingEvent != nil {
+        if let editingEvent {
+            let followingCount = store.followingSameKindSessionCount(courseID: courseID, event: editingEvent)
+            if editingEvent.kind.isAttendanceTracked &&
+                followingCount > 0 &&
+                StudentDashboardEngine.hasScheduleChanges(from: editingEvent, to: event) {
+                pendingUpdatedEvent = event
+                pendingFollowingCount = followingCount
+                showBulkScopeDialog = true
+                return
+            }
             store.updateEvent(courseID: courseID, event: event, markManuallyEdited: true)
         } else {
             store.addEvent(toCourseID: courseID, event: event)
         }
         onClose()
+    }
+}
+
+struct MacCalendarAllDayEventPopover: View {
+    @Bindable var store: GradeStore
+    let editingEvent: CalendarAllDayEvent?
+    let calendar: Calendar
+    let onClose: () -> Void
+    let onSavedHoliday: (CalendarAllDayEvent) -> Void
+
+    @State private var title: String
+    @State private var startDate: Date
+    @State private var endDate: Date
+    @State private var colorHex: String
+    @State private var isHoliday: Bool
+    @State private var notes: String
+    @FocusState private var isTitleFocused: Bool
+
+    init(
+        store: GradeStore,
+        editingEvent: CalendarAllDayEvent? = nil,
+        initialStartDate: Date,
+        initialEndDate: Date? = nil,
+        calendar: Calendar = StudentDashboardEngine.hanuCalendar,
+        onClose: @escaping () -> Void,
+        onSavedHoliday: @escaping (CalendarAllDayEvent) -> Void = { _ in }
+    ) {
+        self.store = store
+        self.editingEvent = editingEvent
+        self.calendar = calendar
+        self.onClose = onClose
+        self.onSavedHoliday = onSavedHoliday
+
+        let resolvedStart = calendar.startOfDay(for: editingEvent?.startDate ?? initialStartDate)
+        let resolvedEnd = max(resolvedStart, calendar.startOfDay(for: editingEvent?.endDate ?? initialEndDate ?? resolvedStart))
+        _title = State(initialValue: editingEvent?.title ?? "")
+        _startDate = State(initialValue: resolvedStart)
+        _endDate = State(initialValue: resolvedEnd)
+        _isHoliday = State(initialValue: editingEvent?.isHoliday ?? false)
+        _colorHex = State(initialValue: editingEvent?.colorHex ?? CalendarAllDayEvent.defaultEventColorHex)
+        _notes = State(initialValue: editingEvent?.notes ?? "")
+    }
+
+    private var canSave: Bool {
+        !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: isHoliday ? "calendar.badge.clock" : "calendar")
+                    .foregroundStyle(Color(hex: colorHex))
+                Text(editingEvent == nil
+                     ? store.L("Sự kiện cả ngày mới", "New All-Day Event")
+                     : store.L("Sửa sự kiện cả ngày", "Edit All-Day Event"))
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
+            .padding(.bottom, 8)
+
+            TextField(
+                isHoliday
+                    ? store.L("Ví dụ: Nghỉ Tết Nguyên đán", "e.g. Lunar New Year Break")
+                    : store.L("Tên sự kiện cả ngày", "All-day event title"),
+                text: $title
+            )
+            .textFieldStyle(.plain)
+            .font(.callout.weight(.medium))
+            .focused($isTitleFocused)
+            .onSubmit {
+                if canSave { saveEvent() }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(Color.primary.opacity(0.06), in: .rect(cornerRadius: 7))
+            .overlay {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(isTitleFocused ? 0.24 : 0.10), lineWidth: 1)
+            }
+            .padding(.horizontal, 14)
+            .padding(.bottom, 10)
+
+            Divider().opacity(0.45)
+
+            VStack(alignment: .leading, spacing: 8) {
+                LabeledContent(store.L("Từ ngày", "From")) {
+                    MacModernDatePicker(
+                        selection: Binding(
+                            get: { startDate },
+                            set: { newStart in
+                                let norm = calendar.startOfDay(for: newStart)
+                                startDate = norm
+                                if endDate < norm { endDate = norm }
+                            }
+                        ),
+                        includesTime: false,
+                        language: store.language
+                    )
+                }
+
+                LabeledContent(store.L("Đến hết ngày", "Through")) {
+                    MacModernDatePicker(
+                        selection: $endDate,
+                        minimumDate: startDate,
+                        includesTime: false,
+                        language: store.language
+                    )
+                }
+
+                LabeledContent(store.L("Màu nhãn", "Color")) {
+                    HStack(spacing: 6) {
+                        ForEach(CalendarAllDayEvent.presetColors, id: \.hex) { preset in
+                            let selected = colorHex.caseInsensitiveCompare(preset.hex) == .orderedSame
+                            Button {
+                                colorHex = preset.hex
+                            } label: {
+                                Circle()
+                                    .fill(Color(hex: preset.hex))
+                                    .frame(width: 16, height: 16)
+                                    .overlay {
+                                        if selected {
+                                            Circle().strokeBorder(Color.primary, lineWidth: 1.5).padding(-2)
+                                        }
+                                    }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(store.language.pick(preset.nameVI, preset.nameEN))
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+
+            Divider().opacity(0.45)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Toggle(store.L("Đánh dấu là Ngày nghỉ lễ / Tết", "Mark as Holiday / Break"), isOn: Binding(
+                    get: { isHoliday },
+                    set: { newValue in
+                        isHoliday = newValue
+                        if editingEvent == nil {
+                            colorHex = newValue ? CalendarAllDayEvent.defaultHolidayColorHex : CalendarAllDayEvent.defaultEventColorHex
+                        }
+                    }
+                ))
+                .font(.callout.weight(.medium))
+
+                Text(store.L(
+                    "Tự động né các ngày này khi sinh hoặc dời lịch học.",
+                    "Automatically skips these days when generating or shifting classes."
+                ))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+                TextField(store.L("Ghi chú", "Notes"), text: $notes, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .font(.callout)
+                    .lineLimit(1...3)
+                    .padding(.top, 2)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+
+            Divider().opacity(0.45)
+
+            HStack {
+                if let editingEvent {
+                    Button(store.L("Xóa", "Delete"), role: .destructive) {
+                        store.deleteCalendarAllDayEvent(id: editingEvent.id)
+                        onClose()
+                    }
+                    .buttonStyle(.borderless)
+                    .controlSize(.small)
+                    .foregroundStyle(.red)
+                }
+                Spacer()
+                Button(store.L("Hủy", "Cancel"), action: onClose)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .keyboardShortcut(.cancelAction)
+
+                Button(editingEvent == nil ? store.L("Thêm", "Add") : store.L("Lưu", "Save")) {
+                    saveEvent()
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .keyboardShortcut(.defaultAction)
+                .disabled(!canSave)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+        }
+        .frame(width: 320)
+        .onAppear {
+            if editingEvent == nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                    isTitleFocused = true
+                }
+            }
+        }
+    }
+
+    private func saveEvent() {
+        let saved = CalendarAllDayEvent(
+            id: editingEvent?.id ?? UUID(),
+            title: title.trimmingCharacters(in: .whitespacesAndNewlines),
+            startDate: startDate,
+            endDate: max(startDate, endDate),
+            colorHex: colorHex,
+            isHoliday: isHoliday,
+            notes: notes.trimmingCharacters(in: .whitespacesAndNewlines),
+            updatedAt: Date(),
+            calendar: calendar
+        )
+        if editingEvent != nil {
+            store.updateCalendarAllDayEvent(saved, calendar: calendar)
+        } else {
+            store.addCalendarAllDayEvent(saved, calendar: calendar)
+        }
+        onClose()
+        if saved.isHoliday {
+            onSavedHoliday(saved)
+        }
     }
 }

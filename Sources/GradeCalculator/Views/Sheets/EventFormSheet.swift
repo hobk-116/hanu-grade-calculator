@@ -25,6 +25,9 @@ struct EventFormSheet: View {
     @State private var notes: String
     @State private var checklist: [EventChecklistItem]
     @State private var newChecklistTitle: String = ""
+    @State private var showBulkScopeDialog = false
+    @State private var pendingUpdatedEvent: AcademicEvent?
+    @State private var pendingFollowingCount = 0
 
     private var allCourses: [(semester: Semester, course: Course)] {
         store.data.semesters.flatMap { sem in
@@ -278,6 +281,29 @@ struct EventFormSheet: View {
             .padding(.vertical, 12)
         }
         .frame(width: 540, height: 600)
+        .confirmationDialog(
+            store.L("Áp dụng thay đổi lịch học", "Apply Schedule Change"),
+            isPresented: $showBulkScopeDialog,
+            titleVisibility: .visible
+        ) {
+            Button(store.L("Chỉ buổi này", "This Session Only")) {
+                if let pendingUpdatedEvent, let editingEvent, let courseID = selectedCourseID {
+                    store.updateEventWithScope(courseID: courseID, original: editingEvent, updated: pendingUpdatedEvent, scope: .thisOnly)
+                }
+                pendingUpdatedEvent = nil
+                dismiss()
+            }
+            Button(store.L("Buổi này và \(pendingFollowingCount) buổi sau", "This & \(pendingFollowingCount) Following Sessions")) {
+                if let pendingUpdatedEvent, let editingEvent, let courseID = selectedCourseID {
+                    store.updateEventWithScope(courseID: courseID, original: editingEvent, updated: pendingUpdatedEvent, scope: .thisAndFollowing)
+                }
+                pendingUpdatedEvent = nil
+                dismiss()
+            }
+            Button(store.L("Hủy", "Cancel"), role: .cancel) {
+                pendingUpdatedEvent = nil
+            }
+        }
     }
 
     private var placeholderForKind: String {
@@ -332,7 +358,16 @@ struct EventFormSheet: View {
             isManuallyEdited: true,
             updatedAt: Date()
         )
-        if editingEvent != nil {
+        if let editingEvent {
+            let followingCount = store.followingSameKindSessionCount(courseID: courseID, event: editingEvent)
+            if editingEvent.kind.isAttendanceTracked &&
+                followingCount > 0 &&
+                StudentDashboardEngine.hasScheduleChanges(from: editingEvent, to: event) {
+                pendingUpdatedEvent = event
+                pendingFollowingCount = followingCount
+                showBulkScopeDialog = true
+                return
+            }
             store.updateEvent(courseID: courseID, event: event, markManuallyEdited: true)
         } else {
             store.addEvent(toCourseID: courseID, event: event)

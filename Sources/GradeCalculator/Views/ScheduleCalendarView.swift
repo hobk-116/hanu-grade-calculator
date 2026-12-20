@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import GradeCalculatorCore
 
 private enum ScheduleDisplayMode: String, CaseIterable, Identifiable {
@@ -15,6 +16,12 @@ private enum ScheduleDisplayMode: String, CaseIterable, Identifiable {
         case .list: return language.pick("Danh sách", "List")
         }
     }
+}
+
+private struct MacScheduleEventsKey: Equatable {
+    let dataRevision: UInt64
+    let semesterID: UUID?
+    let filter: ScheduleEventFilter
 }
 
 private struct MacScheduleCacheKey: Equatable {
@@ -37,6 +44,42 @@ private struct MacScheduleDerivedSnapshot {
     let events: [AcademicEventWithCourse]
     let eventsByDay: [Date: [AcademicEventWithCourse]]
     let groupedDays: [MacScheduleDaySection]
+}
+
+@MainActor
+private final class MacScheduleEventsCacheBox {
+    var key: MacScheduleEventsKey?
+    var events: [AcademicEventWithCourse] = []
+}
+
+@MainActor
+private final class MacScheduleSnapshotCacheBox {
+    var snapshot: MacScheduleDerivedSnapshot?
+}
+
+private final class MacClosureMenuItem: NSMenuItem {
+    private let handler: () -> Void
+
+    init(title: String, symbolName: String? = nil, isSelected: Bool = false, handler: @escaping () -> Void) {
+        self.handler = handler
+        super.init(title: title, action: #selector(invoke), keyEquivalent: "")
+        self.target = self
+        if let symbolName {
+            self.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: title)
+        }
+        if isSelected {
+            self.state = .on
+        }
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    @objc private func invoke() {
+        handler()
+    }
 }
 
 private struct FullEditorTarget: Identifiable {
@@ -65,7 +108,21 @@ struct ScheduleCalendarView: View {
     @State private var fullEditorTarget: FullEditorTarget?
     @State private var scrollToNowTrigger = 0
     @State private var listScrollToTodayTrigger = 0
-    @State private var cachedSnapshot: MacScheduleDerivedSnapshot?
+    @State private var eventsCacheBox = MacScheduleEventsCacheBox()
+    @State private var snapshotCacheBox = MacScheduleSnapshotCacheBox()
+    @State private var zoomCommand: MacTimelineZoomCommand?
+    @State private var zoomCommandCounter = 0
+    @State private var allDaySheetTarget: AllDaySheetTarget?
+    @State private var shiftWeekTarget: AcademicEventWithCourse?
+    @State private var pendingHolidayConflict: (holiday: CalendarAllDayEvent, summary: HolidayConflictSummary)?
+    @State private var shiftFeedbackMessage: String?
+
+    private struct AllDaySheetTarget: Identifiable {
+        let id = UUID()
+        let editingEvent: CalendarAllDayEvent?
+        let initialStartDate: Date
+        let initialEndDate: Date
+    }
 
     private var weekLayoutStyle: ScheduleWeekLayoutStyle {
         get { ScheduleWeekLayoutStyle(rawValue: weekLayoutStyleRaw) ?? .timeline }
@@ -89,6 +146,14 @@ struct ScheduleCalendarView: View {
         )
     }
 
+    private var currentEventsKey: MacScheduleEventsKey {
+        MacScheduleEventsKey(
+            dataRevision: store.mutationGeneration,
+            semesterID: selectedSemesterID,
+            filter: eventFilter
+        )
+    }
+
     private var currentCacheKey: MacScheduleCacheKey {
         MacScheduleCacheKey(
             dataRevision: store.mutationGeneration,
@@ -99,19 +164,28 @@ struct ScheduleCalendarView: View {
         )
     }
 
-    private var snapshot: MacScheduleDerivedSnapshot {
-        if let cachedSnapshot, cachedSnapshot.key == currentCacheKey {
-            return cachedSnapshot
-        }
-        return buildSnapshot(for: currentCacheKey)
-    }
-
     private var filteredEvents: [AcademicEventWithCourse] {
-        snapshot.events
+        let key = currentEventsKey
+        if eventsCacheBox.key == key {
+            return eventsCacheBox.events
+        }
+        let events = store.scheduleEvents(semesterID: key.semesterID, filter: key.filter)
+        eventsCacheBox.key = key
+        eventsCacheBox.events = events
+        return events
     }
 
-    private func buildSnapshot(for key: MacScheduleCacheKey) -> MacScheduleDerivedSnapshot {
-        let events = store.scheduleEvents(semesterID: key.semesterID, filter: key.filter)
+    private var snapshot: MacScheduleDerivedSnapshot {
+        let key = currentCacheKey
+        if let cached = snapshotCacheBox.snapshot, cached.key == key {
+            return cached
+        }
+        let built = buildSnapshot(for: key, events: filteredEvents)
+        snapshotCacheBox.snapshot = built
+        return built
+    }
+
+    private func buildSnapshot(for key: MacScheduleCacheKey, events: [AcademicEventWithCourse]) -> MacScheduleDerivedSnapshot {
         var byDay: [Date: [AcademicEventWithCourse]] = [:]
         byDay.reserveCapacity(max(16, events.count / 2))
         for item in events {
@@ -141,14 +215,12 @@ struct ScheduleCalendarView: View {
         )
     }
 
-    private func refreshSnapshot() {
-        cachedSnapshot = buildSnapshot(for: currentCacheKey)
-    }
-
     var body: some View {
-        let activeSnapshot = snapshot
+        let events = filteredEvents
+        let isTimelineMode = displayMode == .week && weekLayoutStyle == .timeline
+        let activeSnapshot: MacScheduleDerivedSnapshot? = isTimelineMode ? nil : snapshot
         VStack(spacing: 0) {
-            unifiedTopBar(snapshot: activeSnapshot)
+            unifiedTopBar(eventCount: events.count)
                 .padding(.horizontal, DesignTokens.spaceM)
                 .padding(.vertical, 8)
 
@@ -156,29 +228,43 @@ struct ScheduleCalendarView: View {
                 Divider()
             }
 
-            if displayMode == .week && weekLayoutStyle == .timeline {
+            if isTimelineMode {
                 MacWeekTimelineView(
                     store: store,
                     days: weekDays,
-                    events: activeSnapshot.events,
+                    events: events,
+                    calendarEvents: store.data.calendarEvents,
                     dataRevision: store.mutationGeneration,
                     filterKey: eventFilter,
                     semesterKey: selectedSemesterID,
                     calendar: calendar,
                     scrollToNowTrigger: scrollToNowTrigger,
-                    onShiftDays: { shiftWeekWindow(by: $0) },
+                    zoomCommand: zoomCommand,
+                    onVisibleStartDayChanged: { newStart in
+                        let normalized = calendar.startOfDay(for: newStart)
+                        weekStartDate = normalized
+                        anchorDate = normalized
+                        selectedWeekDay = normalized
+                    },
+                    onMoveOrResizeEvent: { courseID, originalEvent, newStart, newEnd in
+                        var updated = originalEvent
+                        updated.startDate = newStart
+                        updated.endDate = newEnd
+                        store.updateEvent(courseID: courseID, event: updated, markManuallyEdited: true)
+                    },
+                    nativeContextMenuProvider: { makeNativeEventContextMenu(for: $0) },
                     contextMenuBuilder: { eventQuickContextMenu($0) },
                     popoverContentBuilder: { request, closePopover in
                         quickPopoverContent(for: request, onClose: closePopover)
                     }
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if displayMode == .list {
+            } else if displayMode == .list, let activeSnapshot {
                 listScheduleContent(snapshot: activeSnapshot)
-            } else if displayMode == .month {
+            } else if displayMode == .month, let activeSnapshot {
                 monthScheduleContent(eventsByDay: activeSnapshot.eventsByDay)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
+            } else if let activeSnapshot {
                 ScrollView {
                     VStack(alignment: .leading, spacing: DesignTokens.spaceM) {
                         weekScheduleContent(eventsByDay: activeSnapshot.eventsByDay)
@@ -190,12 +276,6 @@ struct ScheduleCalendarView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .onAppear {
-            refreshSnapshot()
-        }
-        .onChange(of: currentCacheKey) { _, _ in
-            refreshSnapshot()
-        }
         .sheet(item: $editingTarget) { item in
             EventFormSheet(
                 store: store,
@@ -214,6 +294,149 @@ struct ScheduleCalendarView: View {
         }
         .popover(isPresented: $showShiftReference) {
             shiftReferencePopover
+        }
+        .sheet(item: $allDaySheetTarget) { target in
+            MacCalendarAllDayEventPopover(
+                store: store,
+                editingEvent: target.editingEvent,
+                initialStartDate: target.initialStartDate,
+                initialEndDate: target.initialEndDate,
+                calendar: calendar,
+                onClose: { allDaySheetTarget = nil },
+                onSavedHoliday: { holiday in
+                    checkHolidayConflicts(for: holiday)
+                }
+            )
+            .padding(6)
+        }
+        .confirmationDialog(
+            store.L("Dời buổi học sang tuần sau (+1 tuần)", "Move Session to Next Week (+1 Week)"),
+            isPresented: Binding(
+                get: { shiftWeekTarget != nil },
+                set: { if !$0 { shiftWeekTarget = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            if let target = shiftWeekTarget {
+                let followingCount = store.followingSameKindSessionCount(courseID: target.courseID, event: target.event)
+                Button(store.L("Chỉ buổi này", "This Session Only")) {
+                    let result = store.shiftSessionsByOneWeek(courseID: target.courseID, eventID: target.event.id, scope: .thisOnly, calendar: calendar)
+                    showShiftFeedback(result)
+                    shiftWeekTarget = nil
+                }
+                if followingCount > 0 {
+                    Button(store.L("Từ buổi này về sau (\(followingCount + 1) buổi)", "This & Following (\(followingCount + 1) Sessions)")) {
+                        let result = store.shiftSessionsByOneWeek(courseID: target.courseID, eventID: target.event.id, scope: .thisAndFollowing, calendar: calendar)
+                        showShiftFeedback(result)
+                        shiftWeekTarget = nil
+                    }
+                }
+            }
+            Button(store.L("Hủy", "Cancel"), role: .cancel) {
+                shiftWeekTarget = nil
+            }
+        }
+        .alert(
+            store.L("Phát hiện buổi học trùng ngày nghỉ", "Classes Overlap With Holiday"),
+            isPresented: Binding(
+                get: { pendingHolidayConflict != nil },
+                set: { if !$0 { pendingHolidayConflict = nil } }
+            )
+        ) {
+            if let conflict = pendingHolidayConflict {
+                Button(store.L("Dời các buổi trùng sang tuần sau", "Shift Overlapping Classes Forward")) {
+                    let result = store.shiftSessionsConflictingWithHoliday(conflict.holiday, calendar: calendar)
+                    showShiftFeedback(result)
+                    pendingHolidayConflict = nil
+                }
+            }
+            Button(store.L("Giữ nguyên", "Keep As Is"), role: .cancel) {
+                pendingHolidayConflict = nil
+            }
+        } message: {
+            if let conflict = pendingHolidayConflict {
+                Text(store.L(
+                    "Có \(conflict.summary.affectedSessionCount) buổi học thuộc \(conflict.summary.affectedCourseCount) môn trùng vào kỳ nghỉ \"\(conflict.holiday.title)\". Bạn muốn đẩy toàn bộ chuỗi buổi bị trùng sang sau kỳ nghỉ không?",
+                    "\(conflict.summary.affectedSessionCount) sessions across \(conflict.summary.affectedCourseCount) courses overlap with \"\(conflict.holiday.title)\". Shift these series past the holiday?"
+                ))
+            }
+        }
+        .alert(
+            store.L("Đã cập nhật lịch học", "Schedule Updated"),
+            isPresented: Binding(
+                get: { shiftFeedbackMessage != nil },
+                set: { if !$0 { shiftFeedbackMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) { shiftFeedbackMessage = nil }
+        } message: {
+            Text(shiftFeedbackMessage ?? "")
+        }
+        .background {
+            MacScheduleKeyMonitor(
+                isEnabled: editingTarget == nil && fullEditorTarget == nil && allDaySheetTarget == nil && !showShiftReference && shiftWeekTarget == nil && pendingHolidayConflict == nil,
+                onToday: { jumpToToday() },
+                onStepBackward: { stepCalendar(by: -1) },
+                onStepForward: { stepCalendar(by: 1) },
+                onSelectMode: { displayMode = $0 },
+                onZoom: { action in
+                    guard displayMode == .week && weekLayoutStyle == .timeline else { return }
+                    zoomCommandCounter += 1
+                    zoomCommand = MacTimelineZoomCommand(action: action, trigger: zoomCommandCounter)
+                }
+            )
+            .frame(width: 0, height: 0)
+        }
+    }
+
+    private func jumpToToday() {
+        let today = Date()
+        switch displayMode {
+        case .week:
+            let todayWeekStart = calendar.dateInterval(of: .weekOfYear, for: today)?.start ?? calendar.startOfDay(for: today)
+            weekStartDate = todayWeekStart
+            anchorDate = today
+            selectedWeekDay = calendar.startOfDay(for: today)
+            scrollToNowTrigger += 1
+        case .month:
+            anchorDate = today
+            selectedMonthDay = calendar.startOfDay(for: today)
+        case .list:
+            listScrollToTodayTrigger += 1
+        }
+    }
+
+    private func stepCalendar(by direction: Int) {
+        switch displayMode {
+        case .week:
+            shiftWeekWindow(by: direction * 7)
+        case .month:
+            shiftMonth(by: direction)
+        case .list:
+            break
+        }
+    }
+
+    private func checkHolidayConflicts(for holiday: CalendarAllDayEvent) {
+        guard holiday.isHoliday else { return }
+        let summary = store.holidayConflicts(for: holiday, calendar: calendar)
+        if !summary.isEmpty {
+            pendingHolidayConflict = (holiday, summary)
+        }
+    }
+
+    private func showShiftFeedback(_ result: SessionShiftResult) {
+        guard result.shiftedCount > 0 else { return }
+        if result.skippedHolidayWeeks > 0 {
+            shiftFeedbackMessage = store.L(
+                "Đã dời \(result.shiftedCount) buổi học và tự động tránh \(result.skippedHolidayWeeks) tuần trùng ngày nghỉ lễ/Tết.",
+                "Shifted \(result.shiftedCount) sessions and automatically skipped \(result.skippedHolidayWeeks) holiday week(s)."
+            )
+        } else {
+            shiftFeedbackMessage = store.L(
+                "Đã dời \(result.shiftedCount) buổi học sang tuần tiếp theo.",
+                "Shifted \(result.shiftedCount) sessions to the next week."
+            )
         }
     }
 
@@ -258,28 +481,98 @@ struct ScheduleCalendarView: View {
                     )
                 }
             )
+        case .createAllDay(let startDate, let endDate):
+            MacCalendarAllDayEventPopover(
+                store: store,
+                initialStartDate: startDate,
+                initialEndDate: endDate,
+                calendar: calendar,
+                onClose: onClose,
+                onSavedHoliday: { holiday in
+                    checkHolidayConflicts(for: holiday)
+                }
+            )
+        case .editAllDay(let event):
+            MacCalendarAllDayEventPopover(
+                store: store,
+                editingEvent: event,
+                initialStartDate: event.startDate,
+                initialEndDate: event.endDate,
+                calendar: calendar,
+                onClose: onClose,
+                onSavedHoliday: { holiday in
+                    checkHolidayConflicts(for: holiday)
+                }
+            )
         }
     }
 
     private var filterPills: some View {
+        ViewThatFits(in: .horizontal) {
+            filterPillsRow(compactSymbols: false)
+                .fixedSize(horizontal: true, vertical: false)
+            filterPillsRow(compactSymbols: true)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+    }
+
+    private func filterPillsRow(compactSymbols: Bool) -> some View {
         HStack(spacing: 2) {
             ForEach(ScheduleEventFilter.allCases) { item in
-                let isSelected = eventFilter == item
-                Button {
-                    eventFilter = item
-                } label: {
-                    Text(item.localizedTitle(for: store.language))
-                        .font(.callout.weight(isSelected ? .semibold : .regular))
-                        .foregroundStyle(isSelected ? Color.white : Color.primary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(isSelected ? Color.accentColor : Color.clear, in: Capsule())
-                }
-                .buttonStyle(.plain)
+                filterPillButton(for: item, compactSymbols: compactSymbols)
             }
         }
-        .padding(3)
+        .padding(2.5)
         .background(Color.primary.opacity(0.06), in: Capsule())
+    }
+
+    @ViewBuilder
+    private func filterPillButton(for item: ScheduleEventFilter, compactSymbols: Bool) -> some View {
+        let isSelected = eventFilter == item
+        let useSymbol = compactSymbols && item != .all
+        let title = item.localizedTitle(for: store.language)
+        let button = Button {
+            eventFilter = item
+        } label: {
+            Group {
+                if useSymbol {
+                    Image(systemName: filterSymbol(for: item))
+                        .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                        .frame(minWidth: 18, minHeight: 15)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                } else {
+                    Text(title)
+                        .font(.callout.weight(isSelected ? .semibold : .regular))
+                        .lineLimit(1)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                }
+            }
+            .foregroundStyle(isSelected ? Color.white : Color.primary)
+            .background(isSelected ? Color.accentColor : Color.clear, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+
+        if useSymbol {
+            button.help(title)
+        } else {
+            button
+        }
+    }
+
+    private func filterSymbol(for filter: ScheduleEventFilter) -> String {
+        switch filter {
+        case .all: return "line.3.horizontal.decrease"
+        case .lecture: return AcademicEventKind.lecture.sfSymbol
+        case .tutorial: return AcademicEventKind.tutorial.sfSymbol
+        case .deadline: return AcademicEventKind.deadline.sfSymbol
+        case .exam: return AcademicEventKind.exam.sfSymbol
+        case .deadlineAndExam: return "calendar.badge.exclamationmark"
+        }
     }
 
     private var semesterPicker: some View {
@@ -290,7 +583,8 @@ struct ScheduleCalendarView: View {
                     .tag(Optional(sem.id))
             }
         }
-        .frame(width: 220)
+        .controlSize(.small)
+        .frame(minWidth: 130, idealWidth: 185, maxWidth: 195)
     }
 
     // MARK: - Week View
@@ -311,7 +605,7 @@ struct ScheduleCalendarView: View {
         return raw.prefix(1).uppercased() + raw.dropFirst()
     }
 
-    private func unifiedTopBar(snapshot: MacScheduleDerivedSnapshot) -> some View {
+    private func unifiedTopBar(eventCount: Int) -> some View {
         let days = weekDays
         let titleText: String
         let subtitleText: String?
@@ -329,7 +623,7 @@ struct ScheduleCalendarView: View {
             subtitleText = nil
         case .list:
             titleText = store.L("Danh sách sự kiện", "Events List")
-            subtitleText = store.L("\(snapshot.events.count) sự kiện", "\(snapshot.events.count) events")
+            subtitleText = store.L("\(eventCount) sự kiện", "\(eventCount) events")
         }
 
         let styleBinding = Binding<ScheduleWeekLayoutStyle>(
@@ -338,118 +632,187 @@ struct ScheduleCalendarView: View {
         )
 
         return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: DesignTokens.spaceS) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(titleText)
-                        .font(.title3.bold())
-                        .lineLimit(1)
-                    if let subtitleText {
-                        Text(subtitleText)
-                            .font(.callout)
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: DesignTokens.spaceS) {
+                    topBarTitle(titleText: titleText, subtitleText: subtitleText, showSubtitle: true)
+                        .fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 10)
+                    topBarDateNavigation
+                    topBarModeControls(styleBinding: styleBinding)
+                    topBarActionControls(compactAddButton: false)
                 }
 
+                HStack(spacing: DesignTokens.spaceS) {
+                    topBarTitle(titleText: titleText, subtitleText: subtitleText, showSubtitle: false)
+                        .fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 8)
+                    topBarDateNavigation
+                    topBarModeControls(styleBinding: styleBinding)
+                    topBarActionControls(compactAddButton: true)
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: DesignTokens.spaceS) {
+                        topBarTitle(titleText: titleText, subtitleText: subtitleText, showSubtitle: true)
+                        Spacer(minLength: 8)
+                        topBarDateNavigation
+                    }
+                    HStack(spacing: DesignTokens.spaceS) {
+                        topBarModeControls(styleBinding: styleBinding)
+                        Spacer(minLength: 8)
+                        topBarActionControls(compactAddButton: true)
+                    }
+                }
+            }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+
+            HStack(spacing: DesignTokens.spaceSM) {
+                filterPills
                 Spacer(minLength: 8)
+                semesterPicker
+                    .layoutPriority(1)
+            }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        }
+    }
 
-                if displayMode == .week {
-                    Picker(store.L("Kiểu xem tuần", "Week Layout"), selection: styleBinding) {
-                        ForEach(ScheduleWeekLayoutStyle.allCases) { style in
-                            Text(style.localizedTitle(for: store.language)).tag(style)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
-                    .help(store.L("Chuyển giữa Lưới giờ và Dạng thẻ", "Switch between Timeline and Cards"))
+    @ViewBuilder
+    private func topBarTitle(titleText: String, subtitleText: String?, showSubtitle: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(titleText)
+                .font(.title3.bold())
+                .lineLimit(1)
+            if showSubtitle, let subtitleText {
+                Text(subtitleText)
+                    .font(.callout)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+    }
 
-                    HStack(spacing: 4) {
-                        Button {
-                            shiftWeekWindow(by: -7)
-                        } label: {
-                            Label(store.L("Tuần trước", "Previous Week"), systemImage: "chevron.left")
-                                .labelStyle(.iconOnly)
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-
-                        Button(store.L("Hôm nay", "Today")) {
-                            let today = Date()
-                            let todayWeekStart = calendar.dateInterval(of: .weekOfYear, for: today)?.start ?? calendar.startOfDay(for: today)
-                            weekStartDate = todayWeekStart
-                            anchorDate = today
-                            selectedWeekDay = calendar.startOfDay(for: today)
-                            scrollToNowTrigger += 1
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-
-                        Button {
-                            shiftWeekWindow(by: 7)
-                        } label: {
-                            Label(store.L("Tuần sau", "Next Week"), systemImage: "chevron.right")
-                                .labelStyle(.iconOnly)
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                    }
-                } else if displayMode == .month {
-                    HStack(spacing: 4) {
-                        Button {
-                            shiftMonth(by: -1)
-                        } label: {
-                            Label(store.L("Tháng trước", "Previous Month"), systemImage: "chevron.left")
-                                .labelStyle(.iconOnly)
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-
-                        Button(store.L("Hôm nay", "Today")) {
-                            anchorDate = Date()
-                            selectedMonthDay = calendar.startOfDay(for: Date())
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-
-                        Button {
-                            shiftMonth(by: 1)
-                        } label: {
-                            Label(store.L("Tháng sau", "Next Month"), systemImage: "chevron.right")
-                                .labelStyle(.iconOnly)
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                    }
-                } else {
-                    Button(store.L("Hôm nay", "Today")) {
-                        listScrollToTodayTrigger += 1
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .disabled(listAutoScrollDay(snapshot) == nil)
-                }
-
-                Picker(store.L("Chế độ lịch", "View Mode"), selection: $displayMode) {
-                    ForEach(ScheduleDisplayMode.allCases) { mode in
-                        Text(mode.localizedTitle(for: store.language)).tag(mode)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-
+    @ViewBuilder
+    private var topBarDateNavigation: some View {
+        if displayMode == .week {
+            HStack(spacing: 4) {
                 Button {
-                    showShiftReference = true
+                    shiftWeekWindow(by: -7)
                 } label: {
-                    Label(store.L("Bảng Ca học", "Shift Table"), systemImage: "clock")
+                    Label(store.L("Tuần trước", "Previous Week"), systemImage: "chevron.left")
                         .labelStyle(.iconOnly)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .help(store.L("Bảng Ca học", "Shift Table"))
+                .help(store.L("Tuần trước (←)", "Previous Week (←)"))
 
+                Button(store.L("Hôm nay", "Today")) {
+                    jumpToToday()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .fixedSize()
+                .help(store.L("Về Hôm nay (T)", "Jump to Today (T)"))
+
+                Button {
+                    shiftWeekWindow(by: 7)
+                } label: {
+                    Label(store.L("Tuần sau", "Next Week"), systemImage: "chevron.right")
+                        .labelStyle(.iconOnly)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help(store.L("Tuần sau (→)", "Next Week (→)"))
+            }
+            .fixedSize()
+        } else if displayMode == .month {
+            HStack(spacing: 4) {
+                Button {
+                    shiftMonth(by: -1)
+                } label: {
+                    Label(store.L("Tháng trước", "Previous Month"), systemImage: "chevron.left")
+                        .labelStyle(.iconOnly)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help(store.L("Tháng trước (←)", "Previous Month (←)"))
+
+                Button(store.L("Hôm nay", "Today")) {
+                    jumpToToday()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .fixedSize()
+                .help(store.L("Về Hôm nay (T)", "Jump to Today (T)"))
+
+                Button {
+                    shiftMonth(by: 1)
+                } label: {
+                    Label(store.L("Tháng sau", "Next Month"), systemImage: "chevron.right")
+                        .labelStyle(.iconOnly)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help(store.L("Tháng sau (→)", "Next Month (→)"))
+            }
+            .fixedSize()
+        } else {
+            Button(store.L("Hôm nay", "Today")) {
+                listScrollToTodayTrigger += 1
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .fixedSize()
+            .disabled(listAutoScrollDay(snapshot) == nil)
+            .help(store.L("Về Hôm nay (T)", "Jump to Today (T)"))
+        }
+    }
+
+    @ViewBuilder
+    private func topBarModeControls(styleBinding: Binding<ScheduleWeekLayoutStyle>) -> some View {
+        HStack(spacing: DesignTokens.spaceS) {
+            MacScheduleSegmentedControl(
+                options: ScheduleDisplayMode.allCases,
+                selection: $displayMode,
+                itemAccessibilityLabel: { $0.localizedTitle(for: store.language) }
+            ) { mode, isSelected in
+                Text(mode.localizedTitle(for: store.language))
+                    .font(.callout.weight(isSelected ? .medium : .regular))
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 3)
+            }
+            .help(store.L("Phím tắt: 1 Tuần, 2 Tháng, 3 Danh sách", "Shortcuts: 1 Week, 2 Month, 3 List"))
+
+            if displayMode == .week {
+                MacScheduleSegmentedControl(
+                    options: ScheduleWeekLayoutStyle.allCases,
+                    selection: styleBinding,
+                    itemHelp: { $0.localizedTitle(for: store.language) },
+                    itemAccessibilityLabel: { $0.localizedTitle(for: store.language) }
+                ) { style, isSelected in
+                    Image(systemName: style.sfSymbol)
+                        .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                        .frame(width: 24, height: 20)
+                }
+            }
+        }
+        .fixedSize()
+    }
+
+    @ViewBuilder
+    private func topBarActionControls(compactAddButton: Bool) -> some View {
+        HStack(spacing: DesignTokens.spaceS) {
+            Button {
+                showShiftReference = true
+            } label: {
+                Label(store.L("Bảng Ca học", "Shift Table"), systemImage: "clock")
+                    .labelStyle(.iconOnly)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .help(store.L("Bảng Ca học", "Shift Table"))
+
+            let addMenu = Menu {
                 Button {
                     let targetDate: Date
                     switch displayMode {
@@ -459,19 +822,44 @@ struct ScheduleCalendarView: View {
                     }
                     onAddEvent(targetDate)
                 } label: {
+                    Label(store.L("Sự kiện theo môn", "Course Event"), systemImage: "book.closed")
+                }
+                .disabled(store.data.totalCourseCount == 0)
+
+                Button {
+                    let targetDay: Date
+                    switch displayMode {
+                    case .week: targetDay = calendar.startOfDay(for: anchorDate)
+                    case .month: targetDay = calendar.startOfDay(for: selectedMonthDay)
+                    case .list: targetDay = calendar.startOfDay(for: Date())
+                    }
+                    allDaySheetTarget = AllDaySheetTarget(
+                        editingEvent: nil,
+                        initialStartDate: targetDay,
+                        initialEndDate: targetDay
+                    )
+                } label: {
+                    Label(store.L("Sự kiện cả ngày / Nghỉ lễ", "All-Day Event / Holiday"), systemImage: "calendar.badge.clock")
+                }
+            } label: {
+                if compactAddButton {
+                    Label(store.L("Thêm sự kiện", "Add Event"), systemImage: "plus")
+                        .labelStyle(.iconOnly)
+                } else {
                     Label(store.L("Thêm sự kiện", "Add Event"), systemImage: "plus")
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .disabled(store.data.totalCourseCount == 0)
             }
+            .menuStyle(.borderedButton)
+            .controlSize(.small)
+            .fixedSize()
 
-            HStack(spacing: DesignTokens.spaceSM) {
-                filterPills
-                Spacer()
-                semesterPicker
+            if compactAddButton {
+                addMenu.help(store.L("Thêm sự kiện", "Add Event"))
+            } else {
+                addMenu
             }
         }
+        .fixedSize()
     }
 
     private func shiftMonth(by delta: Int) {
@@ -790,18 +1178,78 @@ struct ScheduleCalendarView: View {
     ) -> some View {
         VStack(spacing: 0) {
             ForEach(0..<rowCount, id: \.self) { rowIndex in
-                HStack(spacing: 0) {
-                    ForEach(0..<7, id: \.self) { colIndex in
-                        let idx = rowIndex * 7 + colIndex
-                        if idx < cells.count {
-                            monthDayCell(
-                                cell: cells[idx],
-                                events: eventsByDay[cells[idx].date] ?? [],
-                                rowHeight: rowHeight,
-                                showRightBorder: colIndex < 6,
-                                showBottomBorder: rowIndex < rowCount - 1,
-                                gridLineColor: gridLineColor
-                            )
+                let weekStartIndex = rowIndex * 7
+                let weekStartDay = weekStartIndex < cells.count ? cells[weekStartIndex].date : Date()
+                let weekSpans = ScheduleTimelineEngine.packAllDaySpans(
+                    visibleStartDay: weekStartDay,
+                    visibleCount: 7,
+                    courseAllDayByOffset: [:],
+                    calendarEvents: store.data.calendarEvents,
+                    calendar: calendar
+                )
+                let visibleSpanLanes = min(2, (weekSpans.map(\.lane).max() ?? -1) + 1)
+                let spanOverlayHeight = CGFloat(visibleSpanLanes) * 18
+
+                ZStack(alignment: .topLeading) {
+                    HStack(spacing: 0) {
+                        ForEach(0..<7, id: \.self) { colIndex in
+                            let idx = rowIndex * 7 + colIndex
+                            if idx < cells.count {
+                                monthDayCell(
+                                    cell: cells[idx],
+                                    events: eventsByDay[cells[idx].date] ?? [],
+                                    rowHeight: rowHeight,
+                                    topReservedForSpans: spanOverlayHeight,
+                                    showRightBorder: colIndex < 6,
+                                    showBottomBorder: rowIndex < rowCount - 1,
+                                    gridLineColor: gridLineColor
+                                )
+                            }
+                        }
+                    }
+
+                    if visibleSpanLanes > 0 {
+                        GeometryReader { rowGeo in
+                            let colW = rowGeo.size.width / 7.0
+                            ForEach(weekSpans.filter { $0.lane < visibleSpanLanes }) { span in
+                                if case .calendarEvent(let calEvent) = span.payload {
+                                    let tint = Color(hex: calEvent.colorHex)
+                                    Button {
+                                        allDaySheetTarget = AllDaySheetTarget(
+                                            editingEvent: calEvent,
+                                            initialStartDate: calEvent.startDate,
+                                            initialEndDate: calEvent.endDate
+                                        )
+                                    } label: {
+                                        HStack(spacing: 3) {
+                                            if calEvent.isHoliday {
+                                                Image(systemName: "calendar.badge.clock")
+                                                    .font(.system(size: 8.5, weight: .semibold))
+                                                    .foregroundStyle(tint)
+                                            }
+                                            Text(calEvent.title)
+                                                .font(.caption2.weight(.semibold))
+                                                .foregroundStyle(.primary)
+                                                .lineLimit(1)
+                                            Spacer(minLength: 0)
+                                        }
+                                        .padding(.horizontal, 5)
+                                        .frame(width: max(12, CGFloat(span.columnSpan) * colW - 6), height: 16)
+                                        .background(tint.opacity(0.20), in: UnevenRoundedRectangle(
+                                            topLeadingRadius: span.continuesBefore ? 1 : 4,
+                                            bottomLeadingRadius: span.continuesBefore ? 1 : 4,
+                                            bottomTrailingRadius: span.continuesAfter ? 1 : 4,
+                                            topTrailingRadius: span.continuesAfter ? 1 : 4,
+                                            style: .continuous
+                                        ))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .offset(
+                                        x: CGFloat(span.startOffset) * colW + 3,
+                                        y: 26 + CGFloat(span.lane) * 18
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -814,6 +1262,7 @@ struct ScheduleCalendarView: View {
         cell: MonthCalendarCell,
         events: [AcademicEventWithCourse],
         rowHeight: CGFloat,
+        topReservedForSpans: CGFloat = 0,
         showRightBorder: Bool,
         showBottomBorder: Bool,
         gridLineColor: Color
@@ -822,7 +1271,7 @@ struct ScheduleCalendarView: View {
         let isSelected = calendar.isDate(cell.date, inSameDayAs: selectedMonthDay)
         let dayNumber = calendar.component(.day, from: cell.date)
         let isFirstOfMonth = dayNumber == 1
-        let maxEventsCapacity = max(1, Int((rowHeight - 30) / 21))
+        let maxEventsCapacity = max(1, Int((rowHeight - 30 - topReservedForSpans) / 21))
         let hasOverflow = events.count > maxEventsCapacity
         let visibleEvents = hasOverflow
             ? Array(events.prefix(max(0, maxEventsCapacity - 1)))
@@ -850,6 +1299,9 @@ struct ScheduleCalendarView: View {
             .padding(.horizontal, 6)
 
             VStack(alignment: .leading, spacing: 2) {
+                if topReservedForSpans > 0 {
+                    Color.clear.frame(height: topReservedForSpans)
+                }
                 ForEach(visibleEvents) { item in
                     monthEventPill(item)
                 }
@@ -1162,12 +1614,86 @@ struct ScheduleCalendarView: View {
         Button(store.L("Mở lớp học", "Open Course")) {
             store.selectCourse(id: item.courseID)
         }
+        if item.event.kind.isAttendanceTracked {
+            Button(store.L("Dời sang tuần sau (+1 tuần)…", "Move to Next Week (+1 Week)…")) {
+                shiftWeekTarget = item
+            }
+        }
         Button(store.L("Chỉnh sửa sự kiện", "Edit Event")) {
             editingTarget = item
         }
         Button(store.L("Xóa sự kiện", "Delete Event"), role: .destructive) {
             store.deleteEvent(courseID: item.courseID, eventID: item.event.id)
         }
+    }
+
+    private func makeNativeEventContextMenu(for item: AcademicEventWithCourse) -> NSMenu {
+        let menu = NSMenu()
+        let courseID = item.courseID
+        let eventID = item.event.id
+        let language = store.language
+
+        switch item.event.kind {
+        case .lecture, .tutorial:
+            for status in AttendanceStatus.allCases {
+                menu.addItem(MacClosureMenuItem(
+                    title: status.localizedTitle(for: language),
+                    symbolName: status.sfSymbol,
+                    isSelected: item.event.attendanceStatus == status
+                ) {
+                    store.setAttendanceStatus(courseID: courseID, eventID: eventID, status: status)
+                })
+            }
+        case .deadline:
+            for status in SubmissionStatus.allCases {
+                menu.addItem(MacClosureMenuItem(
+                    title: status.localizedTitle(for: language),
+                    symbolName: status.sfSymbol,
+                    isSelected: item.event.submissionStatus == status
+                ) {
+                    store.setSubmissionStatus(courseID: courseID, eventID: eventID, status: status)
+                })
+            }
+        case .exam:
+            for status in ExamStatus.allCases {
+                menu.addItem(MacClosureMenuItem(
+                    title: status.localizedTitle(for: language),
+                    symbolName: status.sfSymbol,
+                    isSelected: item.event.examStatus == status
+                ) {
+                    store.setExamStatus(courseID: courseID, eventID: eventID, status: status)
+                })
+            }
+        }
+
+        menu.addItem(.separator())
+        menu.addItem(MacClosureMenuItem(
+            title: store.L("Mở lớp học", "Open Course"),
+            symbolName: "book.closed"
+        ) {
+            store.selectCourse(id: courseID)
+        })
+        if item.event.kind.isAttendanceTracked {
+            menu.addItem(MacClosureMenuItem(
+                title: store.L("Dời sang tuần sau (+1 tuần)…", "Move to Next Week (+1 Week)…"),
+                symbolName: "calendar.badge.plus"
+            ) {
+                shiftWeekTarget = item
+            })
+        }
+        menu.addItem(MacClosureMenuItem(
+            title: store.L("Chỉnh sửa sự kiện", "Edit Event"),
+            symbolName: "pencil"
+        ) {
+            editingTarget = item
+        })
+        menu.addItem(MacClosureMenuItem(
+            title: store.L("Xóa sự kiện", "Delete Event"),
+            symbolName: "trash"
+        ) {
+            store.deleteEvent(courseID: courseID, eventID: eventID)
+        })
+        return menu
     }
 
     private var shiftReferencePopover: some View {
@@ -1204,5 +1730,187 @@ struct ScheduleCalendarView: View {
         }
         .padding(DesignTokens.spaceM)
         .frame(minWidth: 520)
+    }
+}
+
+private struct MacScheduleSegmentedControl<Option: Hashable & Identifiable, Content: View>: View {
+    let options: [Option]
+    @Binding var selection: Option
+    var itemHelp: ((Option) -> String)? = nil
+    let itemAccessibilityLabel: (Option) -> String
+    @ViewBuilder let label: (Option, Bool) -> Content
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options) { option in
+                segmentButton(for: option)
+            }
+        }
+        .padding(2)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.055))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .stroke(Color.primary.opacity(colorScheme == .dark ? 0.11 : 0.08), lineWidth: 0.5)
+        )
+        .fixedSize()
+    }
+
+    @ViewBuilder
+    private func segmentButton(for option: Option) -> some View {
+        let isSelected = selection == option
+        let button = Button {
+            withAnimation(.easeOut(duration: 0.14)) {
+                selection = option
+            }
+        } label: {
+            label(option, isSelected)
+                .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                .background(
+                    Group {
+                        if isSelected {
+                            RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                                .fill(colorScheme == .dark ? Color.white.opacity(0.18) : Color(nsColor: .controlBackgroundColor))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                                        .stroke(Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.08), lineWidth: 0.5)
+                                )
+                                .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.25 : 0.08), radius: 1, y: 0.5)
+                        } else {
+                            Color.clear
+                        }
+                    }
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 5.5, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(itemAccessibilityLabel(option))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+
+        if let helpText = itemHelp?(option) {
+            button.help(helpText)
+        } else {
+            button
+        }
+    }
+}
+
+private struct MacScheduleKeyMonitor: NSViewRepresentable {
+    let isEnabled: Bool
+    let onToday: () -> Void
+    let onStepBackward: () -> Void
+    let onStepForward: () -> Void
+    let onSelectMode: (ScheduleDisplayMode) -> Void
+    let onZoom: (MacTimelineZoomAction) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        context.coordinator.installMonitor(in: view)
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        context.coordinator.parent = self
+        context.coordinator.hostView = nsView
+    }
+
+    static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
+        coordinator.removeMonitor()
+    }
+
+    @MainActor
+    final class Coordinator {
+        var parent: MacScheduleKeyMonitor
+        weak var hostView: NSView?
+        private var monitor: Any?
+
+        init(_ parent: MacScheduleKeyMonitor) {
+            self.parent = parent
+        }
+
+        func installMonitor(in view: NSView) {
+            hostView = view
+            removeMonitor()
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self else { return event }
+                return self.handleKeyDown(event)
+            }
+        }
+
+        func removeMonitor() {
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
+            }
+        }
+
+        private func handleKeyDown(_ event: NSEvent) -> NSEvent? {
+            guard parent.isEnabled,
+                  let hostWindow = hostView?.window,
+                  hostWindow.isKeyWindow,
+                  hostWindow.attachedSheet == nil else {
+                return event
+            }
+            if let responder = hostWindow.firstResponder, responder is NSTextView || responder is NSTextField {
+                return event
+            }
+
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
+
+            if flags == .command || flags == [.command, .shift] {
+                if chars == "=" || chars == "+" {
+                    parent.onZoom(.zoomIn)
+                    return nil
+                } else if chars == "-" {
+                    parent.onZoom(.zoomOut)
+                    return nil
+                } else if chars == "0" && flags == .command {
+                    parent.onZoom(.reset)
+                    return nil
+                }
+                return event
+            }
+
+            let disallowedModifiers: NSEvent.ModifierFlags = [.command, .option, .control, .shift]
+            guard flags.intersection(disallowedModifiers).isEmpty else {
+                return event
+            }
+
+            switch event.keyCode {
+            case 123: // Left arrow
+                parent.onStepBackward()
+                return nil
+            case 124: // Right arrow
+                parent.onStepForward()
+                return nil
+            default:
+                break
+            }
+
+            switch chars {
+            case "t":
+                parent.onToday()
+                return nil
+            case "1":
+                parent.onSelectMode(.week)
+                return nil
+            case "2":
+                parent.onSelectMode(.month)
+                return nil
+            case "3":
+                parent.onSelectMode(.list)
+                return nil
+            default:
+                return event
+            }
+        }
     }
 }
