@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import GradeCalculatorCore
 
 private enum IOSScheduleMode: String, CaseIterable, Identifiable {
@@ -20,6 +21,19 @@ private enum IOSScheduleMode: String, CaseIterable, Identifiable {
 private struct IOSNewEventDraftTarget: Identifiable {
     let id = UUID()
     let initialDate: Date
+}
+
+private struct IOSAllDayEventSheetTarget: Identifiable {
+    let id = UUID()
+    let editingEvent: CalendarAllDayEvent?
+    let initialStartDate: Date
+    let initialIsHoliday: Bool
+}
+
+private struct IOSScheduleEventsKey: Equatable {
+    let dataRevision: UInt64
+    let semesterID: UUID?
+    let filter: ScheduleEventFilter
 }
 
 private struct IOSScheduleCacheKey: Equatable {
@@ -44,6 +58,17 @@ private struct IOSScheduleDerivedSnapshot {
     let groupedDays: [IOSScheduleDaySection]
 }
 
+@MainActor
+private final class IOSScheduleEventsCacheBox {
+    var key: IOSScheduleEventsKey?
+    var events: [AcademicEventWithCourse] = []
+}
+
+@MainActor
+private final class IOSScheduleSnapshotCacheBox {
+    var snapshot: IOSScheduleDerivedSnapshot?
+}
+
 struct IOSScheduleView: View {
     @Bindable var store: GradeStore
 
@@ -61,11 +86,20 @@ struct IOSScheduleView: View {
         ?? StudentDashboardEngine.hanuCalendar.startOfDay(for: Date())
     @State private var newEventDraft: IOSNewEventDraftTarget?
     @State private var editingTarget: AcademicEventWithCourse?
+    @State private var allDaySheetTarget: IOSAllDayEventSheetTarget?
+    @State private var shiftTarget: AcademicEventWithCourse?
+    @State private var pendingShiftFollowingCount = 0
+    @State private var showShiftScopeDialog = false
+    @State private var holidayConflictTarget: CalendarAllDayEvent?
+    @State private var holidayConflictSummary: HolidayConflictSummary?
+    @State private var showHolidayConflictAlert = false
+    @State private var scheduleFeedbackMessage: String?
     @State private var showShiftSheet = false
     @State private var hapticCount = 0
     @State private var scrollToNowTrigger = 0
     @State private var listScrollToTodayTrigger = 0
-    @State private var cachedSnapshot: IOSScheduleDerivedSnapshot?
+    @State private var eventsCacheBox = IOSScheduleEventsCacheBox()
+    @State private var snapshotCacheBox = IOSScheduleSnapshotCacheBox()
 
     private var weekLayoutStyle: ScheduleWeekLayoutStyle {
         get { ScheduleWeekLayoutStyle(rawValue: weekLayoutStyleRaw) ?? .timeline }
@@ -87,6 +121,14 @@ struct IOSScheduleView: View {
         )
     }
 
+    private var currentEventsKey: IOSScheduleEventsKey {
+        IOSScheduleEventsKey(
+            dataRevision: store.mutationGeneration,
+            semesterID: selectedSemesterID,
+            filter: eventFilter
+        )
+    }
+
     private var currentCacheKey: IOSScheduleCacheKey {
         IOSScheduleCacheKey(
             dataRevision: store.mutationGeneration,
@@ -97,15 +139,28 @@ struct IOSScheduleView: View {
         )
     }
 
-    private var snapshot: IOSScheduleDerivedSnapshot {
-        if let cachedSnapshot, cachedSnapshot.key == currentCacheKey {
-            return cachedSnapshot
+    private var filteredEvents: [AcademicEventWithCourse] {
+        let key = currentEventsKey
+        if eventsCacheBox.key == key {
+            return eventsCacheBox.events
         }
-        return buildSnapshot(for: currentCacheKey)
+        let events = store.scheduleEvents(semesterID: key.semesterID, filter: key.filter)
+        eventsCacheBox.key = key
+        eventsCacheBox.events = events
+        return events
     }
 
-    private func buildSnapshot(for key: IOSScheduleCacheKey) -> IOSScheduleDerivedSnapshot {
-        let events = store.scheduleEvents(semesterID: key.semesterID, filter: key.filter)
+    private var snapshot: IOSScheduleDerivedSnapshot {
+        let key = currentCacheKey
+        if let cached = snapshotCacheBox.snapshot, cached.key == key {
+            return cached
+        }
+        let built = buildSnapshot(for: key, events: filteredEvents)
+        snapshotCacheBox.snapshot = built
+        return built
+    }
+
+    private func buildSnapshot(for key: IOSScheduleCacheKey, events: [AcademicEventWithCourse]) -> IOSScheduleDerivedSnapshot {
         var byDay: [Date: [AcademicEventWithCourse]] = [:]
         byDay.reserveCapacity(max(16, events.count / 2))
         for item in events {
@@ -135,32 +190,31 @@ struct IOSScheduleView: View {
         )
     }
 
-    private func refreshSnapshot() {
-        cachedSnapshot = buildSnapshot(for: currentCacheKey)
-    }
-
     var body: some View {
-        let activeSnapshot = snapshot
+        let events = filteredEvents
+        let isTimelineMode = mode == .week && weekLayoutStyle == .timeline
+        let activeSnapshot: IOSScheduleDerivedSnapshot? = isTimelineMode ? nil : snapshot
         NavigationStack(path: $navigationPath) {
             VStack(alignment: .leading, spacing: DesignTokens.spaceS) {
                 scheduleControlsHeader
                     .padding(.horizontal, DesignTokens.spaceM)
                     .padding(.top, DesignTokens.spaceXS)
 
-                unifiedModeNavigationBar(snapshot: activeSnapshot)
+                unifiedModeNavigationBar(eventCount: events.count, snapshot: activeSnapshot)
                     .padding(.horizontal, DesignTokens.spaceM)
 
                 if mode != .week {
                     Divider()
                 }
 
-                if mode == .week && weekLayoutStyle == .timeline {
+                if isTimelineMode {
                     IOSWeekTimelineView(
                         store: store,
                         selectedDay: selectedDay,
                         regularWeekStart: regularWeekStart,
                         spanDays: iosTimelineSpan,
-                        events: activeSnapshot.events,
+                        events: events,
+                        calendarEvents: store.data.calendarEvents,
                         dataRevision: store.mutationGeneration,
                         filterKey: eventFilter,
                         semesterKey: selectedSemesterID,
@@ -175,15 +229,30 @@ struct IOSScheduleView: View {
                         onTapEmptySlot: { tappedDate in
                             newEventDraft = IOSNewEventDraftTarget(initialDate: tappedDate)
                         },
-                        onShiftDays: { delta in
-                            shiftSelectedDay(by: delta)
+                        onTapAllDaySlot: { tappedDay in
+                            allDaySheetTarget = IOSAllDayEventSheetTarget(
+                                editingEvent: nil,
+                                initialStartDate: tappedDay,
+                                initialIsHoliday: false
+                            )
                         },
+                        onSelectCalendarAllDayEvent: { calEvent in
+                            allDaySheetTarget = IOSAllDayEventSheetTarget(
+                                editingEvent: calEvent,
+                                initialStartDate: calEvent.startDate,
+                                initialIsHoliday: calEvent.isHoliday
+                            )
+                        },
+                        onVisibleStartDayChanged: { newStart in
+                            applyVisibleStartDay(newStart)
+                        },
+                        nativeContextMenuProvider: { makeNativeEventContextMenu(for: $0) },
                         contextMenuBuilder: { eventContextMenu($0) }
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if mode == .list {
+                } else if mode == .list, let activeSnapshot {
                     listContent(snapshot: activeSnapshot)
-                } else {
+                } else if let activeSnapshot {
                     ScrollView {
                         VStack(alignment: .leading, spacing: DesignTokens.spaceM) {
                             switch mode {
@@ -203,12 +272,6 @@ struct IOSScheduleView: View {
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle(store.L("Lịch biểu", "Schedule"))
             .navigationBarTitleDisplayMode(.inline)
-            .onAppear {
-                refreshSnapshot()
-            }
-            .onChange(of: currentCacheKey) { _, _ in
-                refreshSnapshot()
-            }
             .navigationDestination(for: IOSRoute.self) { route in
                 switch route {
                 case .courseDetail(let id):
@@ -247,13 +310,27 @@ struct IOSScheduleView: View {
                             .labelStyle(.iconOnly)
                     }
 
-                    Button {
-                        newEventDraft = IOSNewEventDraftTarget(initialDate: selectedDay)
+                    Menu {
+                        Button {
+                            newEventDraft = IOSNewEventDraftTarget(initialDate: selectedDay)
+                        } label: {
+                            Label(store.L("Sự kiện theo môn", "Course Event"), systemImage: "graduationcap")
+                        }
+                        .disabled(store.data.totalCourseCount == 0)
+
+                        Button {
+                            allDaySheetTarget = IOSAllDayEventSheetTarget(
+                                editingEvent: nil,
+                                initialStartDate: selectedDay,
+                                initialIsHoliday: false
+                            )
+                        } label: {
+                            Label(store.L("Sự kiện cả ngày / Nghỉ lễ", "All-day Event / Holiday"), systemImage: "calendar.badge.clock")
+                        }
                     } label: {
                         Label(store.L("Thêm sự kiện", "Add Event"), systemImage: "plus")
                             .labelStyle(.iconOnly)
                     }
-                    .disabled(store.data.totalCourseCount == 0)
                 }
             }
             .sheet(item: $newEventDraft) { draft in
@@ -262,10 +339,86 @@ struct IOSScheduleView: View {
             .sheet(item: $editingTarget) { item in
                 IOSEventFormSheet(store: store, fixedCourseID: item.courseID, editingEvent: item.event)
             }
+            .sheet(item: $allDaySheetTarget) { target in
+                IOSCalendarAllDayEventSheet(
+                    store: store,
+                    editingEvent: target.editingEvent,
+                    initialStartDate: target.initialStartDate,
+                    initialIsHoliday: target.initialIsHoliday,
+                    onSavedHoliday: { saved in
+                        let summary = store.holidayConflicts(for: saved, calendar: calendar)
+                        if !summary.isEmpty {
+                            holidayConflictTarget = saved
+                            holidayConflictSummary = summary
+                            showHolidayConflictAlert = true
+                        }
+                    }
+                )
+            }
             .sheet(isPresented: $showShiftSheet) {
                 NavigationStack {
                     IOSShiftReferenceSheet(tracks: store.data.shiftSchedules, language: store.language)
                 }
+            }
+            .confirmationDialog(
+                store.L("Dời sang tuần sau (+1 tuần)", "Shift to Next Week (+1 Week)"),
+                isPresented: $showShiftScopeDialog,
+                titleVisibility: .visible
+            ) {
+                Button(store.L("Chỉ buổi này", "This Session Only")) {
+                    performShift(scope: .thisOnly)
+                }
+                if pendingShiftFollowingCount > 0 {
+                    Button(store.L("Từ buổi này về sau (\(pendingShiftFollowingCount + 1) buổi)", "This & Following (\(pendingShiftFollowingCount + 1) sessions)")) {
+                        performShift(scope: .thisAndFollowing)
+                    }
+                }
+                Button(store.L("Hủy", "Cancel"), role: .cancel) {
+                    shiftTarget = nil
+                }
+            } message: {
+                Text(store.L(
+                    "Nếu gặp Ngày nghỉ lễ / Tết, lịch sẽ tự động nhảy thêm 1 tuần nữa.",
+                    "If a session hits a holiday or break, it will skip an extra week automatically."
+                ))
+            }
+            .alert(
+                store.L("Phát hiện buổi học trùng ngày nghỉ", "Classes Overlap Holiday"),
+                isPresented: $showHolidayConflictAlert
+            ) {
+                Button(store.L("Dời các buổi trùng sang tuần sau", "Shift Overlapping Classes")) {
+                    if let holiday = holidayConflictTarget {
+                        let result = store.shiftSessionsConflictingWithHoliday(holiday, calendar: calendar)
+                        hapticCount += 1
+                        scheduleFeedbackMessage = shiftFeedbackText(for: result)
+                    }
+                    holidayConflictTarget = nil
+                    holidayConflictSummary = nil
+                }
+                Button(store.L("Giữ nguyên", "Keep As Is"), role: .cancel) {
+                    holidayConflictTarget = nil
+                    holidayConflictSummary = nil
+                }
+            } message: {
+                if let summary = holidayConflictSummary, let holiday = holidayConflictTarget {
+                    Text(store.L(
+                        "Kỳ nghỉ \"\(holiday.title)\" trùng với \(summary.items.count) buổi học. Bạn có muốn đẩy các chuỗi buổi bị trùng sang tuần sau không?",
+                        "\"\(holiday.title)\" overlaps \(summary.items.count) class session(s). Shift the affected session series past the break?"
+                    ))
+                }
+            }
+            .alert(
+                store.L("Đã cập nhật lịch học", "Schedule Updated"),
+                isPresented: Binding(
+                    get: { scheduleFeedbackMessage != nil },
+                    set: { if !$0 { scheduleFeedbackMessage = nil } }
+                )
+            ) {
+                Button(store.L("Đóng", "OK"), role: .cancel) {
+                    scheduleFeedbackMessage = nil
+                }
+            } message: {
+                Text(scheduleFeedbackMessage ?? "")
             }
             .sensoryFeedback(.impact(weight: .light), trigger: hapticCount)
         }
@@ -334,7 +487,7 @@ struct IOSScheduleView: View {
         return raw.prefix(1).uppercased() + raw.dropFirst()
     }
 
-    private func unifiedModeNavigationBar(snapshot: IOSScheduleDerivedSnapshot) -> some View {
+    private func unifiedModeNavigationBar(eventCount: Int, snapshot: IOSScheduleDerivedSnapshot?) -> some View {
         let styleBinding = Binding<ScheduleWeekLayoutStyle>(
             get: { weekLayoutStyle },
             set: { weekLayoutStyle = $0 }
@@ -342,7 +495,7 @@ struct IOSScheduleView: View {
 
         return HStack(spacing: DesignTokens.spaceS) {
             if mode == .list {
-                Text(store.L("\(snapshot.events.count) sự kiện", "\(snapshot.events.count) events"))
+                Text(store.L("\(eventCount) sự kiện", "\(eventCount) events"))
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
                     .lineLimit(1)
@@ -414,7 +567,7 @@ struct IOSScheduleView: View {
             .controlSize(.small)
             .lineLimit(1)
             .fixedSize()
-            .disabled(mode == .list && listAutoScrollDay(snapshot) == nil)
+            .disabled(mode == .list && (snapshot.map { listAutoScrollDay($0) } ?? nil) == nil)
 
             if mode == .week && weekLayoutStyle == .timeline && horizontalSizeClass != .regular {
                 Button {
@@ -447,11 +600,17 @@ struct IOSScheduleView: View {
         .frame(minHeight: 32)
     }
 
+    private func allDayEvents(on day: Date) -> [CalendarAllDayEvent] {
+        store.data.calendarEvents.filter { $0.contains(day: day, calendar: calendar) }
+    }
+
     private func weekDayStrip(days: [Date], eventsByDay: [Date: [AcademicEventWithCourse]]) -> some View {
         HStack(spacing: 4) {
             ForEach(days, id: \.self) { day in
                 let dayCount = eventsByDay[calendar.startOfDay(for: day)]?.count ?? 0
-                let hasEvents = dayCount > 0
+                let calItems = allDayEvents(on: day)
+                let holidayItem = calItems.first(where: \.isHoliday)
+                let hasEvents = dayCount > 0 || !calItems.isEmpty
                 let isSelected = calendar.isDate(day, inSameDayAs: selectedDay)
                 let isToday = calendar.isDateInToday(day)
                 let weekday = ScheduleWeekday(rawValue: calendar.component(.weekday, from: day))
@@ -468,13 +627,19 @@ struct IOSScheduleView: View {
                             .monospacedDigit()
                             .foregroundStyle(isSelected ? .white : (isToday ? Color.accentColor : .primary))
                         Circle()
-                            .fill(hasEvents ? (isSelected ? Color.white : Color.accentColor) : Color.clear)
+                            .fill(
+                                hasEvents
+                                    ? (isSelected ? Color.white : (holidayItem.map { Color(hex: $0.colorHex) } ?? Color.accentColor))
+                                    : Color.clear
+                            )
                             .frame(width: 4, height: 4)
                     }
                     .padding(.vertical, 6)
                     .frame(maxWidth: .infinity, minHeight: 54)
                     .background(
-                        isSelected ? Color.accentColor : Color(uiColor: .secondarySystemGroupedBackground),
+                        isSelected
+                            ? Color.accentColor
+                            : (holidayItem.map { Color(hex: $0.colorHex).opacity(0.10) } ?? Color(uiColor: .secondarySystemGroupedBackground)),
                         in: .rect(cornerRadius: DesignTokens.radiusM)
                     )
                 }
@@ -486,13 +651,27 @@ struct IOSScheduleView: View {
         }
     }
 
-    private func shiftSelectedDay(by days: Int) {
-        guard days != 0, let next = calendar.date(byAdding: .day, value: days, to: selectedDay) else { return }
-        let normalized = calendar.startOfDay(for: next)
-        selectedDay = normalized
-        anchorDate = normalized
-        if let nextWeekStart = calendar.date(byAdding: .day, value: days, to: regularWeekStart) {
-            regularWeekStart = calendar.startOfDay(for: nextWeekStart)
+    private func applyVisibleStartDay(_ newStart: Date) {
+        let normalized = calendar.startOfDay(for: newStart)
+        let currentStart = horizontalSizeClass == .regular
+            ? calendar.startOfDay(for: regularWeekStart)
+            : calendar.startOfDay(for: selectedDay)
+        let delta = calendar.dateComponents([.day], from: currentStart, to: normalized).day ?? 0
+        guard delta != 0 else { return }
+        if horizontalSizeClass == .regular {
+            regularWeekStart = normalized
+            anchorDate = normalized
+            if let nextSelected = calendar.date(byAdding: .day, value: delta, to: selectedDay) {
+                selectedDay = calendar.startOfDay(for: nextSelected)
+            } else {
+                selectedDay = normalized
+            }
+        } else {
+            selectedDay = normalized
+            anchorDate = normalized
+            if let nextWeekStart = calendar.date(byAdding: .day, value: delta, to: regularWeekStart) {
+                regularWeekStart = calendar.startOfDay(for: nextWeekStart)
+            }
         }
         hapticCount += 1
     }
@@ -535,16 +714,24 @@ struct IOSScheduleView: View {
                 ForEach(Array(monthGridDays.enumerated()), id: \.offset) { _, maybeDay in
                     if let day = maybeDay {
                         let items = eventsByDay[calendar.startOfDay(for: day)] ?? []
+                        let calItems = allDayEvents(on: day)
+                        let holidayItem = calItems.first(where: \.isHoliday)
                         let isSelected = calendar.isDate(day, inSameDayAs: selectedDay)
                         let isToday = calendar.isDateInToday(day)
                         Button {
                             selectedDay = day
                         } label: {
-                            VStack(spacing: 4) {
+                            VStack(spacing: 3) {
                                 Text("\(calendar.component(.day, from: day))")
                                     .font(.callout.weight(isSelected || isToday ? .bold : .regular))
                                     .monospacedDigit()
                                     .foregroundStyle(isSelected ? .white : (isToday ? Color.accentColor : .primary))
+                                if let firstCal = calItems.first {
+                                    Capsule()
+                                        .fill(isSelected ? Color.white.opacity(0.9) : Color(hex: firstCal.colorHex))
+                                        .frame(height: 3)
+                                        .padding(.horizontal, 6)
+                                }
                                 HStack(spacing: 2) {
                                     ForEach(items.prefix(3)) { item in
                                         Circle()
@@ -555,13 +742,15 @@ struct IOSScheduleView: View {
                             }
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .background(
-                                isSelected ? Color.accentColor : Color(uiColor: .secondarySystemGroupedBackground),
+                                isSelected
+                                    ? Color.accentColor
+                                    : (holidayItem.map { Color(hex: $0.colorHex).opacity(0.10) } ?? Color(uiColor: .secondarySystemGroupedBackground)),
                                 in: .rect(cornerRadius: DesignTokens.radiusS)
                             )
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(day.formatted(Date.FormatStyle(date: .complete, time: .omitted).locale(store.language.locale)))
-                        .accessibilityValue(store.L("\(items.count) sự kiện", "\(items.count) events"))
+                        .accessibilityValue(store.L("\(items.count + calItems.count) sự kiện", "\(items.count + calItems.count) events"))
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
                     } else {
                         Color.clear.frame(minHeight: 44)
@@ -630,12 +819,56 @@ struct IOSScheduleView: View {
     }
 
     private func dayEventsSection(day: Date, events: [AcademicEventWithCourse]) -> some View {
-        VStack(alignment: .leading, spacing: DesignTokens.spaceS) {
+        let dayAllDayItems = allDayEvents(on: day)
+        return VStack(alignment: .leading, spacing: DesignTokens.spaceS) {
             Text(DashboardUI.formattedShortDate(day, language: store.language))
                 .font(.headline)
                 .monospacedDigit()
 
-            if events.isEmpty {
+            if !dayAllDayItems.isEmpty {
+                ForEach(dayAllDayItems) { calEvent in
+                    let tint = Color(hex: calEvent.colorHex)
+                    Button {
+                        allDaySheetTarget = IOSAllDayEventSheetTarget(
+                            editingEvent: calEvent,
+                            initialStartDate: calEvent.startDate,
+                            initialIsHoliday: calEvent.isHoliday
+                        )
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: calEvent.isHoliday ? "calendar.badge.clock" : "calendar")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(tint)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(calEvent.title)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                Text(
+                                    calEvent.isHoliday
+                                        ? store.L("Ngày nghỉ lễ / Tết (Cả ngày)", "Holiday / Break (All-day)")
+                                        : store.L("Sự kiện cả ngày", "All-day Event")
+                                )
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .padding(DesignTokens.spaceSM)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(tint.opacity(0.12), in: .rect(cornerRadius: DesignTokens.radiusL))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: DesignTokens.radiusL, style: .continuous)
+                                .strokeBorder(tint.opacity(0.32), lineWidth: 0.75)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            if events.isEmpty && dayAllDayItems.isEmpty {
                 Text(store.L("Không có sự kiện nào trong ngày này.", "No events on this day."))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -766,6 +999,15 @@ struct IOSScheduleView: View {
             }
         }
         Divider()
+        if item.event.kind.isAttendanceTracked {
+            Button {
+                shiftTarget = item
+                pendingShiftFollowingCount = store.followingSameKindSessionCount(courseID: item.courseID, event: item.event)
+                showShiftScopeDialog = true
+            } label: {
+                Label(store.L("Dời sang tuần sau (+1 tuần)…", "Shift to Next Week (+1 Week)…"), systemImage: "calendar.badge.plus")
+            }
+        }
         Button(store.L("Mở lớp học", "Open Course")) {
             navigationPath.append(.courseDetail(item.courseID))
         }
@@ -775,6 +1017,112 @@ struct IOSScheduleView: View {
         Button(store.L("Xóa sự kiện", "Delete Event"), role: .destructive) {
             store.deleteEvent(courseID: item.courseID, eventID: item.event.id)
         }
+    }
+
+    private func makeNativeEventContextMenu(for item: AcademicEventWithCourse) -> UIMenu {
+        let courseID = item.courseID
+        let eventID = item.event.id
+        let language = store.language
+        var statusActions: [UIMenuElement] = []
+
+        switch item.event.kind {
+        case .lecture, .tutorial:
+            for status in AttendanceStatus.allCases {
+                statusActions.append(UIAction(
+                    title: status.localizedTitle(for: language),
+                    image: UIImage(systemName: status.sfSymbol),
+                    state: item.event.attendanceStatus == status ? .on : .off
+                ) { _ in
+                    store.setAttendanceStatus(courseID: courseID, eventID: eventID, status: status)
+                    hapticCount += 1
+                })
+            }
+        case .deadline:
+            for status in SubmissionStatus.allCases {
+                statusActions.append(UIAction(
+                    title: status.localizedTitle(for: language),
+                    image: UIImage(systemName: status.sfSymbol),
+                    state: item.event.submissionStatus == status ? .on : .off
+                ) { _ in
+                    store.setSubmissionStatus(courseID: courseID, eventID: eventID, status: status)
+                    hapticCount += 1
+                })
+            }
+        case .exam:
+            for status in ExamStatus.allCases {
+                statusActions.append(UIAction(
+                    title: status.localizedTitle(for: language),
+                    image: UIImage(systemName: status.sfSymbol),
+                    state: item.event.examStatus == status ? .on : .off
+                ) { _ in
+                    store.setExamStatus(courseID: courseID, eventID: eventID, status: status)
+                    hapticCount += 1
+                })
+            }
+        }
+
+        var managementActions: [UIMenuElement] = []
+        if item.event.kind.isAttendanceTracked {
+            managementActions.append(UIAction(
+                title: store.L("Dời sang tuần sau (+1 tuần)…", "Shift to Next Week (+1 Week)…"),
+                image: UIImage(systemName: "calendar.badge.plus")
+            ) { _ in
+                shiftTarget = item
+                pendingShiftFollowingCount = store.followingSameKindSessionCount(courseID: courseID, event: item.event)
+                showShiftScopeDialog = true
+            })
+        }
+        managementActions.append(UIAction(
+            title: store.L("Mở lớp học", "Open Course"),
+            image: UIImage(systemName: "book.closed")
+        ) { _ in
+            navigationPath.append(.courseDetail(courseID))
+        })
+        managementActions.append(UIAction(
+            title: store.L("Sửa sự kiện", "Edit Event"),
+            image: UIImage(systemName: "pencil")
+        ) { _ in
+            editingTarget = item
+        })
+        managementActions.append(UIAction(
+            title: store.L("Xóa sự kiện", "Delete Event"),
+            image: UIImage(systemName: "trash"),
+            attributes: .destructive
+        ) { _ in
+            store.deleteEvent(courseID: courseID, eventID: eventID)
+        })
+
+        let statusSection = UIMenu(options: .displayInline, children: statusActions)
+        let manageSection = UIMenu(options: .displayInline, children: managementActions)
+        return UIMenu(children: [statusSection, manageSection])
+    }
+
+    private func performShift(scope: SessionEditScope) {
+        guard let target = shiftTarget else { return }
+        let result = store.shiftSessionsByOneWeek(
+            courseID: target.courseID,
+            eventID: target.event.id,
+            scope: scope,
+            calendar: calendar
+        )
+        shiftTarget = nil
+        hapticCount += 1
+        if result.shiftedCount > 0 {
+            scheduleFeedbackMessage = shiftFeedbackText(for: result)
+        }
+    }
+
+    private func shiftFeedbackText(for result: SessionShiftResult) -> String {
+        if result.skippedHolidayWeeks > 0 {
+            return store.L(
+                "Đã dời \(result.shiftedCount) buổi học (tự động né \(result.skippedHolidayWeeks) tuần nghỉ lễ/Tết).",
+                "Shifted \(result.shiftedCount) session(s) (skipped \(result.skippedHolidayWeeks) holiday week(s))."
+            )
+        }
+        return store.L(
+            "Đã dời \(result.shiftedCount) buổi học sang tuần sau.",
+            "Shifted \(result.shiftedCount) session(s) forward by 1 week."
+        )
     }
 }
 

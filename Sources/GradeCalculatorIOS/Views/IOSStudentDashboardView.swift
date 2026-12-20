@@ -15,6 +15,14 @@ struct IOSStudentDashboardView: View {
     @State private var editingEventTarget: AcademicEventWithCourse?
     @State private var showProfileSheet = false
     @State private var showUpdateSheet = false
+    private enum DeadlineCardMode: String, CaseIterable {
+        case deadlines
+        case tasks
+    }
+
+    @State private var showAllNeedsAttention = false
+    @State private var deadlineCardMode: DeadlineCardMode = .deadlines
+    @State private var expandedChecklistEventIDs: Set<UUID> = []
     @State private var hapticCount = 0
 
     private var activeSemester: Semester? {
@@ -73,7 +81,7 @@ struct IOSStudentDashboardView: View {
                     } else {
                     kpiMetricsGrid
 
-                    if !agenda.needsAttention.isEmpty {
+                    if !agenda.needsAttention.isEmpty || !agenda.overdueChecklistTasks.isEmpty {
                         needsAttentionCard
                     }
 
@@ -95,7 +103,7 @@ struct IOSStudentDashboardView: View {
                         atRiskCard
                     }
 
-                    if !upcomingEvents.isEmpty {
+                    if !upcomingEvents.isEmpty || !agenda.upcomingChecklistTasks.isEmpty {
                         upcomingDeadlinesCard
                     }
                     }
@@ -258,39 +266,135 @@ struct IOSStudentDashboardView: View {
     }
 
     private var needsAttentionCard: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.spaceSM) {
-            Label(
-                store.L("Cần cập nhật trạng thái (\(agenda.needsAttention.count))", "Needs Status Update (\(agenda.needsAttention.count))"),
-                systemImage: "exclamationmark.circle.fill"
-            )
-            .font(.headline)
-            .foregroundStyle(.primary)
+        let standaloneOverdueTasks = agenda.overdueChecklistTasks.filter { !attentionIDs.contains($0.eventWithCourse.event.id) }
+        let totalCount = agenda.needsAttention.count + agenda.overdueChecklistTasks.count
+        var remaining = showAllNeedsAttention ? Int.max : 5
+        var visibleEventSlices: [(item: AcademicEventWithCourse, tasks: [DashboardChecklistTask])] = []
+        for item in agenda.needsAttention {
+            guard remaining > 0 else { break }
+            remaining -= 1
+            let allTasks = agenda.overdueChecklistTasks.filter { $0.eventWithCourse.event.id == item.event.id }
+            let keptTasks = showAllNeedsAttention ? allTasks : Array(allTasks.prefix(remaining))
+            remaining -= keptTasks.count
+            visibleEventSlices.append((item, keptTasks))
+        }
+        let visibleStandaloneTasks = showAllNeedsAttention
+            ? standaloneOverdueTasks
+            : Array(standaloneOverdueTasks.prefix(max(0, remaining)))
 
-            ForEach(agenda.needsAttention) { item in
+        return VStack(alignment: .leading, spacing: DesignTokens.spaceSM) {
+            HStack {
+                Label(
+                    store.L("Cần cập nhật trạng thái (\(totalCount))", "Needs Status Update (\(totalCount))"),
+                    systemImage: "exclamationmark.circle.fill"
+                )
+                .font(.headline)
+                .foregroundStyle(.primary)
+                Spacer(minLength: 4)
+                if totalCount > 5 {
+                    Button {
+                        showAllNeedsAttention.toggle()
+                    } label: {
+                        Text(showAllNeedsAttention
+                             ? store.L("Thu gọn", "Show Less")
+                             : store.L("Xem tất cả (\(totalCount))", "Show All (\(totalCount))"))
+                            .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Color.accentColor)
+                }
+            }
+
+            ForEach(visibleEventSlices, id: \.item.event.id) { slice in
                 VStack(alignment: .leading, spacing: DesignTokens.spaceS) {
                     HStack {
-                        Label(item.displayCourseTag, systemImage: item.event.kind.sfSymbol)
+                        Label(slice.item.displayCourseTag, systemImage: slice.item.event.kind.sfSymbol)
                             .font(.caption.bold())
-                            .foregroundStyle(DashboardUI.color(for: item.event.kind))
+                            .foregroundStyle(DashboardUI.color(for: slice.item.event.kind))
                         Spacer()
-                        Text(DashboardUI.formattedShortDate(item.event.startDate, language: store.language))
+                        Text(DashboardUI.formattedShortDate(slice.item.event.startDate, language: store.language))
                             .font(.caption)
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                     }
 
-                    Text(item.displayCompactTitle)
+                    Text(slice.item.displayCompactTitle)
                         .font(.subheadline.weight(.medium))
 
-                    quickTriageButtons(for: item)
+                    quickTriageButtons(for: slice.item)
+
+                    if !slice.tasks.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Divider()
+                            ForEach(slice.tasks) { task in
+                                iosDashboardChecklistRow(task, compact: true)
+                            }
+                        }
+                    }
                 }
                 .padding(DesignTokens.spaceSM)
                 .background(Color(uiColor: .tertiarySystemGroupedBackground), in: .rect(cornerRadius: DesignTokens.radiusM))
+            }
+
+            ForEach(visibleStandaloneTasks) { task in
+                iosDashboardChecklistRow(task, compact: false)
+                    .padding(DesignTokens.spaceS)
+                    .background(Color(uiColor: .tertiarySystemGroupedBackground), in: .rect(cornerRadius: DesignTokens.radiusM))
             }
         }
         .padding(DesignTokens.spaceM)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: DesignTokens.radiusL))
+    }
+
+    private func iosDashboardChecklistRow(_ task: DashboardChecklistTask, compact: Bool) -> some View {
+        let item = task.eventWithCourse
+        let tint = task.isOverdue ? Color.red : DashboardUI.statusColor(for: item.event, at: referenceDate)
+        return HStack(spacing: 8) {
+            Button {
+                store.toggleChecklistItem(courseID: item.courseID, eventID: item.event.id, itemID: task.item.id)
+                hapticCount += 1
+            } label: {
+                Image(systemName: task.item.isCompleted ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(task.item.isCompleted ? Color.green : tint)
+                    .font(.system(size: compact ? 15 : 17))
+                    .frame(minWidth: 32, minHeight: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(store.L("Hoàn thành \(task.item.title)", "Complete \(task.item.title)"))
+
+            Button {
+                editingEventTarget = item
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(task.item.title)
+                        .font(compact ? .caption.weight(.medium) : .subheadline.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    if !compact {
+                        HStack(spacing: 6) {
+                            Text(item.displayCourseTag)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            MetaSeparatorBar(color: .secondary)
+                            Text(item.displayCompactTitle)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                            Spacer(minLength: 4)
+                            Text(DashboardUI.relativeCountdown(to: item.event.effectiveEndDate, from: referenceDate, language: store.language))
+                                .font(.caption.weight(.semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(tint)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
     }
 
     @ViewBuilder
@@ -590,43 +694,109 @@ struct IOSStudentDashboardView: View {
     }
 
     private var upcomingDeadlinesCard: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.spaceSM) {
-            Label(store.L("Deadline & Lịch thi sắp tới", "Upcoming Deadlines & Exams"), systemImage: "flag.fill")
-                .font(.headline)
+        let hasUpcomingTasks = !agenda.upcomingChecklistTasks.isEmpty
+        let effectiveMode: DeadlineCardMode = hasUpcomingTasks ? deadlineCardMode : .deadlines
 
-            ForEach(upcomingEvents.prefix(6)) { item in
-                Button {
-                    navigationPath.append(.courseDetail(item.courseID))
-                } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(item.displayCompactTitle)
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(.primary)
-                            let kindTint = DashboardUI.color(for: item.event.kind)
-                            HStack(spacing: 6) {
-                                Text(item.displayCourseTag)
-                                    .font(.caption.bold())
-                                    .foregroundStyle(kindTint)
-                                    .lineLimit(1)
-                                MetaSeparatorBar(color: kindTint)
-                                Text(DashboardUI.formattedShortDate(item.event.startDate, language: store.language))
-                                    .font(.caption)
+        return VStack(alignment: .leading, spacing: DesignTokens.spaceSM) {
+            HStack(spacing: 8) {
+                Label(store.L("Deadline & Lịch thi", "Deadlines & Exams"), systemImage: "flag.fill")
+                    .font(.headline)
+                Spacer(minLength: 4)
+                if hasUpcomingTasks {
+                    Picker(store.L("Chế độ xem", "View Mode"), selection: $deadlineCardMode) {
+                        Text(store.L("Mốc hạn", "Dates")).tag(DeadlineCardMode.deadlines)
+                        Text(store.L("Việc (\(agenda.upcomingChecklistTasks.count))", "Tasks (\(agenda.upcomingChecklistTasks.count))")).tag(DeadlineCardMode.tasks)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                }
+            }
+
+            if effectiveMode == .tasks {
+                ForEach(agenda.upcomingChecklistTasks.prefix(12)) { task in
+                    iosDashboardChecklistRow(task, compact: false)
+                        .padding(DesignTokens.spaceS)
+                        .background(Color(uiColor: .tertiarySystemGroupedBackground), in: .rect(cornerRadius: DesignTokens.radiusM))
+                }
+            } else {
+                ForEach(upcomingEvents.prefix(6)) { item in
+                    let uncompletedTasks = item.event.checklist.filter { !$0.isCompleted }
+                    let isExpanded = expandedChecklistEventIDs.contains(item.event.id)
+                    let visibleTasks = isExpanded ? uncompletedTasks : Array(uncompletedTasks.prefix(3))
+                    let progress = item.event.checklistProgress
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Button {
+                            navigationPath.append(.courseDetail(item.courseID))
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.displayCompactTitle)
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(.primary)
+                                    let kindTint = DashboardUI.color(for: item.event.kind)
+                                    HStack(spacing: 6) {
+                                        Text(item.displayCourseTag)
+                                            .font(.caption.bold())
+                                            .foregroundStyle(kindTint)
+                                            .lineLimit(1)
+                                        MetaSeparatorBar(color: kindTint)
+                                        Text(DashboardUI.formattedShortDate(item.event.startDate, language: store.language))
+                                            .font(.caption)
+                                            .monospacedDigit()
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                        if progress.total > 0 {
+                                            Text("\(progress.completed)/\(progress.total)")
+                                                .font(.caption)
+                                                .monospacedDigit()
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }
+                                }
+                                Spacer()
+                                Text(DashboardUI.relativeCountdown(to: item.event.effectiveEndDate, from: referenceDate, language: store.language))
+                                    .font(.caption.weight(.semibold))
                                     .monospacedDigit()
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
+                                    .foregroundStyle(DashboardUI.statusColor(for: item.event, at: referenceDate))
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+
+                        if !visibleTasks.isEmpty {
+                            VStack(alignment: .leading, spacing: 2) {
+                                ForEach(visibleTasks) { taskItem in
+                                    iosDashboardChecklistRow(
+                                        DashboardChecklistTask(eventWithCourse: item, item: taskItem, isOverdue: false),
+                                        compact: true
+                                    )
+                                }
+                                if uncompletedTasks.count > 3 {
+                                    Button {
+                                        if isExpanded {
+                                            expandedChecklistEventIDs.remove(item.event.id)
+                                        } else {
+                                            expandedChecklistEventIDs.insert(item.event.id)
+                                        }
+                                    } label: {
+                                        Text(isExpanded
+                                             ? store.L("Thu gọn", "Show Less")
+                                             : store.L("+\(uncompletedTasks.count - 3) việc nữa", "+\(uncompletedTasks.count - 3) more"))
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(Color.accentColor)
+                                            .padding(.vertical, 2)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .padding(.leading, 40)
+                                }
                             }
                         }
-                        Spacer()
-                        Text(DashboardUI.relativeCountdown(to: item.event.effectiveEndDate, from: referenceDate, language: store.language))
-                            .font(.caption.weight(.semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(DashboardUI.statusColor(for: item.event, at: referenceDate))
                     }
                     .padding(DesignTokens.spaceS)
                     .background(Color(uiColor: .tertiarySystemGroupedBackground), in: .rect(cornerRadius: DesignTokens.radiusM))
                 }
-                .buttonStyle(.plain)
             }
         }
         .padding(DesignTokens.spaceM)

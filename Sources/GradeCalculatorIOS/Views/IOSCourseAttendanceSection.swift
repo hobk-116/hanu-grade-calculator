@@ -17,7 +17,13 @@ struct IOSCourseAttendanceSection: View {
     @State private var expandedChecklists: Set<UUID> = []
     @State private var checklistDrafts: [UUID: String] = [:]
     @State private var generationFeedback: String?
+    @State private var shiftTargetEvent: AcademicEvent?
+    @State private var pendingShiftFollowingCount = 0
+    @State private var showShiftScopeDialog = false
+    @State private var shiftFeedbackMessage: String?
     @State private var hapticCount = 0
+
+    private var calendar: Calendar { StudentDashboardEngine.hanuCalendar }
 
     private var summary: AttendanceSummary {
         store.attendanceSummary(for: course, semester: semester)
@@ -48,6 +54,41 @@ struct IOSCourseAttendanceSection: View {
         }
         .sheet(item: $editingEvent) { event in
             IOSEventFormSheet(store: store, fixedCourseID: course.id, editingEvent: event)
+        }
+        .confirmationDialog(
+            store.L("Dời sang tuần sau (+1 tuần)", "Shift to Next Week (+1 Week)"),
+            isPresented: $showShiftScopeDialog,
+            titleVisibility: .visible
+        ) {
+            Button(store.L("Chỉ buổi này", "This Session Only")) {
+                performShift(scope: .thisOnly)
+            }
+            if pendingShiftFollowingCount > 0 {
+                Button(store.L("Từ buổi này về sau (\(pendingShiftFollowingCount + 1) buổi)", "This & Following (\(pendingShiftFollowingCount + 1) sessions)")) {
+                    performShift(scope: .thisAndFollowing)
+                }
+            }
+            Button(store.L("Hủy", "Cancel"), role: .cancel) {
+                shiftTargetEvent = nil
+            }
+        } message: {
+            Text(store.L(
+                "Nếu gặp Ngày nghỉ lễ / Tết, lịch sẽ tự động nhảy thêm 1 tuần nữa.",
+                "If a session hits a holiday or break, it will skip an extra week automatically."
+            ))
+        }
+        .alert(
+            store.L("Đã cập nhật lịch học", "Schedule Updated"),
+            isPresented: Binding(
+                get: { shiftFeedbackMessage != nil },
+                set: { if !$0 { shiftFeedbackMessage = nil } }
+            )
+        ) {
+            Button(store.L("Đóng", "OK"), role: .cancel) {
+                shiftFeedbackMessage = nil
+            }
+        } message: {
+            Text(shiftFeedbackMessage ?? "")
         }
         .sensoryFeedback(.impact(weight: .light), trigger: hapticCount)
     }
@@ -347,6 +388,15 @@ struct IOSCourseAttendanceSection: View {
                         }
                     }
                     Divider()
+                    if event.kind.isAttendanceTracked {
+                        Button {
+                            shiftTargetEvent = event
+                            pendingShiftFollowingCount = store.followingSameKindSessionCount(courseID: course.id, event: event)
+                            showShiftScopeDialog = true
+                        } label: {
+                            Label(store.L("Dời sang tuần sau (+1 tuần)…", "Shift to Next Week (+1 Week)…"), systemImage: "calendar.badge.plus")
+                        }
+                    }
                     if event.kind == .deadline || event.kind == .exam {
                         Button(isExpanded ? store.L("Ẩn checklist", "Hide Checklist") : store.L("Mở checklist", "Show Checklist")) {
                             toggleChecklist(event.id)
@@ -464,5 +514,30 @@ struct IOSCourseAttendanceSection: View {
         store.addChecklistItem(courseID: course.id, eventID: eventID, title: text)
         checklistDrafts[eventID] = ""
         hapticCount += 1
+    }
+
+    private func performShift(scope: SessionEditScope) {
+        guard let target = shiftTargetEvent else { return }
+        let result = store.shiftSessionsByOneWeek(
+            courseID: course.id,
+            eventID: target.id,
+            scope: scope,
+            calendar: calendar
+        )
+        shiftTargetEvent = nil
+        hapticCount += 1
+        if result.shiftedCount > 0 {
+            if result.skippedHolidayWeeks > 0 {
+                shiftFeedbackMessage = store.L(
+                    "Đã dời \(result.shiftedCount) buổi học (tự động né \(result.skippedHolidayWeeks) tuần nghỉ lễ/Tết).",
+                    "Shifted \(result.shiftedCount) session(s) (skipped \(result.skippedHolidayWeeks) holiday week(s))."
+                )
+            } else {
+                shiftFeedbackMessage = store.L(
+                    "Đã dời \(result.shiftedCount) buổi học sang tuần sau.",
+                    "Shifted \(result.shiftedCount) session(s) forward by 1 week."
+                )
+            }
+        }
     }
 }

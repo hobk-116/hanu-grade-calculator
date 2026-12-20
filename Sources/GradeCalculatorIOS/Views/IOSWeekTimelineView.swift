@@ -1,5 +1,13 @@
 import SwiftUI
+import UIKit
 import GradeCalculatorCore
+
+struct IOSTimelineIndexKey: Equatable {
+    let timeZoneID: String
+    let dataRevision: UInt64
+    let filterKey: ScheduleEventFilter
+    let semesterKey: UUID?
+}
 
 struct IOSWeekTimelineView<MenuContent: View>: View {
     let store: GradeStore
@@ -7,6 +15,7 @@ struct IOSWeekTimelineView<MenuContent: View>: View {
     let regularWeekStart: Date
     let spanDays: Int
     let events: [AcademicEventWithCourse]
+    let calendarEvents: [CalendarAllDayEvent]
     let dataRevision: UInt64
     let filterKey: ScheduleEventFilter
     let semesterKey: UUID?
@@ -15,14 +24,15 @@ struct IOSWeekTimelineView<MenuContent: View>: View {
     let onSelectDay: (Date) -> Void
     let onSelectEvent: (AcademicEventWithCourse) -> Void
     let onTapEmptySlot: (Date) -> Void
-    let onShiftDays: (Int) -> Void
+    let onTapAllDaySlot: (Date) -> Void
+    let onSelectCalendarAllDayEvent: (CalendarAllDayEvent) -> Void
+    let onVisibleStartDayChanged: (Date) -> Void
+    let nativeContextMenuProvider: (AcademicEventWithCourse) -> UIMenu
     @ViewBuilder let contextMenuBuilder: (AcademicEventWithCourse) -> MenuContent
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @AppStorage("schedule.iosTimelineHourHeight") private var savedHourHeight: Double = 58
-    @State private var cachedLayoutEntry: CachedLayoutEntry?
-
-    private let bufferEachSide = 7
+    @State private var indexCache = IOSTimelineIndexCacheBox()
 
     private var visibleCount: Int {
         if horizontalSizeClass == .regular {
@@ -38,19 +48,8 @@ struct IOSWeekTimelineView<MenuContent: View>: View {
         return calendar.startOfDay(for: selectedDay)
     }
 
-    private var bufferedDays: [Date] {
-        ScheduleTimelineEngine.bufferedDays(
-            visibleStart: effectiveStartDay,
-            visibleCount: visibleCount,
-            bufferDaysEachSide: bufferEachSide,
-            calendar: calendar
-        )
-    }
-
-    private var layoutCacheKey: LayoutCacheKey {
-        LayoutCacheKey(
-            startDay: effectiveStartDay,
-            visibleCount: visibleCount,
+    private var indexKey: IOSTimelineIndexKey {
+        IOSTimelineIndexKey(
             timeZoneID: calendar.timeZone.identifier,
             dataRevision: dataRevision,
             filterKey: filterKey,
@@ -58,22 +57,23 @@ struct IOSWeekTimelineView<MenuContent: View>: View {
         )
     }
 
-    private var activeLayout: ScheduleTimelineWeekLayout {
-        if let cachedLayoutEntry, cachedLayoutEntry.key == layoutCacheKey {
-            return cachedLayoutEntry.layout
+    private var activeIndex: ScheduleTimelineEventIndex {
+        let key = indexKey
+        if let cached = indexCache.entry, cached.key == key {
+            return cached.index
         }
-        return ScheduleTimelineEngine.buildWeekLayout(
-            days: bufferedDays,
-            events: events,
-            calendar: calendar
-        )
+        let built = ScheduleTimelineEventIndex(events: events, calendar: calendar)
+        indexCache.entry = CachedIndexEntry(key: key, index: built)
+        return built
     }
 
     var body: some View {
         IOSNativeTimelineContainer(
-            layout: activeLayout,
+            eventIndex: activeIndex,
+            indexKey: indexKey,
+            calendarEvents: calendarEvents,
             visibleCount: visibleCount,
-            bufferEachSide: bufferEachSide,
+            effectiveStartDay: effectiveStartDay,
             selectedDay: selectedDay,
             calendar: calendar,
             language: store.language,
@@ -83,39 +83,21 @@ struct IOSWeekTimelineView<MenuContent: View>: View {
             onSelectDay: onSelectDay,
             onSelectEvent: onSelectEvent,
             onTapEmptySlot: onTapEmptySlot,
-            onShiftDays: onShiftDays,
+            onTapAllDaySlot: onTapAllDaySlot,
+            onSelectCalendarAllDayEvent: onSelectCalendarAllDayEvent,
+            onVisibleStartDayChanged: onVisibleStartDayChanged,
+            nativeContextMenuProvider: nativeContextMenuProvider,
             contextMenuBuilder: contextMenuBuilder
         )
-        .onAppear {
-            rebuildLayout()
-        }
-        .onChange(of: layoutCacheKey) { _, _ in
-            rebuildLayout()
-        }
-    }
-
-    private func rebuildLayout() {
-        cachedLayoutEntry = CachedLayoutEntry(
-            key: layoutCacheKey,
-            layout: ScheduleTimelineEngine.buildWeekLayout(
-                days: bufferedDays,
-                events: events,
-                calendar: calendar
-            )
-        )
     }
 }
 
-private struct CachedLayoutEntry {
-    let key: LayoutCacheKey
-    let layout: ScheduleTimelineWeekLayout
+private struct CachedIndexEntry {
+    let key: IOSTimelineIndexKey
+    let index: ScheduleTimelineEventIndex
 }
 
-private struct LayoutCacheKey: Equatable {
-    let startDay: Date
-    let visibleCount: Int
-    let timeZoneID: String
-    let dataRevision: UInt64
-    let filterKey: ScheduleEventFilter
-    let semesterKey: UUID?
+@MainActor
+private final class IOSTimelineIndexCacheBox {
+    var entry: CachedIndexEntry?
 }

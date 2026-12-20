@@ -1,5 +1,320 @@
 import SwiftUI
+import UIKit
 import GradeCalculatorCore
+
+@MainActor
+final class IOSNativeTimelineCardView: UIView, UIContextMenuInteractionDelegate {
+    private let tintView = UIView()
+    private let accentBar = UIView()
+    private let titleLabel = UILabel()
+    private let timeIconView = UIImageView()
+    private let timeLabel = UILabel()
+    private let inlineSeparator = UIView()
+    private let inlineRoomLabel = UILabel()
+    private let roomLabel = UILabel()
+
+    private var currentBlock: ScheduleTimelineBlock?
+    private var currentLanguage: AppLanguage = .vietnamese
+    private var currentCalendar: Calendar = StudentDashboardEngine.hanuCalendar
+    private var currentMetrics: ScheduleTimelineCardMetrics?
+    private var currentKindColor: UIColor = .systemBlue
+    private var isPastDimmed: Bool = false
+
+    var onSelect: (() -> Void)?
+    var contextMenuProvider: ((AcademicEventWithCourse) -> UIMenu)?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        clipsToBounds = true
+        layer.cornerRadius = 6
+        layer.cornerCurve = .continuous
+        layer.borderWidth = 0.5
+        backgroundColor = .systemBackground
+
+        tintView.isUserInteractionEnabled = false
+        addSubview(tintView)
+
+        accentBar.isUserInteractionEnabled = false
+        addSubview(accentBar)
+
+        titleLabel.numberOfLines = 1
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.isAccessibilityElement = false
+        addSubview(titleLabel)
+
+        timeIconView.contentMode = .scaleAspectFit
+        timeIconView.isAccessibilityElement = false
+        addSubview(timeIconView)
+
+        timeLabel.numberOfLines = 1
+        timeLabel.lineBreakMode = .byTruncatingTail
+        timeLabel.textColor = .secondaryLabel
+        timeLabel.isAccessibilityElement = false
+        addSubview(timeLabel)
+
+        inlineSeparator.isUserInteractionEnabled = false
+        addSubview(inlineSeparator)
+
+        inlineRoomLabel.numberOfLines = 1
+        inlineRoomLabel.lineBreakMode = .byTruncatingTail
+        inlineRoomLabel.textColor = .secondaryLabel
+        inlineRoomLabel.isAccessibilityElement = false
+        addSubview(inlineRoomLabel)
+
+        roomLabel.numberOfLines = 1
+        roomLabel.lineBreakMode = .byTruncatingTail
+        roomLabel.textColor = .secondaryLabel
+        roomLabel.isAccessibilityElement = false
+        addSubview(roomLabel)
+
+        isAccessibilityElement = true
+        accessibilityTraits = [.button]
+
+        let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap))
+        addGestureRecognizer(tap)
+
+        let menuInteraction = UIContextMenuInteraction(delegate: self)
+        addInteraction(menuInteraction)
+
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: IOSNativeTimelineCardView, _) in
+            self.applyThemeColors()
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func prepareForReuse() {
+        currentBlock = nil
+        currentMetrics = nil
+        isPastDimmed = false
+        onSelect = nil
+        contextMenuProvider = nil
+        accessibilityLabel = nil
+        accessibilityValue = nil
+        alpha = 1.0
+    }
+
+    func configure(
+        block: ScheduleTimelineBlock,
+        blockSize: CGSize,
+        language: AppLanguage,
+        calendar: Calendar,
+        isPastDimmed: Bool,
+        onSelect: @escaping () -> Void,
+        contextMenuProvider: @escaping (AcademicEventWithCourse) -> UIMenu
+    ) {
+        self.currentBlock = block
+        self.currentLanguage = language
+        self.currentCalendar = calendar
+        self.isPastDimmed = isPastDimmed
+        self.onSelect = onSelect
+        self.contextMenuProvider = contextMenuProvider
+
+        let item = block.event
+        self.currentKindColor = Self.kindUIColor(for: item.event.kind)
+        let hasAlias = !item.courseAlias.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        self.currentMetrics = ScheduleTimelineEngine.cardMetrics(
+            blockHeight: Double(blockSize.height),
+            blockWidth: Double(blockSize.width),
+            hasRoom: !item.effectiveRoom.isEmpty,
+            hasAlias: hasAlias,
+            style: .ios
+        )
+
+        let timeText = block.timeRangeText.isEmpty
+            ? ScheduleTimelineEngine.formattedClockTimeRange(for: item.event, calendar: calendar)
+            : block.timeRangeText
+
+        accessibilityLabel = "\(item.displayCourseTag), \(item.event.title)"
+        accessibilityValue = "\(timeText)\(item.effectiveRoom.isEmpty ? "" : ", \(item.effectiveRoom)"), \(item.event.localizedStatusLabel(language: language))"
+
+        applyThemeColors()
+        applyContent()
+        setNeedsLayout()
+    }
+
+    func updateMetricsIfNeeded(for blockSize: CGSize) {
+        guard let block = currentBlock else { return }
+        let item = block.event
+        let hasAlias = !item.courseAlias.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let nextMetrics = ScheduleTimelineEngine.cardMetrics(
+            blockHeight: Double(blockSize.height),
+            blockWidth: Double(blockSize.width),
+            hasRoom: !item.effectiveRoom.isEmpty,
+            hasAlias: hasAlias,
+            style: .ios
+        )
+        if nextMetrics != currentMetrics {
+            currentMetrics = nextMetrics
+            applyContent()
+        }
+        setNeedsLayout()
+    }
+
+    private static func kindUIColor(for kind: AcademicEventKind) -> UIColor {
+        switch kind {
+        case .lecture: return .systemBlue
+        case .tutorial: return .systemTeal
+        case .deadline: return .systemOrange
+        case .exam: return .systemRed
+        }
+    }
+
+    private func applyThemeColors() {
+        let isDark = traitCollection.userInterfaceStyle == .dark
+        let baseTintAlpha: CGFloat = isDark ? 0.18 : 0.10
+        let baseBorderAlpha: CGFloat = isDark ? 0.24 : 0.28
+        let dimFactor: CGFloat = isPastDimmed ? 0.72 : 1.0
+
+        backgroundColor = .systemBackground
+        tintView.backgroundColor = currentKindColor.withAlphaComponent(baseTintAlpha * dimFactor)
+        accentBar.backgroundColor = currentKindColor.withAlphaComponent(dimFactor)
+        layer.borderColor = currentKindColor.withAlphaComponent(baseBorderAlpha * dimFactor).cgColor
+        inlineSeparator.backgroundColor = currentKindColor.withAlphaComponent(0.45)
+
+        let contentAlpha: CGFloat = isPastDimmed ? 0.76 : 1.0
+        titleLabel.alpha = contentAlpha
+        timeIconView.alpha = contentAlpha
+        timeLabel.alpha = contentAlpha
+        inlineSeparator.alpha = contentAlpha
+        inlineRoomLabel.alpha = contentAlpha
+        roomLabel.alpha = contentAlpha
+    }
+
+    private func applyContent() {
+        guard let block = currentBlock, let m = currentMetrics else { return }
+        let item = block.event
+        let kindColor = currentKindColor
+        let titleFontSize = CGFloat(m.titleFontSize)
+        let metaFontSize = CGFloat(m.metaFontSize)
+
+        let attr = NSMutableAttributedString()
+        switch m.titleMode {
+        case .aliasOnly:
+            attr.append(NSAttributedString(string: item.displayCourseTag, attributes: [
+                .font: UIFont.systemFont(ofSize: titleFontSize, weight: .bold),
+                .foregroundColor: kindColor
+            ]))
+        case .aliasWithCompact:
+            attr.append(NSAttributedString(string: item.displayCourseTag + " ", attributes: [
+                .font: UIFont.systemFont(ofSize: titleFontSize, weight: .bold),
+                .foregroundColor: kindColor
+            ]))
+            attr.append(NSAttributedString(string: item.displayCompactTitle, attributes: [
+                .font: UIFont.systemFont(ofSize: titleFontSize, weight: .semibold),
+                .foregroundColor: UIColor.label
+            ]))
+        case .fullTitle:
+            attr.append(NSAttributedString(string: item.event.title, attributes: [
+                .font: UIFont.systemFont(ofSize: titleFontSize, weight: .semibold),
+                .foregroundColor: UIColor.label
+            ]))
+        }
+        titleLabel.numberOfLines = m.titleLineLimit
+        titleLabel.adjustsFontSizeToFitWidth = m.titleLineLimit == 1
+        titleLabel.minimumScaleFactor = m.titleLineLimit == 1 ? 0.85 : 1.0
+        titleLabel.lineBreakMode = m.titleLineLimit == 1 ? .byTruncatingTail : .byWordWrapping
+        titleLabel.attributedText = attr
+
+        let timeText = block.timeRangeText.isEmpty
+            ? ScheduleTimelineEngine.formattedClockTimeRange(for: item.event, calendar: currentCalendar)
+            : block.timeRangeText
+        timeLabel.isHidden = !m.showTime
+        timeLabel.font = .monospacedDigitSystemFont(ofSize: metaFontSize, weight: .regular)
+        timeLabel.text = timeText
+
+        let showIcon = m.showTime && block.isPointInTime
+        timeIconView.isHidden = !showIcon
+        if showIcon {
+            let symbolConfig = UIImage.SymbolConfiguration(pointSize: max(8, metaFontSize - 0.5), weight: .semibold)
+            timeIconView.image = UIImage(systemName: item.event.kind.sfSymbol, withConfiguration: symbolConfig)
+            timeIconView.tintColor = kindColor
+        }
+
+        let showInlineRoom = m.showTime && m.inlineRoomWithTime && !item.effectiveRoom.isEmpty
+        inlineSeparator.isHidden = !showInlineRoom
+        inlineRoomLabel.isHidden = !showInlineRoom
+        if showInlineRoom {
+            inlineRoomLabel.font = .systemFont(ofSize: metaFontSize, weight: .regular)
+            inlineRoomLabel.text = item.effectiveRoom
+        }
+
+        let showStandaloneRoom = m.showRoom && !m.inlineRoomWithTime && !item.effectiveRoom.isEmpty
+        roomLabel.isHidden = !showStandaloneRoom
+        if showStandaloneRoom {
+            roomLabel.font = .systemFont(ofSize: metaFontSize, weight: .regular)
+            roomLabel.text = item.effectiveRoom
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let b = bounds
+        tintView.frame = b
+        accentBar.frame = CGRect(x: 0, y: 0, width: 3, height: b.height)
+
+        guard let m = currentMetrics else { return }
+        let hPad = CGFloat(m.horizontalPadding)
+        let vPad = CGFloat(m.verticalPadding)
+        let spacing = CGFloat(m.spacing)
+        let contentX = 3 + hPad
+        let contentWidth = max(4, b.width - contentX - hPad)
+        var y = vPad
+
+        let maxTitleHeight = max(CGFloat(m.titleLineHeight), CGFloat(m.titleLineLimit) * CGFloat(m.titleLineHeight) + 2)
+        let fitSize = titleLabel.sizeThatFits(CGSize(width: contentWidth, height: maxTitleHeight))
+        let titleH = min(maxTitleHeight, max(CGFloat(m.titleLineHeight), ceil(fitSize.height)))
+        titleLabel.frame = CGRect(x: contentX, y: y, width: contentWidth, height: titleH)
+        y += titleH + spacing
+
+        if m.showTime {
+            let metaH = ceil(CGFloat(m.metaLineHeight))
+            var x = contentX
+            if !timeIconView.isHidden {
+                let iconSize = max(9, CGFloat(m.metaFontSize) + 1)
+                timeIconView.frame = CGRect(x: x, y: y + (metaH - iconSize) * 0.5, width: iconSize, height: iconSize)
+                x += iconSize + 4
+            }
+            if !inlineRoomLabel.isHidden {
+                let maxTimeW = max(10, contentX + contentWidth - x)
+                let timeFit = min(maxTimeW, ceil(timeLabel.sizeThatFits(CGSize(width: maxTimeW, height: metaH)).width))
+                timeLabel.frame = CGRect(x: x, y: y, width: timeFit, height: metaH)
+                x += timeFit + 4
+                let sepH = max(7, CGFloat(m.metaFontSize) - 1)
+                inlineSeparator.frame = CGRect(x: x, y: y + (metaH - sepH) * 0.5, width: 1.5, height: sepH)
+                x += 5.5
+                let remW = max(0, contentX + contentWidth - x)
+                inlineRoomLabel.frame = CGRect(x: x, y: y, width: remW, height: metaH)
+            } else {
+                timeLabel.frame = CGRect(x: x, y: y, width: max(4, contentX + contentWidth - x), height: metaH)
+            }
+            y += metaH + spacing
+        }
+
+        if !roomLabel.isHidden {
+            let metaH = ceil(CGFloat(m.metaLineHeight))
+            roomLabel.frame = CGRect(x: contentX, y: y, width: contentWidth, height: metaH)
+        }
+    }
+
+    @objc private func handleTap() {
+        onSelect?()
+    }
+
+    func contextMenuInteraction(
+        _ interaction: UIContextMenuInteraction,
+        configurationForMenuAtLocation location: CGPoint
+    ) -> UIContextMenuConfiguration? {
+        guard let block = currentBlock, let provider = contextMenuProvider else { return nil }
+        let capturedItem = block.event
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
+            provider(capturedItem)
+        }
+    }
+}
 
 struct IOSTimelineEventCard<MenuContent: View>: View {
     let block: ScheduleTimelineBlock
