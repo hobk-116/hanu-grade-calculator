@@ -873,9 +873,10 @@ public struct AppData: Codable, Equatable, Sendable {
     public var gamifyPreset: GamifyPreset
     public var studentProfile: StudentProfile
     public var shiftSchedules: [DepartmentShiftTrack]
+    public var calendarEvents: [CalendarAllDayEvent]
 
     private enum CodingKeys: String, CodingKey {
-        case semesters, standardPreset, gamifyPreset, studentProfile, shiftSchedules
+        case semesters, standardPreset, gamifyPreset, studentProfile, shiftSchedules, calendarEvents
     }
 
     public init(
@@ -883,13 +884,15 @@ public struct AppData: Codable, Equatable, Sendable {
         standardPreset: StandardPreset = .defaultPreset,
         gamifyPreset: GamifyPreset = .defaultPreset,
         studentProfile: StudentProfile = StudentProfile(),
-        shiftSchedules: [DepartmentShiftTrack] = DepartmentShiftTrack.defaultTracks
+        shiftSchedules: [DepartmentShiftTrack] = DepartmentShiftTrack.defaultTracks,
+        calendarEvents: [CalendarAllDayEvent] = []
     ) {
         self.semesters = semesters
         self.standardPreset = standardPreset
         self.gamifyPreset = gamifyPreset
         self.studentProfile = studentProfile
         self.shiftSchedules = shiftSchedules.isEmpty ? DepartmentShiftTrack.defaultTracks : shiftSchedules
+        self.calendarEvents = calendarEvents
     }
 
     public init(from decoder: Decoder) throws {
@@ -900,6 +903,7 @@ public struct AppData: Codable, Equatable, Sendable {
         studentProfile = try container.decodeIfPresent(StudentProfile.self, forKey: .studentProfile) ?? StudentProfile()
         let decodedTracks = try container.decodeIfPresent([DepartmentShiftTrack].self, forKey: .shiftSchedules) ?? []
         shiftSchedules = decodedTracks.isEmpty ? DepartmentShiftTrack.defaultTracks : decodedTracks
+        calendarEvents = try container.decodeIfPresent([CalendarAllDayEvent].self, forKey: .calendarEvents) ?? []
     }
 }
 

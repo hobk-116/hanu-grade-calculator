@@ -227,6 +227,7 @@ public extension GradeStore {
         let semester = self.semester(containingCourseID: courseID)
         let tracks = data.shiftSchedules
         let defaultTrackID = data.studentProfile.defaultDepartmentTrackID
+        let holidays = data.calendarEvents
         var deltaCount = 0
 
         mutateCourse(courseID) { course, _ in
@@ -236,6 +237,7 @@ public extension GradeStore {
                 semester: semester,
                 tracks: tracks,
                 defaultTrackID: defaultTrackID,
+                holidays: holidays,
                 calendar: calendar,
                 referenceDate: referenceDate
             )
@@ -246,6 +248,188 @@ public extension GradeStore {
             }
         }
         return deltaCount
+    }
+
+    // MARK: - Bulk Session Edit, Shift +1 Week & Calendar All-Day Events
+
+    func followingSameKindSessionCount(courseID: UUID, event: AcademicEvent) -> Int {
+        guard let course = course(for: courseID) else { return 0 }
+        return StudentDashboardEngine.followingSameKindSessions(after: event, in: course).count
+    }
+
+    func updateEventWithScope(
+        courseID: UUID,
+        original: AcademicEvent,
+        updated: AcademicEvent,
+        scope: SessionEditScope,
+        calendar: Calendar = StudentDashboardEngine.hanuCalendar
+    ) {
+        if scope == .thisOnly {
+            updateEvent(courseID: courseID, event: updated, markManuallyEdited: true)
+            return
+        }
+        let holidays = data.calendarEvents
+        mutateCourse(courseID) { course, _ in
+            course.events = StudentDashboardEngine.applyBulkSessionEdit(
+                original: original,
+                updated: updated,
+                in: course,
+                scope: scope,
+                holidays: holidays,
+                calendar: calendar,
+                now: Date()
+            )
+            course.lastDashboardUpdatedAt = Date()
+        }
+    }
+
+    @discardableResult
+    func shiftSessionsByOneWeek(
+        courseID: UUID,
+        eventID: UUID,
+        scope: SessionEditScope,
+        calendar: Calendar = StudentDashboardEngine.hanuCalendar
+    ) -> SessionShiftResult {
+        let holidays = data.calendarEvents
+        var result = SessionShiftResult(shiftedCount: 0, skippedHolidayWeeks: 0)
+        mutateCourse(courseID) { course, _ in
+            let outcome = StudentDashboardEngine.shiftSessionsByOneWeek(
+                startingFrom: eventID,
+                in: course,
+                scope: scope,
+                holidays: holidays,
+                pushFirstByOneWeek: true,
+                calendar: calendar,
+                now: Date()
+            )
+            result = outcome.result
+            if outcome.result.shiftedCount > 0 {
+                course.events = outcome.events
+                course.lastDashboardUpdatedAt = Date()
+            }
+        }
+        return result
+    }
+
+    func addCalendarAllDayEvent(
+        _ event: CalendarAllDayEvent,
+        calendar: Calendar = StudentDashboardEngine.hanuCalendar
+    ) {
+        var cleaned = event
+        cleaned.title = event.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        cleaned.notes = event.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        cleaned.startDate = calendar.startOfDay(for: event.startDate)
+        cleaned.endDate = max(cleaned.startDate, calendar.startOfDay(for: event.endDate))
+        cleaned.updatedAt = Date()
+        guard !cleaned.title.isEmpty else { return }
+        recordUndoSnapshot(data)
+        data.calendarEvents.append(cleaned)
+        sortCalendarEvents()
+        _ = save()
+    }
+
+    func updateCalendarAllDayEvent(
+        _ event: CalendarAllDayEvent,
+        calendar: Calendar = StudentDashboardEngine.hanuCalendar
+    ) {
+        guard let idx = data.calendarEvents.firstIndex(where: { $0.id == event.id }) else { return }
+        var cleaned = event
+        cleaned.title = event.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        cleaned.notes = event.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        cleaned.startDate = calendar.startOfDay(for: event.startDate)
+        cleaned.endDate = max(cleaned.startDate, calendar.startOfDay(for: event.endDate))
+        cleaned.updatedAt = Date()
+        guard !cleaned.title.isEmpty else { return }
+        guard cleaned != data.calendarEvents[idx] else { return }
+        recordUndoSnapshot(data)
+        data.calendarEvents[idx] = cleaned
+        sortCalendarEvents()
+        _ = save()
+    }
+
+    func deleteCalendarAllDayEvent(id: UUID) {
+        guard data.calendarEvents.contains(where: { $0.id == id }) else { return }
+        recordUndoSnapshot(data)
+        data.calendarEvents.removeAll { $0.id == id }
+        _ = save()
+    }
+
+    func holidayConflicts(
+        for holiday: CalendarAllDayEvent,
+        calendar: Calendar = StudentDashboardEngine.hanuCalendar
+    ) -> HolidayConflictSummary {
+        StudentDashboardEngine.findHolidayConflicts(for: holiday, in: data.semesters, calendar: calendar)
+    }
+
+    @discardableResult
+    func shiftSessionsConflictingWithHoliday(
+        _ holiday: CalendarAllDayEvent,
+        calendar: Calendar = StudentDashboardEngine.hanuCalendar
+    ) -> SessionShiftResult {
+        let conflicts = StudentDashboardEngine.findHolidayConflicts(
+            for: holiday,
+            in: data.semesters,
+            calendar: calendar
+        )
+        guard !conflicts.isEmpty else {
+            return SessionShiftResult(shiftedCount: 0, skippedHolidayWeeks: 0)
+        }
+
+        // Nhóm theo từng (môn, loại buổi) và lấy buổi trùng sớm nhất để đẩy toàn chuỗi thoát khỏi kỳ nghỉ trong 1 bước Hoàn tác.
+        var earliestByCourseKind: [String: HolidayConflictItem] = [:]
+        for item in conflicts.items {
+            let key = "\(item.courseID.uuidString):\(item.kind.rawValue)"
+            if let existing = earliestByCourseKind[key] {
+                if item.startDate < existing.startDate {
+                    earliestByCourseKind[key] = item
+                }
+            } else {
+                earliestByCourseKind[key] = item
+            }
+        }
+
+        var updatedData = data
+        let holidays = updatedData.calendarEvents
+        let now = Date()
+        var totalShifted = 0
+        var totalSkippedWeeks = 0
+
+        for conflict in earliestByCourseKind.values {
+            guard let sIdx = updatedData.semesters.firstIndex(where: { $0.courses.contains(where: { $0.id == conflict.courseID }) }),
+                  let cIdx = updatedData.semesters[sIdx].courses.firstIndex(where: { $0.id == conflict.courseID }) else {
+                continue
+            }
+            let outcome = StudentDashboardEngine.shiftSessionsByOneWeek(
+                startingFrom: conflict.eventID,
+                in: updatedData.semesters[sIdx].courses[cIdx],
+                scope: .thisAndFollowing,
+                holidays: holidays,
+                pushFirstByOneWeek: false,
+                calendar: calendar,
+                now: now
+            )
+            if outcome.result.shiftedCount > 0 {
+                updatedData.semesters[sIdx].courses[cIdx].events = outcome.events
+                updatedData.semesters[sIdx].courses[cIdx].lastDashboardUpdatedAt = now
+                totalShifted += outcome.result.shiftedCount
+                totalSkippedWeeks += outcome.result.skippedHolidayWeeks
+            }
+        }
+
+        if totalShifted > 0 {
+            recordUndoSnapshot(data)
+            data = updatedData
+            _ = save()
+        }
+        return SessionShiftResult(shiftedCount: totalShifted, skippedHolidayWeeks: totalSkippedWeeks)
+    }
+
+    private func sortCalendarEvents() {
+        data.calendarEvents.sort { lhs, rhs in
+            if lhs.startDate != rhs.startDate { return lhs.startDate < rhs.startDate }
+            if lhs.endDate != rhs.endDate { return lhs.endDate < rhs.endDate }
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+        }
     }
 
     // MARK: - Course Notebook

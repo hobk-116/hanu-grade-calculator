@@ -140,13 +140,15 @@ public enum AppDataMerger {
 
         let studentProfile = mergeProfile(base: nil, local: local.studentProfile, remote: remote.studentProfile)
         let shiftSchedules = mergeShiftSchedules(base: nil, local: local.shiftSchedules, remote: remote.shiftSchedules)
+        let calendarEvents = mergeCalendarAllDayEvents(base: nil, local: local.calendarEvents, remote: remote.calendarEvents)
 
         return AppData(
             semesters: mergedSemesters,
             standardPreset: standardPreset,
             gamifyPreset: gamifyPreset,
             studentProfile: studentProfile,
-            shiftSchedules: shiftSchedules
+            shiftSchedules: shiftSchedules,
+            calendarEvents: calendarEvents
         )
     }
 
@@ -170,6 +172,7 @@ public enum AppDataMerger {
 
         let studentProfile = mergeProfile(base: base.studentProfile, local: local.studentProfile, remote: remote.studentProfile)
         let shiftSchedules = mergeShiftSchedules(base: base.shiftSchedules, local: local.shiftSchedules, remote: remote.shiftSchedules)
+        let calendarEvents = mergeCalendarAllDayEvents(base: base.calendarEvents, local: local.calendarEvents, remote: remote.calendarEvents)
 
         let baseSemestersByID = Dictionary(uniqueKeysWithValues: base.semesters.map { ($0.id, $0) })
         let remoteSemestersByID = Dictionary(uniqueKeysWithValues: remote.semesters.map { ($0.id, $0) })
@@ -205,8 +208,74 @@ public enum AppDataMerger {
             standardPreset: standardPreset,
             gamifyPreset: gamifyPreset,
             studentProfile: studentProfile,
-            shiftSchedules: shiftSchedules
+            shiftSchedules: shiftSchedules,
+            calendarEvents: calendarEvents
         )
+    }
+
+    private static func mergeCalendarAllDayEvents(
+        base: [CalendarAllDayEvent]?,
+        local: [CalendarAllDayEvent],
+        remote: [CalendarAllDayEvent]
+    ) -> [CalendarAllDayEvent] {
+        func deduplicatedByID(_ items: [CalendarAllDayEvent]) -> [UUID: CalendarAllDayEvent] {
+            var map: [UUID: CalendarAllDayEvent] = [:]
+            map.reserveCapacity(items.count)
+            for item in items {
+                if let existing = map[item.id] {
+                    if isNewer(item.updatedAt, than: existing.updatedAt) {
+                        map[item.id] = item
+                    }
+                } else {
+                    map[item.id] = item
+                }
+            }
+            return map
+        }
+
+        let baseByID = deduplicatedByID(base ?? [])
+        let localByID = deduplicatedByID(local)
+        let remoteByID = deduplicatedByID(remote)
+        var handled = Set<UUID>()
+        var result: [CalendarAllDayEvent] = []
+
+        for localItem in localByID.values {
+            handled.insert(localItem.id)
+            let baseItem = baseByID[localItem.id]
+            if let remoteItem = remoteByID[localItem.id] {
+                if localItem == remoteItem {
+                    result.append(localItem)
+                } else if let baseItem, localItem == baseItem {
+                    result.append(remoteItem)
+                } else if let baseItem, remoteItem == baseItem {
+                    result.append(localItem)
+                } else {
+                    result.append(isNewer(remoteItem.updatedAt, than: localItem.updatedAt) ? remoteItem : localItem)
+                }
+            } else if let baseItem {
+                if localItem != baseItem {
+                    result.append(localItem)
+                }
+            } else {
+                result.append(localItem)
+            }
+        }
+
+        for remoteItem in remoteByID.values where !handled.contains(remoteItem.id) {
+            if let baseItem = baseByID[remoteItem.id] {
+                if remoteItem != baseItem {
+                    result.append(remoteItem)
+                }
+            } else {
+                result.append(remoteItem)
+            }
+        }
+
+        return result.sorted { lhs, rhs in
+            if lhs.startDate != rhs.startDate { return lhs.startDate < rhs.startDate }
+            if lhs.endDate != rhs.endDate { return lhs.endDate < rhs.endDate }
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+        }
     }
 
     private static func mergeSemesterThreeWay(base: Semester?, local: Semester, remote: Semester) -> Semester {

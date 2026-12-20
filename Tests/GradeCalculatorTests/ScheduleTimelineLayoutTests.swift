@@ -3,6 +3,25 @@ import Testing
 @testable import GradeCalculatorCore
 
 struct ScheduleTimelineLayoutTests {
+    @Test func projectedUnboundedDayOffset() {
+        func target(_ projected: Double, start: Double = 0, velocity: Double = 0) -> Int {
+            ScheduleTimelineEngine.projectedUnboundedDayOffset(
+                startOffset: start,
+                currentOffset: start,
+                projectedOffset: projected,
+                velocityHint: velocity
+            )
+        }
+        #expect(target(0.219) == 0)
+        #expect(target(0.22) == 1)
+        #expect(target(-0.22) == -1)
+        #expect(target(0, velocity: -1) == -1)
+        #expect(target(14) == 14)
+        #expect(target(-21) == -21)
+        #expect(target(45) == 45)
+        #expect(target(10.3, start: 10) == 11)
+    }
+
     private let calendar = StudentDashboardEngine.hanuCalendar
     private let semID = UUID()
     private let courseID = UUID()
@@ -41,6 +60,60 @@ struct ScheduleTimelineLayoutTests {
                 endDate: end
             )
         )
+    }
+
+    @Test func indexedColumnsMatchWeekLayout() throws {
+        let days = (13...18).map { makeDate(day: $0) }
+        let events = [
+            makeEvent(title: "All day", start: makeDate(day: 14)),
+            makeEvent(title: "Point", start: makeDate(day: 14, hour: 8, minute: 15)),
+            makeEvent(title: "Overlap A", start: makeDate(day: 14, hour: 8), end: makeDate(day: 14, hour: 10)),
+            makeEvent(title: "Overlap B", start: makeDate(day: 14, hour: 8, minute: 20), end: makeDate(day: 14, hour: 11)),
+            makeEvent(title: "Overnight", start: makeDate(day: 14, hour: 23), end: makeDate(day: 15, hour: 2)),
+            makeEvent(title: "Multiple days", start: makeDate(day: 13, hour: 10), end: makeDate(day: 17)),
+            makeEvent(title: "Long event", start: makeDate(year: 2000), end: makeDate(year: 2050))
+        ]
+        let index = ScheduleTimelineEventIndex(
+            events: events, calendar: calendar, minVisualMinutes: 60, minPointVisualMinutes: 20
+        )
+        let layout = ScheduleTimelineEngine.buildWeekLayout(
+            days: days, events: events, calendar: calendar,
+            minVisualMinutes: 60, minPointVisualMinutes: 20
+        )
+        let indexed = index.columns(for: days + [makeDate(day: 14, hour: 12)], calendar: calendar)
+        #expect(indexed.count == days.count)
+        for expected in layout.columns {
+            #expect(index.column(for: expected.day.addingTimeInterval(3600), calendar: calendar) == expected)
+            #expect(indexed[expected.day] == expected)
+        }
+        let firstDay = try #require(indexed[makeDate(day: 14)])
+        #expect(firstDay.allDayEvents.map(\.event.title).contains("Multiple days"))
+        #expect(firstDay.blocks.contains { $0.isPointInTime && $0.event.event.title == "Point" })
+        #expect(firstDay.blocks.filter { $0.event.event.title.hasPrefix("Overlap") }.allSatisfy { $0.columnCount == 3 })
+        let nextDay = try #require(indexed[makeDate(day: 15)])
+        #expect(nextDay.blocks.contains { $0.event.event.title == "Overnight" && $0.startMinute == 0 })
+        #expect(!index.column(for: makeDate(day: 17), calendar: calendar).allDayEvents.contains { $0.event.title == "Multiple days" })
+        #expect(ScheduleTimelineEventIndex.empty.column(for: days[0], calendar: calendar).blocks.isEmpty)
+    }
+
+    @Test func indexedColumnsUseProvidedCalendarAcrossDaylightSaving() throws {
+        var localCalendar = Calendar(identifier: .gregorian)
+        localCalendar.timeZone = try #require(TimeZone(identifier: "America/New_York"))
+        func date(_ day: Int, _ hour: Int) -> Date {
+            localCalendar.date(from: DateComponents(year: 2026, month: 3, day: day, hour: hour))!
+        }
+        let days = [date(7, 12), date(8, 12), date(9, 12)]
+        let events = [
+            makeEvent(title: "DST overnight", start: date(7, 23), end: date(8, 4)),
+            makeEvent(title: "DST all day", start: date(7, 12), end: date(9, 12))
+        ]
+        let index = ScheduleTimelineEventIndex(events: events, calendar: localCalendar)
+        let layout = ScheduleTimelineEngine.buildWeekLayout(days: days, events: events, calendar: localCalendar)
+        let columns = index.columns(for: days, calendar: localCalendar)
+        for column in layout.columns {
+            #expect(columns[column.day] == column)
+        }
+        #expect(try #require(columns[localCalendar.startOfDay(for: days[1])]).blocks.first?.startMinute == 0)
     }
 
     @Test func listAutoScrollPrecedence() {
@@ -515,5 +588,129 @@ struct ScheduleTimelineLayoutTests {
         )
         #expect(lateDay.start == 22 * 60 + 45)
         #expect(lateDay.end == 23 * 60)
+    }
+
+    @Test func snappedMinuteSupportsFiveMinuteStepForOddClassTimes() {
+        // 07:10 => (7 - 0) * 60 + 10 = 430pt at 60pt/hour
+        #expect(ScheduleTimelineEngine.snappedMinute(
+            yOffset: 430,
+            hourHeight: 60,
+            startHour: 0,
+            endHour: 24,
+            snapMinutes: 5,
+            rounding: .toNearestOrAwayFromZero
+        ) == 7 * 60 + 10)
+
+        // 18:54 rounds to 18:55 with 5-minute snap
+        #expect(ScheduleTimelineEngine.snappedMinute(
+            yOffset: 18 * 60 + 54,
+            hourHeight: 60,
+            startHour: 0,
+            endHour: 24,
+            snapMinutes: 5,
+            rounding: .toNearestOrAwayFromZero
+        ) == 18 * 60 + 55)
+
+        // Clamps to 23:55 when dragging very near midnight
+        #expect(ScheduleTimelineEngine.snappedMinute(
+            yOffset: 24 * 60 + 20,
+            hourHeight: 60,
+            startHour: 0,
+            endHour: 24,
+            snapMinutes: 5,
+            rounding: .toNearestOrAwayFromZero
+        ) == 24 * 60)
+    }
+
+    @Test func packAllDaySpansClampsBoundsPrioritizesHolidaysAndAvoidsOverlap() throws {
+        let weekStart = makeDate(day: 14) // 7 days: 14...20
+        let holiday = CalendarAllDayEvent(
+            title: "Nghỉ Tết",
+            startDate: makeDate(day: 12),
+            endDate: makeDate(day: 17),
+            isHoliday: true,
+            calendar: calendar
+        )
+        let normalSpan = CalendarAllDayEvent(
+            title: "Hội thảo",
+            startDate: makeDate(day: 16),
+            endDate: makeDate(day: 22),
+            isHoliday: false,
+            calendar: calendar
+        )
+        let nonOverlapping = CalendarAllDayEvent(
+            title: "Chủ nhật xanh",
+            startDate: makeDate(day: 19),
+            endDate: makeDate(day: 20),
+            isHoliday: false,
+            calendar: calendar
+        )
+        let courseAllDay = makeEvent(
+            title: "Nộp đề cương",
+            kind: .deadline,
+            start: makeDate(day: 15, hour: 0, minute: 0),
+            end: nil
+        )
+
+        let spans = ScheduleTimelineEngine.packAllDaySpans(
+            visibleStartDay: weekStart,
+            visibleCount: 7,
+            courseAllDayByOffset: [1: [courseAllDay]],
+            calendarEvents: [normalSpan, nonOverlapping, holiday],
+            calendar: calendar
+        )
+
+        let holidaySpan = try #require(spans.first { if case .calendarEvent(let e) = $0.payload { return e.id == holiday.id }; return false })
+        #expect(holidaySpan.startOffset == 0)
+        #expect(holidaySpan.endOffset == 3)
+        #expect(holidaySpan.continuesBefore == true)
+        #expect(holidaySpan.continuesAfter == false)
+        #expect(holidaySpan.lane == 0)
+
+        let normalPacked = try #require(spans.first { if case .calendarEvent(let e) = $0.payload { return e.id == normalSpan.id }; return false })
+        #expect(normalPacked.startOffset == 2)
+        #expect(normalPacked.endOffset == 6)
+        #expect(normalPacked.continuesBefore == false)
+        #expect(normalPacked.continuesAfter == true)
+        #expect(normalPacked.lane == 1)
+
+        // nonOverlapping starts at offset 5 (day 19), after holiday ends at offset 3 (day 17), so it reuses lane 0.
+        let greenPacked = try #require(spans.first { if case .calendarEvent(let e) = $0.payload { return e.id == nonOverlapping.id }; return false })
+        #expect(greenPacked.lane == 0)
+
+        // courseAllDay (priority 2, offset 1) is packed after normalSpan (priority 1, offsets 2...6), so greedy laneLastEnd assigns lane 2.
+        let coursePacked = try #require(spans.first { if case .courseEvent(let e) = $0.payload { return e.event.id == courseAllDay.event.id }; return false })
+        #expect(coursePacked.lane == 2)
+
+        // Ensure no two spans assigned to the same lane overlap.
+        let groupedByLane = Dictionary(grouping: spans, by: \.lane)
+        for (_, laneSpans) in groupedByLane {
+            let sorted = laneSpans.sorted { $0.startOffset < $1.startOffset }
+            for idx in 1..<sorted.count {
+                #expect(sorted[idx].startOffset > sorted[idx - 1].endOffset)
+            }
+        }
+    }
+
+    @Test func timelineBlockPrecomputesTimeRangeText() throws {
+        let day = makeDate(day: 16)
+        let lec = makeEvent(
+            title: "CNE Lecture 09",
+            kind: .lecture,
+            start: makeDate(day: 16, hour: 7, minute: 10),
+            end: makeDate(day: 16, hour: 9, minute: 15)
+        )
+        let ddl = makeEvent(
+            title: "Report Due",
+            kind: .deadline,
+            start: makeDate(day: 16, hour: 23, minute: 59),
+            end: nil
+        )
+        let index = ScheduleTimelineEventIndex(events: [lec, ddl], calendar: calendar)
+        let col = index.column(for: day, calendar: calendar)
+        let lecBlock = try #require(col.blocks.first { $0.event.event.id == lec.event.id })
+        let ddlBlock = try #require(col.blocks.first { $0.event.event.id == ddl.event.id })
+        #expect(lecBlock.timeRangeText == "07:10–09:15")
+        #expect(ddlBlock.timeRangeText == "23:59")
     }
 }

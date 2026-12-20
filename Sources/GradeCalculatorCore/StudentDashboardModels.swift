@@ -559,6 +559,94 @@ public enum CourseResourceCategory: String, Codable, CaseIterable, Identifiable,
     }
 }
 
+public struct CalendarAllDayEvent: Identifiable, Codable, Equatable, Sendable {
+    public static let defaultHolidayColorHex = "#F59E0B"
+    public static let defaultEventColorHex = "#0EA5E9"
+
+    public static let presetColors: [(nameVI: String, nameEN: String, hex: String)] = [
+        ("Xanh dương", "Blue", "#0EA5E9"),
+        ("Vàng cam", "Amber", "#F59E0B"),
+        ("Đỏ san hô", "Coral", "#EF4444"),
+        ("Xanh lá", "Green", "#10B981"),
+        ("Tím", "Purple", "#8B5CF6"),
+        ("Xám", "Slate", "#64748B")
+    ]
+
+    public var id: UUID
+    public var title: String
+    public var startDate: Date
+    public var endDate: Date
+    public var colorHex: String
+    public var isHoliday: Bool
+    public var notes: String
+    public var updatedAt: Date?
+
+    public init(
+        id: UUID = UUID(),
+        title: String,
+        startDate: Date,
+        endDate: Date? = nil,
+        colorHex: String? = nil,
+        isHoliday: Bool = false,
+        notes: String = "",
+        updatedAt: Date? = nil,
+        calendar: Calendar = StudentDashboardEngine.hanuCalendar
+    ) {
+        let normalizedStart = calendar.startOfDay(for: startDate)
+        let normalizedEnd = calendar.startOfDay(for: endDate ?? startDate)
+        self.id = id
+        self.title = title
+        self.startDate = normalizedStart
+        self.endDate = max(normalizedStart, normalizedEnd)
+        self.isHoliday = isHoliday
+        self.colorHex = colorHex ?? (isHoliday ? Self.defaultHolidayColorHex : Self.defaultEventColorHex)
+        self.notes = notes
+        self.updatedAt = updatedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, title, startDate, endDate, colorHex, isHoliday, notes, updatedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        title = try container.decodeIfPresent(String.self, forKey: .title) ?? ""
+        let rawStart = try container.decodeIfPresent(Date.self, forKey: .startDate) ?? Date()
+        let rawEnd = try container.decodeIfPresent(Date.self, forKey: .endDate) ?? rawStart
+        let cal = StudentDashboardEngine.hanuCalendar
+        startDate = cal.startOfDay(for: rawStart)
+        endDate = max(startDate, cal.startOfDay(for: rawEnd))
+        isHoliday = try container.decodeIfPresent(Bool.self, forKey: .isHoliday) ?? false
+        colorHex = try container.decodeIfPresent(String.self, forKey: .colorHex)
+            ?? (isHoliday ? Self.defaultHolidayColorHex : Self.defaultEventColorHex)
+        notes = try container.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt)
+    }
+
+    public func contains(
+        day: Date,
+        calendar: Calendar = StudentDashboardEngine.hanuCalendar
+    ) -> Bool {
+        let target = calendar.startOfDay(for: day)
+        let start = calendar.startOfDay(for: startDate)
+        let end = max(start, calendar.startOfDay(for: endDate))
+        return target >= start && target <= end
+    }
+
+    public func overlaps(
+        startDay: Date,
+        endDayInclusive: Date,
+        calendar: Calendar = StudentDashboardEngine.hanuCalendar
+    ) -> Bool {
+        let rangeStart = calendar.startOfDay(for: startDay)
+        let rangeEnd = max(rangeStart, calendar.startOfDay(for: endDayInclusive))
+        let start = calendar.startOfDay(for: startDate)
+        let end = max(start, calendar.startOfDay(for: endDate))
+        return start <= rangeEnd && end >= rangeStart
+    }
+}
+
 public struct CourseResourceLink: Identifiable, Codable, Equatable, Sendable {
     public var id: UUID
     public var title: String

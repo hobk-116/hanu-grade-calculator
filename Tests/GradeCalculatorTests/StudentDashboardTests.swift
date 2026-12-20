@@ -682,4 +682,258 @@ import Testing
         let resetEvent = try #require(resetCourse.events.first { $0.id == e2.id })
         #expect(resetEvent.exemptFromAttendancePenalty == false)
     }
+
+    @Test("Tương thích ngược JSON cũ và gộp 3 chiều sự kiện cả ngày")
+    func calendarAllDayEventDecodingAndThreeWayMerge() throws {
+        // 1. JSON cũ không có calendarEvents vẫn giải mã được thành mảng rỗng
+        let legacyJSON = Data("{\"semesters\":[]}".utf8)
+        let decodedLegacy = try JSONDecoder().decode(AppData.self, from: legacyJSON)
+        #expect(decodedLegacy.calendarEvents.isEmpty)
+
+        // 2. Gộp 3 chiều giữ sửa đổi độc lập và tôn trọng thao tác xóa
+        let cal = StudentDashboardEngine.hanuCalendar
+        let d1 = try #require(cal.date(from: DateComponents(year: 2026, month: 2, day: 2)))
+        let d2 = try #require(cal.date(from: DateComponents(year: 2026, month: 2, day: 15)))
+        let d3 = try #require(cal.date(from: DateComponents(year: 2026, month: 4, day: 30)))
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        let t1 = t0.addingTimeInterval(300)
+
+        let keepEv = CalendarAllDayEvent(id: UUID(), title: "Nghỉ Tết", startDate: d1, endDate: d2, isHoliday: true, updatedAt: t0, calendar: cal)
+        let deleteEv = CalendarAllDayEvent(id: UUID(), title: "Hội nghị", startDate: d3, endDate: d3, isHoliday: false, updatedAt: t0, calendar: cal)
+        let base = AppData(calendarEvents: [keepEv, deleteEv])
+
+        var local = base
+        local.calendarEvents.removeAll { $0.id == deleteEv.id }
+
+        var remote = base
+        remote.calendarEvents[0].title = "Nghỉ Tết Nguyên đán"
+        remote.calendarEvents[0].updatedAt = t1
+        let addedRemote = CalendarAllDayEvent(id: UUID(), title: "Quốc tế Lao động", startDate: d3, endDate: d3, isHoliday: true, updatedAt: t1, calendar: cal)
+        remote.calendarEvents.append(addedRemote)
+
+        let merged = AppDataMerger.mergeThreeWay(base: base, local: local, remote: remote)
+        #expect(merged.calendarEvents.contains { $0.id == deleteEv.id } == false)
+        #expect(merged.calendarEvents.first { $0.id == keepEv.id }?.title == "Nghỉ Tết Nguyên đán")
+        #expect(merged.calendarEvents.contains { $0.id == addedRemote.id })
+
+        // 3. Dữ liệu trùng UUID không gây crash và chọn bản mới hơn theo updatedAt
+        let dupID = UUID()
+        let olderDup = CalendarAllDayEvent(id: dupID, title: "Bản cũ", startDate: d1, endDate: d1, isHoliday: false, updatedAt: t0, calendar: cal)
+        let newerDup = CalendarAllDayEvent(id: dupID, title: "Bản mới", startDate: d1, endDate: d1, isHoliday: false, updatedAt: t1, calendar: cal)
+        let dedupMerged = AppDataMerger.mergeThreeWay(
+            base: AppData(calendarEvents: [olderDup, newerDup]),
+            local: AppData(calendarEvents: [olderDup, newerDup]),
+            remote: AppData(calendarEvents: [olderDup, newerDup])
+        )
+        #expect(dedupMerged.calendarEvents.count == 1)
+        #expect(dedupMerged.calendarEvents.first?.title == "Bản mới")
+    }
+
+    @Test("Sinh lịch né ngày nghỉ lễ/Tết và vẫn đủ số buổi")
+    func generateRecurringSessionsSkipsHolidays() throws {
+        let cal = StudentDashboardEngine.hanuCalendar
+        let start = try #require(cal.date(from: DateComponents(year: 2026, month: 1, day: 20))) // Thứ 3
+        let holidayStart = try #require(cal.date(from: DateComponents(year: 2026, month: 2, day: 1)))
+        let holidayEnd = try #require(cal.date(from: DateComponents(year: 2026, month: 2, day: 14)))
+        let tet = CalendarAllDayEvent(
+            title: "Nghỉ Tết",
+            startDate: holidayStart,
+            endDate: holidayEnd,
+            isHoliday: true,
+            calendar: cal
+        )
+        let course = Course(
+            name: "Calculus",
+            alias: "CAL",
+            startDate: start,
+            lectureWeekday: 3, // Thứ 3
+            lectureShiftCode: "Ca 2",
+            plannedLectureCount: 4
+        )
+        let generated = StudentDashboardEngine.generateRecurringSessions(
+            for: course,
+            semester: nil,
+            holidays: [tet],
+            calendar: cal,
+            referenceDate: start
+        )
+        #expect(generated.count == 4)
+        #expect(generated.allSatisfy { !tet.contains(day: $0.startDate, calendar: cal) })
+    }
+
+    @Test("Đổi lịch hàng loạt giữ nguyên điểm danh/ghi chú và hoàn tác 1 bước")
+    @MainActor
+    func bulkSessionEditPreservesFollowingMetadataAndSupportsUndo() throws {
+        let cal = StudentDashboardEngine.hanuCalendar
+        let store = GradeStore(storageURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let sem = store.addSemester(name: "Spring 2026", academicYear: "2025-2026")
+        let course = try #require(store.addCourse(toSemesterID: sem.id, name: "Networks", code: "NET101", group: "", subGroup: "", mode: .standard))
+
+        let s1Start = try #require(cal.date(from: DateComponents(year: 2026, month: 3, day: 2, hour: 7, minute: 10)))
+        let s2Start = try #require(cal.date(from: DateComponents(year: 2026, month: 3, day: 9, hour: 7, minute: 10)))
+        let s3Start = try #require(cal.date(from: DateComponents(year: 2026, month: 3, day: 16, hour: 7, minute: 10)))
+
+        let e1 = AcademicEvent(title: "Lec 1", kind: .lecture, startDate: s1Start, endDate: s1Start.addingTimeInterval(5400), roomOverride: "C401")
+        let e2 = AcademicEvent(title: "Lec 2 (giữ tên)", kind: .lecture, startDate: s2Start, endDate: s2Start.addingTimeInterval(5400), roomOverride: "C401", attendanceStatus: .present, notes: "Quan trọng")
+        let e3 = AcademicEvent(title: "Lec 3", kind: .lecture, startDate: s3Start, endDate: s3Start.addingTimeInterval(5400), roomOverride: "C401")
+        store.addEvent(toCourseID: course.id, event: e1)
+        store.addEvent(toCourseID: course.id, event: e2)
+        store.addEvent(toCourseID: course.id, event: e3)
+
+        var updatedE1 = e1
+        updatedE1.startDate = try #require(cal.date(from: DateComponents(year: 2026, month: 3, day: 3, hour: 9, minute: 15)))
+        updatedE1.endDate = updatedE1.startDate.addingTimeInterval(5400)
+        updatedE1.roomOverride = "C505"
+
+        store.updateEventWithScope(courseID: course.id, original: e1, updated: updatedE1, scope: .thisAndFollowing, calendar: cal)
+
+        let afterEvents = try #require(store.course(for: course.id)).events
+        let afterE2 = try #require(afterEvents.first { $0.id == e2.id })
+        #expect(afterE2.title == "Lec 2 (giữ tên)")
+        #expect(afterE2.attendanceStatus == .present)
+        #expect(afterE2.notes == "Quan trọng")
+        #expect(afterE2.roomOverride == "C505")
+        #expect(cal.component(.hour, from: afterE2.startDate) == 9)
+        #expect(cal.component(.minute, from: afterE2.startDate) == 15)
+
+        // Hoàn tác 1 bước khôi phục lại toàn bộ chuỗi
+        store.undo()
+        let undoneE2 = try #require(store.course(for: course.id)?.events.first { $0.id == e2.id })
+        #expect(undoneE2.roomOverride == "C401")
+        #expect(cal.component(.hour, from: undoneE2.startDate) == 7)
+    }
+
+    @Test("Dồn lịch +1 tuần né kỳ nghỉ 2 tuần Tết và xử lý trùng ngày nghỉ 1 bước undo")
+    @MainActor
+    func shiftSessionsByOneWeekAndHolidayConflictResolution() throws {
+        let cal = StudentDashboardEngine.hanuCalendar
+        let store = GradeStore(storageURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let sem = store.addSemester(name: "Spring 2026", academicYear: "2025-2026")
+        let course = try #require(store.addCourse(toSemesterID: sem.id, name: "SE", code: "SE201", group: "", subGroup: "", mode: .standard))
+
+        let tetStart = try #require(cal.date(from: DateComponents(year: 2026, month: 2, day: 1)))
+        let tetEnd = try #require(cal.date(byAdding: .day, value: 13, to: tetStart))
+        let tet = CalendarAllDayEvent(
+            title: "Nghỉ Tết 2 tuần",
+            startDate: tetStart,
+            endDate: tetEnd,
+            isHoliday: true,
+            calendar: cal
+        )
+        store.addCalendarAllDayEvent(tet, calendar: cal)
+
+        let tut1 = AcademicEvent(title: "Tut 1", kind: .tutorial, startDate: try #require(cal.date(from: DateComponents(year: 2026, month: 1, day: 27, hour: 13, minute: 30))))
+        let tut2 = AcademicEvent(title: "Tut 2", kind: .tutorial, startDate: try #require(cal.date(from: DateComponents(year: 2026, month: 2, day: 3, hour: 13, minute: 30))))
+        let tut3 = AcademicEvent(title: "Tut 3", kind: .tutorial, startDate: try #require(cal.date(from: DateComponents(year: 2026, month: 2, day: 10, hour: 13, minute: 30))))
+        let tut4 = AcademicEvent(title: "Tut 4", kind: .tutorial, startDate: try #require(cal.date(from: DateComponents(year: 2026, month: 2, day: 17, hour: 13, minute: 30))))
+        store.addEvent(toCourseID: course.id, event: tut1)
+        store.addEvent(toCourseID: course.id, event: tut2)
+        store.addEvent(toCourseID: course.id, event: tut3)
+        store.addEvent(toCourseID: course.id, event: tut4)
+
+        // 1. Phát hiện trùng ngày nghỉ
+        let conflicts = store.holidayConflicts(for: tet, calendar: cal)
+        #expect(conflicts.items.count == 2) // tut2 và tut3
+
+        // 2. Dời các buổi trùng thoát khỏi kỳ nghỉ trong 1 bước undo
+        let resolved = store.shiftSessionsConflictingWithHoliday(tet, calendar: cal)
+        #expect(resolved.shiftedCount == 3) // tut2, tut3, tut4
+        let afterConflict = try #require(store.course(for: course.id)).events
+        let d2 = try #require(afterConflict.first { $0.id == tut2.id }).startDate
+        let d3 = try #require(afterConflict.first { $0.id == tut3.id }).startDate
+        let d4 = try #require(afterConflict.first { $0.id == tut4.id }).startDate
+        #expect(cal.component(.day, from: d2) == 17 && cal.component(.month, from: d2) == 2)
+        #expect(cal.component(.day, from: d3) == 24 && cal.component(.month, from: d3) == 2)
+        #expect(cal.component(.day, from: d4) == 3 && cal.component(.month, from: d4) == 3)
+
+        store.undo()
+        let revertedD2 = try #require(store.course(for: course.id)?.events.first { $0.id == tut2.id }).startDate
+        #expect(cal.component(.day, from: revertedD2) == 3 && cal.component(.month, from: revertedD2) == 2)
+
+        // 3. Dời thủ công tut1 sang tuần sau -> tự nhảy qua 2 tuần Tết tới 17/02
+        let manualShift = store.shiftSessionsByOneWeek(courseID: course.id, eventID: tut1.id, scope: .thisAndFollowing, calendar: cal)
+        #expect(manualShift.shiftedCount == 4)
+        #expect(manualShift.skippedHolidayWeeks >= 2)
+        let afterManual = try #require(store.course(for: course.id)).events
+        let m1 = try #require(afterManual.first { $0.id == tut1.id }).startDate
+        let m2 = try #require(afterManual.first { $0.id == tut2.id }).startDate
+        #expect(cal.component(.day, from: m1) == 17 && cal.component(.month, from: m1) == 2)
+        #expect(m2 > m1)
+
+        // 4. Dời riêng 1 buổi khi tuần kế tiếp đã có buổi cùng loại giữ nguyên -> tự nhảy thêm 1 tuần để tránh đè nhau
+        let isolatedCourse = try #require(store.addCourse(toSemesterID: sem.id, name: "DB", code: "DB201", group: "", subGroup: "", mode: .standard))
+        let w1 = AcademicEvent(title: "Lec 1", kind: .lecture, startDate: try #require(cal.date(from: DateComponents(year: 2026, month: 3, day: 2, hour: 9, minute: 0))), endDate: try #require(cal.date(from: DateComponents(year: 2026, month: 3, day: 2, hour: 10, minute: 30))))
+        let w2 = AcademicEvent(title: "Lec 2", kind: .lecture, startDate: try #require(cal.date(from: DateComponents(year: 2026, month: 3, day: 9, hour: 9, minute: 0))), endDate: try #require(cal.date(from: DateComponents(year: 2026, month: 3, day: 9, hour: 10, minute: 30))))
+        store.addEvent(toCourseID: isolatedCourse.id, event: w1)
+        store.addEvent(toCourseID: isolatedCourse.id, event: w2)
+        store.shiftSessionsByOneWeek(courseID: isolatedCourse.id, eventID: w1.id, scope: .thisOnly, calendar: cal)
+        let afterSingle = try #require(store.course(for: isolatedCourse.id)).events
+        let shiftedW1 = try #require(afterSingle.first { $0.id == w1.id }).startDate
+        #expect(cal.component(.day, from: shiftedW1) == 16 && cal.component(.month, from: shiftedW1) == 3)
+    }
+
+    @Test("Bảng điều khiển gom checklist quá hạn và việc sắp tới đúng quy tắc")
+    func buildAgendaSeparatesOverdueAndUpcomingChecklistTasks() throws {
+        let ref = Date(timeIntervalSince1970: 1_765_000_000)
+        let past = ref.addingTimeInterval(-86_400)
+        let soon = ref.addingTimeInterval(86_400)
+        let later = ref.addingTimeInterval(86_400 * 5)
+
+        let submittedLateTask = EventChecklistItem(title: "Nộp phụ lục", isCompleted: false)
+        let doneTask = EventChecklistItem(title: "Đã xong", isCompleted: true)
+        let overdueSubmitted = AcademicEvent(
+            title: "Lab 1",
+            kind: .deadline,
+            startDate: past,
+            submissionStatus: .submittedLate,
+            checklist: [submittedLateTask, doneTask]
+        )
+        let overduePending = AcademicEvent(
+            title: "Lab 2",
+            kind: .deadline,
+            startDate: past,
+            submissionStatus: .pending
+        )
+        let upcomingDeadline = AcademicEvent(
+            title: "Lab 3",
+            kind: .deadline,
+            startDate: later,
+            submissionStatus: .pending,
+            checklist: [EventChecklistItem(title: "Viết báo cáo", isCompleted: false)]
+        )
+        let upcomingExam = AcademicEvent(
+            title: "Midterm",
+            kind: .exam,
+            startDate: soon,
+            examStatus: .upcoming,
+            checklist: [EventChecklistItem(title: "Ôn chương 1", isCompleted: false)]
+        )
+        let overdueLecture = AcademicEvent(
+            title: "Lecture 1",
+            kind: .lecture,
+            startDate: past,
+            attendanceStatus: .present,
+            checklist: [EventChecklistItem(title: "Đọc slide", isCompleted: false)]
+        )
+        let upcomingLecture = AcademicEvent(
+            title: "Lecture 2",
+            kind: .lecture,
+            startDate: soon,
+            attendanceStatus: .unmarked,
+            checklist: [EventChecklistItem(title: "Xem trước bài", isCompleted: false)]
+        )
+        let sem = Semester(
+            name: "Fall 2026",
+            academicYear: "2026-2027",
+            courses: [Course(name: "OS", alias: "OS", events: [overdueSubmitted, overduePending, upcomingDeadline, upcomingExam, overdueLecture, upcomingLecture])]
+        )
+        let agenda = StudentDashboardEngine.buildAgenda(semesters: [sem], activeSemesterID: sem.id, referenceDate: ref)
+
+        // Deadline Đã nộp/Nộp muộn không nằm trong needsAttention, nhưng checklist con chưa tích quá hạn của mọi loại sự kiện vẫn hiện.
+        #expect(agenda.needsAttention.map(\.event.id) == [overduePending.id])
+        #expect(Set(agenda.overdueChecklistTasks.map(\.item.title)) == ["Nộp phụ lục", "Đọc slide"])
+
+        // Việc sắp tới chỉ gồm deadline và kỳ thi, sắp theo hạn gần nhất (Midterm trước Lab 3).
+        #expect(agenda.upcomingChecklistTasks.map(\.item.title) == ["Ôn chương 1", "Viết báo cáo"])
+    }
 }

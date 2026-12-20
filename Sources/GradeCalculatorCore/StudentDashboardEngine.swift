@@ -207,14 +207,97 @@ public struct CourseAttendanceAlert: Identifiable, Equatable, Sendable {
     public let summary: AttendanceSummary
 }
 
+public enum SessionEditScope: Sendable {
+    case thisOnly
+    case thisAndFollowing
+}
+
+public struct SessionShiftResult: Equatable, Sendable {
+    public let shiftedCount: Int
+    public let skippedHolidayWeeks: Int
+
+    public init(shiftedCount: Int, skippedHolidayWeeks: Int) {
+        self.shiftedCount = shiftedCount
+        self.skippedHolidayWeeks = skippedHolidayWeeks
+    }
+}
+
+public struct HolidayConflictItem: Identifiable, Equatable, Sendable {
+    public var id: UUID { eventID }
+    public let courseID: UUID
+    public let eventID: UUID
+    public let kind: AcademicEventKind
+    public let startDate: Date
+
+    public init(courseID: UUID, eventID: UUID, kind: AcademicEventKind, startDate: Date) {
+        self.courseID = courseID
+        self.eventID = eventID
+        self.kind = kind
+        self.startDate = startDate
+    }
+}
+
+public struct HolidayConflictSummary: Equatable, Sendable {
+    public let items: [HolidayConflictItem]
+
+    public init(items: [HolidayConflictItem] = []) {
+        self.items = items
+    }
+
+    public var affectedSessionCount: Int { items.count }
+    public var affectedCourseCount: Int { Set(items.map(\.courseID)).count }
+    public var isEmpty: Bool { items.isEmpty }
+}
+
+public struct DashboardChecklistTask: Identifiable, Equatable, Sendable {
+    public var id: UUID { item.id }
+    public let eventWithCourse: AcademicEventWithCourse
+    public let item: EventChecklistItem
+    public let isOverdue: Bool
+
+    public init(
+        eventWithCourse: AcademicEventWithCourse,
+        item: EventChecklistItem,
+        isOverdue: Bool
+    ) {
+        self.eventWithCourse = eventWithCourse
+        self.item = item
+        self.isOverdue = isOverdue
+    }
+}
+
 public struct DashboardAgendaSummary: Equatable, Sendable {
     public let needsAttention: [AcademicEventWithCourse]
+    public let overdueChecklistTasks: [DashboardChecklistTask]
+    public let upcomingChecklistTasks: [DashboardChecklistTask]
     public let nextTwoDays: [AcademicEventWithCourse]
     public let thisWeek: [AcademicEventWithCourse]
     public let upcomingDeadlinesAndExams: [AcademicEventWithCourse]
     public let atRiskCourses: [CourseAttendanceAlert]
     public let trackedCourseCount: Int
     public let safeAttendanceCourseCount: Int
+
+    public init(
+        needsAttention: [AcademicEventWithCourse],
+        overdueChecklistTasks: [DashboardChecklistTask] = [],
+        upcomingChecklistTasks: [DashboardChecklistTask] = [],
+        nextTwoDays: [AcademicEventWithCourse],
+        thisWeek: [AcademicEventWithCourse],
+        upcomingDeadlinesAndExams: [AcademicEventWithCourse],
+        atRiskCourses: [CourseAttendanceAlert],
+        trackedCourseCount: Int,
+        safeAttendanceCourseCount: Int
+    ) {
+        self.needsAttention = needsAttention
+        self.overdueChecklistTasks = overdueChecklistTasks
+        self.upcomingChecklistTasks = upcomingChecklistTasks
+        self.nextTwoDays = nextTwoDays
+        self.thisWeek = thisWeek
+        self.upcomingDeadlinesAndExams = upcomingDeadlinesAndExams
+        self.atRiskCourses = atRiskCourses
+        self.trackedCourseCount = trackedCourseCount
+        self.safeAttendanceCourseCount = safeAttendanceCourseCount
+    }
 }
 
 public enum ScheduleEventFilter: String, CaseIterable, Identifiable, Sendable {
@@ -573,15 +656,292 @@ public enum StudentDashboardEngine {
         return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
 
+    // MARK: - Holiday Checks, Bulk Edit & Shift +1 Week
+
+    public static func isHolidayDay(
+        _ day: Date,
+        calendarEvents: [CalendarAllDayEvent],
+        calendar: Calendar = hanuCalendar
+    ) -> Bool {
+        let target = calendar.startOfDay(for: day)
+        return calendarEvents.contains { $0.isHoliday && $0.contains(day: target, calendar: calendar) }
+    }
+
+    public static func hasScheduleChanges(from original: AcademicEvent, to updated: AcademicEvent) -> Bool {
+        original.startDate != updated.startDate ||
+            original.endDate != updated.endDate ||
+            original.shiftOverride.trimmingCharacters(in: .whitespacesAndNewlines) !=
+            updated.shiftOverride.trimmingCharacters(in: .whitespacesAndNewlines) ||
+            original.roomOverride.trimmingCharacters(in: .whitespacesAndNewlines) !=
+            updated.roomOverride.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public static func followingSameKindSessions(
+        after event: AcademicEvent,
+        in course: Course
+    ) -> [AcademicEvent] {
+        guard event.kind.isAttendanceTracked else { return [] }
+        return course.events
+            .filter {
+                $0.id != event.id &&
+                $0.kind == event.kind &&
+                ($0.startDate > event.startDate ||
+                 ($0.startDate == event.startDate && $0.id.uuidString > event.id.uuidString))
+            }
+            .sorted { lhs, rhs in
+                if lhs.startDate != rhs.startDate { return lhs.startDate < rhs.startDate }
+                return lhs.id.uuidString < rhs.id.uuidString
+            }
+    }
+
+    private static func applyingTime(
+        hour: Int,
+        minute: Int,
+        durationSeconds: TimeInterval?,
+        on dayStart: Date,
+        calendar: Calendar
+    ) -> (start: Date, end: Date?) {
+        var comps = calendar.dateComponents([.year, .month, .day], from: dayStart)
+        comps.hour = hour
+        comps.minute = minute
+        comps.second = 0
+        let newStart = calendar.date(from: comps) ?? dayStart
+        let newEnd = durationSeconds.map { newStart.addingTimeInterval(max(0, $0)) }
+        return (newStart, newEnd)
+    }
+
+    public static func applyBulkSessionEdit(
+        original: AcademicEvent,
+        updated: AcademicEvent,
+        in course: Course,
+        scope: SessionEditScope,
+        holidays: [CalendarAllDayEvent] = [],
+        calendar: Calendar = hanuCalendar,
+        now: Date = .now
+    ) -> [AcademicEvent] {
+        var events = course.events
+        guard let targetIdx = events.firstIndex(where: { $0.id == original.id }) else { return events }
+
+        var cleanedTarget = updated
+        cleanedTarget.title = updated.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        cleanedTarget.roomOverride = updated.roomOverride.trimmingCharacters(in: .whitespacesAndNewlines)
+        cleanedTarget.shiftOverride = updated.shiftOverride.trimmingCharacters(in: .whitespacesAndNewlines)
+        cleanedTarget.isManuallyEdited = true
+        cleanedTarget.updatedAt = now
+        events[targetIdx] = cleanedTarget
+
+        guard scope == .thisAndFollowing, original.kind.isAttendanceTracked else {
+            return events.sorted { lhs, rhs in
+                if lhs.startDate != rhs.startDate { return lhs.startDate < rhs.startDate }
+                return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+            }
+        }
+
+        let origDay = calendar.startOfDay(for: original.startDate)
+        let newDay = calendar.startOfDay(for: cleanedTarget.startDate)
+        let dayDelta = calendar.dateComponents([.day], from: origDay, to: newDay).day ?? 0
+
+        let origStartComps = calendar.dateComponents([.hour, .minute], from: original.startDate)
+        let newStartComps = calendar.dateComponents([.hour, .minute], from: cleanedTarget.startDate)
+        let timeChanged = origStartComps.hour != newStartComps.hour || origStartComps.minute != newStartComps.minute
+        let origDuration = original.endDate.map { $0.timeIntervalSince(original.startDate) }
+        let newDuration = cleanedTarget.endDate.map { $0.timeIntervalSince(cleanedTarget.startDate) }
+        let durationChanged = origDuration != newDuration
+        let roomChanged = original.roomOverride.trimmingCharacters(in: .whitespacesAndNewlines) != cleanedTarget.roomOverride
+        let shiftChanged = original.shiftOverride.trimmingCharacters(in: .whitespacesAndNewlines) != cleanedTarget.shiftOverride
+
+        let following = followingSameKindSessions(after: original, in: course)
+        var lastPlacedDay = newDay
+
+        for item in following {
+            guard let idx = events.firstIndex(where: { $0.id == item.id }) else { continue }
+            var next = events[idx]
+
+            let baseDay = calendar.startOfDay(for: next.startDate)
+            var candidateDay = dayDelta != 0
+                ? (calendar.date(byAdding: .day, value: dayDelta, to: baseDay) ?? baseDay)
+                : baseDay
+
+            if dayDelta != 0 {
+                var guardCount = 0
+                while guardCount < 52 &&
+                    (candidateDay <= lastPlacedDay || isHolidayDay(candidateDay, calendarEvents: holidays, calendar: calendar)) {
+                    guard let bumped = calendar.date(byAdding: .day, value: 7, to: candidateDay) else { break }
+                    candidateDay = calendar.startOfDay(for: bumped)
+                    guardCount += 1
+                }
+            }
+
+            let targetHour = timeChanged
+                ? (newStartComps.hour ?? 7)
+                : (calendar.component(.hour, from: next.startDate))
+            let targetMinute = timeChanged
+                ? (newStartComps.minute ?? 0)
+                : (calendar.component(.minute, from: next.startDate))
+            let targetDuration: TimeInterval? = durationChanged
+                ? newDuration
+                : next.endDate.map { $0.timeIntervalSince(next.startDate) }
+
+            let resolvedTimes = applyingTime(
+                hour: targetHour,
+                minute: targetMinute,
+                durationSeconds: targetDuration,
+                on: candidateDay,
+                calendar: calendar
+            )
+            next.startDate = resolvedTimes.start
+            next.endDate = resolvedTimes.end
+            lastPlacedDay = candidateDay
+
+            if roomChanged {
+                next.roomOverride = cleanedTarget.roomOverride
+            }
+            if shiftChanged {
+                next.shiftOverride = cleanedTarget.shiftOverride
+            }
+            next.isManuallyEdited = true
+            next.updatedAt = now
+            events[idx] = next
+        }
+
+        return events.sorted { lhs, rhs in
+            if lhs.startDate != rhs.startDate { return lhs.startDate < rhs.startDate }
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+        }
+    }
+
+    public static func shiftSessionsByOneWeek(
+        startingFrom eventID: UUID,
+        in course: Course,
+        scope: SessionEditScope,
+        holidays: [CalendarAllDayEvent] = [],
+        pushFirstByOneWeek: Bool = true,
+        calendar: Calendar = hanuCalendar,
+        now: Date = .now
+    ) -> (events: [AcademicEvent], result: SessionShiftResult) {
+        var events = course.events
+        guard let target = events.first(where: { $0.id == eventID }),
+              target.kind.isAttendanceTracked else {
+            return (events, SessionShiftResult(shiftedCount: 0, skippedHolidayWeeks: 0))
+        }
+
+        let targets: [AcademicEvent]
+        switch scope {
+        case .thisOnly:
+            targets = [target]
+        case .thisAndFollowing:
+            targets = [target] + followingSameKindSessions(after: target, in: course)
+        }
+
+        let targetIDs = Set(targets.map(\.id))
+        let unshiftedSameKindEvents = events.filter { $0.kind == target.kind && !targetIDs.contains($0.id) }
+
+        var lastPlacedDay: Date?
+        var shiftedCount = 0
+        var skippedHolidayWeeks = 0
+
+        for (position, item) in targets.enumerated() {
+            guard let idx = events.firstIndex(where: { $0.id == item.id }) else { continue }
+            var updated = events[idx]
+            let origDay = calendar.startOfDay(for: updated.startDate)
+            let hour = calendar.component(.hour, from: updated.startDate)
+            let minute = calendar.component(.minute, from: updated.startDate)
+            let duration = updated.endDate.map { $0.timeIntervalSince(updated.startDate) }
+            let initialAdvance = (position == 0 && !pushFirstByOneWeek) ? 0 : 7
+            var candidateDay = calendar.date(byAdding: .day, value: initialAdvance, to: origDay)
+                .map { calendar.startOfDay(for: $0) } ?? origDay
+
+            var guardCount = 0
+            while guardCount < 52 {
+                let hitsHoliday = isHolidayDay(candidateDay, calendarEvents: holidays, calendar: calendar)
+                let overlapsPrevious = lastPlacedDay.map { candidateDay <= $0 } ?? false
+                let candidateInterval = applyingTime(
+                    hour: hour,
+                    minute: minute,
+                    durationSeconds: duration,
+                    on: candidateDay,
+                    calendar: calendar
+                )
+                let candidateEnd = candidateInterval.end ?? candidateInterval.start
+                let overlapsUnshifted = unshiftedSameKindEvents.contains { other in
+                    let otherStart = other.startDate
+                    let otherEnd = other.effectiveEndDate
+                    if otherEnd == otherStart && candidateEnd == candidateInterval.start {
+                        return otherStart == candidateInterval.start
+                    }
+                    return candidateInterval.start < otherEnd && otherStart < candidateEnd
+                }
+                if !hitsHoliday && !overlapsPrevious && !overlapsUnshifted {
+                    break
+                }
+                if hitsHoliday {
+                    skippedHolidayWeeks += 1
+                }
+                guard let bumped = calendar.date(byAdding: .day, value: 7, to: candidateDay) else { break }
+                candidateDay = calendar.startOfDay(for: bumped)
+                guardCount += 1
+            }
+
+            if candidateDay != origDay {
+                let resolved = applyingTime(
+                    hour: hour,
+                    minute: minute,
+                    durationSeconds: duration,
+                    on: candidateDay,
+                    calendar: calendar
+                )
+                updated.startDate = resolved.start
+                updated.endDate = resolved.end
+                updated.isManuallyEdited = true
+                updated.updatedAt = now
+                events[idx] = updated
+                shiftedCount += 1
+            }
+            lastPlacedDay = candidateDay
+        }
+
+        let sorted = events.sorted { lhs, rhs in
+            if lhs.startDate != rhs.startDate { return lhs.startDate < rhs.startDate }
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+        }
+        return (sorted, SessionShiftResult(shiftedCount: shiftedCount, skippedHolidayWeeks: skippedHolidayWeeks))
+    }
+
+    public static func findHolidayConflicts(
+        for holiday: CalendarAllDayEvent,
+        in semesters: [Semester],
+        calendar: Calendar = hanuCalendar
+    ) -> HolidayConflictSummary {
+        guard holiday.isHoliday else { return HolidayConflictSummary() }
+        var items: [HolidayConflictItem] = []
+        for semester in semesters {
+            for course in semester.courses {
+                for event in course.events where event.kind.isAttendanceTracked {
+                    if holiday.contains(day: event.startDate, calendar: calendar) {
+                        items.append(HolidayConflictItem(
+                            courseID: course.id,
+                            eventID: event.id,
+                            kind: event.kind,
+                            startDate: event.startDate
+                        ))
+                    }
+                }
+            }
+        }
+        items.sort { $0.startDate < $1.startDate }
+        return HolidayConflictSummary(items: items)
+    }
+
     // MARK: - Recurring Session Generator
 
     /// Tự sinh lịch buổi học định kỳ cho Lí thuyết và Thực hành.
-    /// - Bảo toàn toàn bộ buổi đã điểm danh, buổi người dùng chỉnh sửa thủ công và tôn trọng `deletedOccurrenceKeys`.
+    /// - Bảo toàn toàn bộ buổi đã điểm danh, buổi người dùng chỉnh sửa thủ công, tôn trọng `deletedOccurrenceKeys` và bỏ qua các ngày nghỉ lễ/Tết.
     public static func generateRecurringSessions(
         for course: Course,
         semester: Semester?,
         tracks: [DepartmentShiftTrack] = DepartmentShiftTrack.defaultTracks,
         defaultTrackID: String? = nil,
+        holidays: [CalendarAllDayEvent] = [],
         calendar: Calendar = hanuCalendar,
         referenceDate: Date = .now
     ) -> [AcademicEvent] {
@@ -616,16 +976,23 @@ public enum StudentDashboardEngine {
             let normalizedShiftKey = parseShiftNumbers(from: cleanShift).map(String.init).joined(separator: "-")
             let slotTag = normalizedShiftKey.isEmpty ? "default" : "s\(normalizedShiftKey)"
             var generatedKeysForSeries = Set<String>()
+            var sessionIndex = 0
+            var weekOffset = 0
 
-            for index in 0..<countLimit {
-                guard let sessionDay = calendar.date(byAdding: .day, value: index * 7, to: firstMatch) else { break }
+            while sessionIndex < countLimit && weekOffset < 104 {
+                guard let sessionDay = calendar.date(byAdding: .day, value: weekOffset * 7, to: firstMatch) else { break }
+                weekOffset += 1
                 if let rangeEnd, calendar.startOfDay(for: sessionDay) > calendar.startOfDay(for: rangeEnd) {
                     break
+                }
+                if isHolidayDay(sessionDay, calendarEvents: holidays, calendar: calendar) {
+                    continue
                 }
 
                 let dateKey = occurrenceDateKey(for: sessionDay, calendar: calendar)
                 let key = "\(kind.rawValue):\(dateKey):\(slotTag)"
                 generatedKeysForSeries.insert(key)
+                sessionIndex += 1
                 if deletedKeys.contains(key) {
                     continue
                 }
@@ -647,7 +1014,7 @@ public enum StudentDashboardEngine {
                     endDate = calendar.date(byAdding: .minute, value: 120, to: startDate)
                 }
 
-                let title = String(format: "%@ - %@ %02d", shortCourse, kindLabel, index + 1)
+                let title = String(format: "%@ - %@ %02d", shortCourse, kindLabel, sessionIndex)
 
                 if let existingIdx = existingEvents.firstIndex(where: { $0.occurrenceKey == key }) {
                     // Chỉ cập nhật thời gian nếu người dùng chưa điểm danh và chưa sửa thủ công.
@@ -799,6 +1166,41 @@ public enum StudentDashboardEngine {
         let needsAttention = items.filter { $0.event.needsAttention(at: referenceDate) }
             .sorted { $0.event.startDate < $1.event.startDate }
 
+        var overdueChecklistTasks: [DashboardChecklistTask] = []
+        var upcomingChecklistTasks: [DashboardChecklistTask] = []
+        for item in items {
+            let uncompleted = item.event.checklist.filter { !$0.isCompleted }
+            guard !uncompleted.isEmpty else { continue }
+            let eventIsOverdue = referenceDate > item.event.effectiveEndDate
+            if eventIsOverdue {
+                for task in uncompleted {
+                    overdueChecklistTasks.append(DashboardChecklistTask(
+                        eventWithCourse: item,
+                        item: task,
+                        isOverdue: true
+                    ))
+                }
+            } else if item.event.kind == .deadline || item.event.kind == .exam {
+                let isPending: Bool
+                if item.event.kind == .deadline {
+                    isPending = item.event.submissionStatus == .pending
+                } else {
+                    isPending = item.event.examStatus == .upcoming
+                }
+                if isPending {
+                    for task in uncompleted {
+                        upcomingChecklistTasks.append(DashboardChecklistTask(
+                            eventWithCourse: item,
+                            item: task,
+                            isOverdue: false
+                        ))
+                    }
+                }
+            }
+        }
+        overdueChecklistTasks.sort { $0.eventWithCourse.event.effectiveEndDate < $1.eventWithCourse.event.effectiveEndDate }
+        upcomingChecklistTasks.sort { $0.eventWithCourse.event.effectiveEndDate < $1.eventWithCourse.event.effectiveEndDate }
+
         let nextTwoDays = items.filter { item in
             let date = item.event.startDate
             return date >= startOfToday && date < endOfTomorrow
@@ -860,6 +1262,8 @@ public enum StudentDashboardEngine {
 
         return DashboardAgendaSummary(
             needsAttention: needsAttention,
+            overdueChecklistTasks: overdueChecklistTasks,
+            upcomingChecklistTasks: upcomingChecklistTasks,
             nextTwoDays: nextTwoDays,
             thisWeek: thisWeek,
             upcomingDeadlinesAndExams: upcomingDeadlinesAndExams,

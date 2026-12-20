@@ -41,6 +41,7 @@ public struct ScheduleTimelineBlock: Identifiable, Equatable, Sendable {
     public let columnIndex: Int
     public let columnCount: Int
     public let isPointInTime: Bool
+    public let timeRangeText: String
 
     public init(
         day: Date = Date(timeIntervalSinceReferenceDate: 0),
@@ -50,7 +51,8 @@ public struct ScheduleTimelineBlock: Identifiable, Equatable, Sendable {
         visualEndMinute: Int,
         columnIndex: Int,
         columnCount: Int,
-        isPointInTime: Bool = false
+        isPointInTime: Bool = false,
+        timeRangeText: String = ""
     ) {
         self.day = day
         self.event = event
@@ -60,6 +62,7 @@ public struct ScheduleTimelineBlock: Identifiable, Equatable, Sendable {
         self.columnIndex = columnIndex
         self.columnCount = max(1, columnCount)
         self.isPointInTime = isPointInTime
+        self.timeRangeText = timeRangeText
     }
 }
 
@@ -135,7 +138,310 @@ public struct ScheduleTimelineCardMetrics: Equatable, Sendable {
     public let titleLineLimit: Int
 }
 
+fileprivate struct RawTimelineBlock: Sendable {
+    let day: Date
+    let event: AcademicEventWithCourse
+    let startMinute: Int
+    let endMinute: Int
+    let visualEndMinute: Int
+    let isPointInTime: Bool
+    let timeRangeText: String
+}
+
+fileprivate enum TimelineDayEvent {
+    case allDay(AcademicEventWithCourse)
+    case timed(RawTimelineBlock)
+}
+
+fileprivate func startOfNextDay(after day: Date, calendar: Calendar) -> Date {
+    if let end = calendar.dateInterval(of: .day, for: day)?.end, end > day {
+        return end
+    }
+    if let next = calendar.date(byAdding: .day, value: 1, to: day) {
+        let normalized = calendar.startOfDay(for: next)
+        if normalized > day { return normalized }
+    }
+    return day.addingTimeInterval(86_400)
+}
+
+fileprivate func classifyTimelineEvent(
+    _ item: AcademicEventWithCourse,
+    day: Date,
+    calendar: Calendar,
+    minVisualMinutes: Int,
+    minPointVisualMinutes: Int
+) -> TimelineDayEvent? {
+    let startDay = calendar.startOfDay(for: item.event.startDate)
+    let allDay = ScheduleTimelineEngine.isAllDayEvent(item.event, calendar: calendar)
+    guard let endDate = item.event.endDate, endDate > item.event.startDate else {
+        guard startDay == day else { return nil }
+        if allDay { return .allDay(item) }
+        let comps = calendar.dateComponents([.hour, .minute], from: item.event.startDate)
+        let start = max(0, min(1439, (comps.hour ?? 0) * 60 + (comps.minute ?? 0)))
+        return .timed(RawTimelineBlock(
+            day: day, event: item, startMinute: start, endMinute: start,
+            visualEndMinute: min(1440, start + min(1440, max(15, minPointVisualMinutes))),
+            isPointInTime: true,
+            timeRangeText: ScheduleTimelineEngine.formattedClockTimeRange(for: item.event, calendar: calendar)
+        ))
+    }
+
+    let nextDay = startOfNextDay(after: day, calendar: calendar)
+    guard nextDay > day, item.event.startDate < nextDay, endDate > day else { return nil }
+    if allDay { return .allDay(item) }
+    let segStart = max(item.event.startDate, day)
+    let segEnd = min(endDate, nextDay)
+    let startComps = calendar.dateComponents([.hour, .minute], from: segStart)
+    let start = segStart <= day ? 0 : max(0, min(1439, (startComps.hour ?? 0) * 60 + (startComps.minute ?? 0)))
+    let endComps = calendar.dateComponents([.hour, .minute], from: segEnd)
+    let end = segEnd >= nextDay ? 1440 : max(start, min(1440, (endComps.hour ?? 0) * 60 + (endComps.minute ?? 0)))
+    return .timed(RawTimelineBlock(
+        day: day, event: item, startMinute: start, endMinute: end,
+        visualEndMinute: min(1440, max(end, start + min(1440, max(15, minVisualMinutes)))),
+        isPointInTime: false,
+        timeRangeText: ScheduleTimelineEngine.formattedClockTimeRange(for: item.event, calendar: calendar)
+    ))
+}
+
+public struct ScheduleTimelineEventIndex: Sendable {
+    public static let empty = ScheduleTimelineEventIndex(events: [])
+
+    fileprivate var allDayByDay: [Date: [AcademicEventWithCourse]] = [:]
+    fileprivate var timedByDay: [Date: [RawTimelineBlock]] = [:]
+    private var longEvents: [AcademicEventWithCourse] = []
+    private let minVisualMinutes: Int
+    private let minPointVisualMinutes: Int
+
+    public init(
+        events: [AcademicEventWithCourse],
+        calendar: Calendar = StudentDashboardEngine.hanuCalendar,
+        minVisualMinutes: Int = 45,
+        minPointVisualMinutes: Int = 30
+    ) {
+        self.minVisualMinutes = minVisualMinutes
+        self.minPointVisualMinutes = minPointVisualMinutes
+        for item in events {
+            let start = calendar.startOfDay(for: item.event.startDate)
+            if let end = item.event.endDate, end > item.event.startDate,
+               end.timeIntervalSince(start) > 3_650 * 86_400 {
+                longEvents.append(item)
+                continue
+            }
+            var day = start
+            repeat {
+                add(item, day: day, calendar: calendar)
+                guard let end = item.event.endDate, end > item.event.startDate else { break }
+                let next = startOfNextDay(after: day, calendar: calendar)
+                guard next > day else { break }
+                day = next
+                if day >= end { break }
+            } while true
+        }
+    }
+
+    fileprivate init(
+        events: [AcademicEventWithCourse],
+        days: Set<Date>,
+        calendar: Calendar,
+        minVisualMinutes: Int,
+        minPointVisualMinutes: Int
+    ) {
+        self.minVisualMinutes = minVisualMinutes
+        self.minPointVisualMinutes = minPointVisualMinutes
+        for day in days {
+            for item in events {
+                add(item, day: day, calendar: calendar)
+            }
+        }
+    }
+
+    private mutating func add(_ item: AcademicEventWithCourse, day: Date, calendar: Calendar) {
+        switch classifyTimelineEvent(
+            item, day: day, calendar: calendar,
+            minVisualMinutes: minVisualMinutes, minPointVisualMinutes: minPointVisualMinutes
+        ) {
+        case .allDay(let event): allDayByDay[day, default: []].append(event)
+        case .timed(let block): timedByDay[day, default: []].append(block)
+        case nil: break
+        }
+    }
+
+    public func column(
+        for day: Date,
+        calendar: Calendar = StudentDashboardEngine.hanuCalendar
+    ) -> ScheduleTimelineDayColumn {
+        let day = calendar.startOfDay(for: day)
+        var allDay = allDayByDay[day] ?? []
+        var timed = timedByDay[day] ?? []
+        for item in longEvents {
+            switch classifyTimelineEvent(
+                item, day: day, calendar: calendar,
+                minVisualMinutes: minVisualMinutes, minPointVisualMinutes: minPointVisualMinutes
+            ) {
+            case .allDay(let event): allDay.append(event)
+            case .timed(let block): timed.append(block)
+            case nil: break
+            }
+        }
+        allDay.sort {
+            if $0.event.startDate != $1.event.startDate {
+                return $0.event.startDate < $1.event.startDate
+            }
+            return $0.event.id.uuidString < $1.event.id.uuidString
+        }
+        return ScheduleTimelineDayColumn(
+            day: day, allDayEvents: allDay,
+            blocks: ScheduleTimelineEngine.packOverlappingBlocks(timed)
+        )
+    }
+
+    public func columns(
+        for days: [Date],
+        calendar: Calendar = StudentDashboardEngine.hanuCalendar
+    ) -> [Date: ScheduleTimelineDayColumn] {
+        var result: [Date: ScheduleTimelineDayColumn] = [:]
+        for day in days {
+            let normalized = calendar.startOfDay(for: day)
+            result[normalized] = column(for: normalized, calendar: calendar)
+        }
+        return result
+    }
+}
+
+public enum TimelineAllDayPayload: Equatable, Sendable {
+    case courseEvent(AcademicEventWithCourse)
+    case calendarEvent(CalendarAllDayEvent)
+}
+
+public struct TimelineAllDaySpanItem: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let payload: TimelineAllDayPayload
+    public let startOffset: Int
+    public let endOffset: Int
+    public let continuesBefore: Bool
+    public let continuesAfter: Bool
+    public let lane: Int
+
+    public init(
+        id: String,
+        payload: TimelineAllDayPayload,
+        startOffset: Int,
+        endOffset: Int,
+        continuesBefore: Bool,
+        continuesAfter: Bool,
+        lane: Int
+    ) {
+        self.id = id
+        self.payload = payload
+        self.startOffset = startOffset
+        self.endOffset = endOffset
+        self.continuesBefore = continuesBefore
+        self.continuesAfter = continuesAfter
+        self.lane = lane
+    }
+
+    public var columnSpan: Int {
+        max(1, endOffset - startOffset + 1)
+    }
+}
+
 public enum ScheduleTimelineEngine {
+    public static func packAllDaySpans(
+        visibleStartDay: Date,
+        visibleCount: Int,
+        courseAllDayByOffset: [Int: [AcademicEventWithCourse]],
+        calendarEvents: [CalendarAllDayEvent],
+        calendar: Calendar = StudentDashboardEngine.hanuCalendar
+    ) -> [TimelineAllDaySpanItem] {
+        let count = max(1, visibleCount)
+        let rangeStart = calendar.startOfDay(for: visibleStartDay)
+        let rangeEnd = calendar.date(byAdding: .day, value: count - 1, to: rangeStart)
+            .map { calendar.startOfDay(for: $0) } ?? rangeStart
+
+        struct Candidate {
+            let id: String
+            let payload: TimelineAllDayPayload
+            let startOffset: Int
+            let endOffset: Int
+            let continuesBefore: Bool
+            let continuesAfter: Bool
+            let priority: Int
+            let sortTitle: String
+        }
+
+        var candidates: [Candidate] = []
+
+        for event in calendarEvents {
+            guard event.overlaps(startDay: rangeStart, endDayInclusive: rangeEnd, calendar: calendar) else { continue }
+            let evStart = calendar.startOfDay(for: event.startDate)
+            let evEnd = max(evStart, calendar.startOfDay(for: event.endDate))
+            let rawStart = calendar.dateComponents([.day], from: rangeStart, to: evStart).day ?? 0
+            let rawEnd = calendar.dateComponents([.day], from: rangeStart, to: evEnd).day ?? rawStart
+            let clampedStart = max(0, rawStart)
+            let clampedEnd = min(count - 1, rawEnd)
+            guard clampedStart <= clampedEnd else { continue }
+            candidates.append(Candidate(
+                id: "cal-\(event.id.uuidString)",
+                payload: .calendarEvent(event),
+                startOffset: clampedStart,
+                endOffset: clampedEnd,
+                continuesBefore: rawStart < 0,
+                continuesAfter: rawEnd >= count,
+                priority: event.isHoliday ? 0 : 1,
+                sortTitle: event.title
+            ))
+        }
+
+        for (offset, events) in courseAllDayByOffset where offset >= 0 && offset < count {
+            for item in events {
+                candidates.append(Candidate(
+                    id: "course-\(item.event.id.uuidString)-\(offset)",
+                    payload: .courseEvent(item),
+                    startOffset: offset,
+                    endOffset: offset,
+                    continuesBefore: false,
+                    continuesAfter: false,
+                    priority: 2,
+                    sortTitle: item.event.title
+                ))
+            }
+        }
+
+        candidates.sort { lhs, rhs in
+            if lhs.priority != rhs.priority { return lhs.priority < rhs.priority }
+            if lhs.startOffset != rhs.startOffset { return lhs.startOffset < rhs.startOffset }
+            let lhsLen = lhs.endOffset - lhs.startOffset
+            let rhsLen = rhs.endOffset - rhs.startOffset
+            if lhsLen != rhsLen { return lhsLen > rhsLen }
+            return lhs.sortTitle.localizedCaseInsensitiveCompare(rhs.sortTitle) == .orderedAscending
+        }
+
+        var laneLastEnd: [Int] = []
+        var packed: [TimelineAllDaySpanItem] = []
+        packed.reserveCapacity(candidates.count)
+
+        for candidate in candidates {
+            let assignedLane: Int
+            if let existingLane = laneLastEnd.firstIndex(where: { $0 < candidate.startOffset }) {
+                laneLastEnd[existingLane] = candidate.endOffset
+                assignedLane = existingLane
+            } else {
+                assignedLane = laneLastEnd.count
+                laneLastEnd.append(candidate.endOffset)
+            }
+            packed.append(TimelineAllDaySpanItem(
+                id: candidate.id,
+                payload: candidate.payload,
+                startOffset: candidate.startOffset,
+                endOffset: candidate.endOffset,
+                continuesBefore: candidate.continuesBefore,
+                continuesAfter: candidate.continuesAfter,
+                lane: assignedLane
+            ))
+        }
+
+        return packed
+    }
     public static func listAutoScrollDay(
         sections: [(day: Date, events: [AcademicEventWithCourse])],
         now: Date = .now,
@@ -176,109 +482,15 @@ public enum ScheduleTimelineEngine {
     ) -> ScheduleTimelineWeekLayout {
         let clampedDefaultStart = max(0, min(23, defaultStartHour))
         let clampedDefaultEnd = max(clampedDefaultStart + 1, min(24, defaultEndHour))
-        let safeMinVisual = max(15, minVisualMinutes)
-        let safePointVisual = max(15, minPointVisualMinutes)
-
-        var allDayByDay: [Date: [AcademicEventWithCourse]] = [:]
-        var timedByDay: [Date: [RawTimelineBlock]] = [:]
         let normalizedDays = days.map { calendar.startOfDay(for: $0) }
-        let requestedDaySet = Set(normalizedDays)
-
-        var minStartMinute = clampedDefaultStart * 60
-        var maxVisualEndMinute = clampedDefaultEnd * 60
-
-        if let earliestDay = normalizedDays.min(),
-           let latestDay = normalizedDays.max(),
-           let rangeExclusiveEnd = calendar.date(byAdding: .day, value: 1, to: latestDay) {
-            for item in events {
-                let startDay = calendar.startOfDay(for: item.event.startDate)
-                let allDay = isAllDayEvent(item.event, calendar: calendar)
-
-                guard let endDate = item.event.endDate, endDate > item.event.startDate else {
-                    guard requestedDaySet.contains(startDay) else { continue }
-                    if allDay {
-                        allDayByDay[startDay, default: []].append(item)
-                    } else {
-                        let startComps = calendar.dateComponents([.hour, .minute], from: item.event.startDate)
-                        let startMin = max(0, min(1439, (startComps.hour ?? 0) * 60 + (startComps.minute ?? 0)))
-                        let visualEnd = min(1440, startMin + safePointVisual)
-                        minStartMinute = min(minStartMinute, startMin)
-                        maxVisualEndMinute = max(maxVisualEndMinute, visualEnd)
-                        timedByDay[startDay, default: []].append(
-                            RawTimelineBlock(
-                                day: startDay,
-                                event: item,
-                                startMinute: startMin,
-                                endMinute: startMin,
-                                visualEndMinute: visualEnd,
-                                isPointInTime: true
-                            )
-                        )
-                    }
-                    continue
-                }
-
-                guard endDate > earliestDay, item.event.startDate < rangeExclusiveEnd else { continue }
-
-                var cursorDay = max(startDay, earliestDay)
-                while cursorDay < endDate && cursorDay < rangeExclusiveEnd {
-                    let nextDay = calendar.date(byAdding: .day, value: 1, to: cursorDay)
-                        ?? cursorDay.addingTimeInterval(86_400)
-                    if requestedDaySet.contains(cursorDay) {
-                        if allDay {
-                            allDayByDay[cursorDay, default: []].append(item)
-                        } else {
-                            let segStart = max(item.event.startDate, cursorDay)
-                            let segEnd = min(endDate, nextDay)
-                            let startMin: Int
-                            if segStart <= cursorDay {
-                                startMin = 0
-                            } else {
-                                let comps = calendar.dateComponents([.hour, .minute], from: segStart)
-                                startMin = max(0, min(1439, (comps.hour ?? 0) * 60 + (comps.minute ?? 0)))
-                            }
-
-                            let rawEndMin: Int
-                            if segEnd >= nextDay {
-                                rawEndMin = 1440
-                            } else {
-                                let comps = calendar.dateComponents([.hour, .minute], from: segEnd)
-                                rawEndMin = max(startMin, min(1440, (comps.hour ?? 0) * 60 + (comps.minute ?? 0)))
-                            }
-
-                            let visualEnd = min(1440, max(rawEndMin, startMin + safeMinVisual))
-                            minStartMinute = min(minStartMinute, startMin)
-                            maxVisualEndMinute = max(maxVisualEndMinute, visualEnd)
-                            timedByDay[cursorDay, default: []].append(
-                                RawTimelineBlock(
-                                    day: cursorDay,
-                                    event: item,
-                                    startMinute: startMin,
-                                    endMinute: rawEndMin,
-                                    visualEndMinute: visualEnd,
-                                    isPointInTime: false
-                                )
-                            )
-                        }
-                    }
-                    cursorDay = nextDay
-                }
-            }
-        }
-
-        var columns: [ScheduleTimelineDayColumn] = []
-        columns.reserveCapacity(normalizedDays.count)
-
-        for dayStart in normalizedDays {
-            let sortedAllDay = (allDayByDay[dayStart] ?? []).sorted { lhs, rhs in
-                if lhs.event.startDate != rhs.event.startDate {
-                    return lhs.event.startDate < rhs.event.startDate
-                }
-                return lhs.event.id.uuidString < rhs.event.id.uuidString
-            }
-            let packedBlocks = packOverlappingBlocks(timedByDay[dayStart] ?? [])
-            columns.append(ScheduleTimelineDayColumn(day: dayStart, allDayEvents: sortedAllDay, blocks: packedBlocks))
-        }
+        let index = ScheduleTimelineEventIndex(
+            events: events, days: Set(normalizedDays), calendar: calendar,
+            minVisualMinutes: minVisualMinutes, minPointVisualMinutes: minPointVisualMinutes
+        )
+        let columns = normalizedDays.map { index.column(for: $0, calendar: calendar) }
+        let blocks = columns.flatMap(\.blocks)
+        let minStartMinute = min(clampedDefaultStart * 60, blocks.map(\.startMinute).min() ?? clampedDefaultStart * 60)
+        let maxVisualEndMinute = max(clampedDefaultEnd * 60, blocks.map(\.visualEndMinute).max() ?? clampedDefaultEnd * 60)
 
         let resolvedStartHour = max(0, min(clampedDefaultStart, minStartMinute / 60))
         let roundedEndHour = (maxVisualEndMinute + 59) / 60
@@ -291,16 +503,7 @@ public enum ScheduleTimelineEngine {
         )
     }
 
-    private struct RawTimelineBlock {
-        let day: Date
-        let event: AcademicEventWithCourse
-        let startMinute: Int
-        let endMinute: Int
-        let visualEndMinute: Int
-        let isPointInTime: Bool
-    }
-
-    private static func packOverlappingBlocks(_ rawBlocks: [RawTimelineBlock]) -> [ScheduleTimelineBlock] {
+    fileprivate static func packOverlappingBlocks(_ rawBlocks: [RawTimelineBlock]) -> [ScheduleTimelineBlock] {
         guard !rawBlocks.isEmpty else { return [] }
 
         let sorted = rawBlocks.sorted { lhs, rhs in
@@ -366,7 +569,8 @@ public enum ScheduleTimelineEngine {
                         visualEndMinute: entry.item.visualEndMinute,
                         columnIndex: entry.columnIndex,
                         columnCount: totalColumns,
-                        isPointInTime: entry.item.isPointInTime
+                        isPointInTime: entry.item.isPointInTime,
+                        timeRangeText: entry.item.timeRangeText
                     )
                 )
             }
@@ -386,7 +590,8 @@ public enum ScheduleTimelineEngine {
                     startMinute: $0.startMinute,
                     endMinute: $0.endMinute,
                     visualEndMinute: $0.visualEndMinute,
-                    isPointInTime: $0.endMinute <= $0.startMinute
+                    isPointInTime: $0.endMinute <= $0.startMinute,
+                    timeRangeText: ScheduleTimelineEngine.formattedClockTimeRange(for: $0.event.event)
                 )
             }
         )
@@ -528,6 +733,24 @@ public enum ScheduleTimelineEngine {
         }
         let rounded = Int(projectedDays.rounded())
         return max(-safeMax, min(safeMax, rounded))
+    }
+
+    public static func projectedUnboundedDayOffset(
+        startOffset: Double,
+        currentOffset: Double,
+        projectedOffset: Double,
+        snapThreshold: Double = 0.22,
+        velocityHint: Double = 0
+    ) -> Int {
+        let delta = projectedOffset - startOffset
+        if abs(delta) < snapThreshold && abs(velocityHint) < 1.0 {
+            return Int(startOffset.rounded())
+        }
+        if abs(delta) < 1.0 {
+            let direction = abs(delta) > 1e-6 ? delta : velocityHint
+            return Int(startOffset.rounded()) + (direction >= 0 ? 1 : -1)
+        }
+        return Int(projectedOffset.rounded())
     }
 
     public static func cardMetrics(

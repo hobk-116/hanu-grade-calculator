@@ -87,6 +87,25 @@ extension GradeStore {
 
         clean.semesters = Semester.sortedByDefaultOrder(clean.semesters)
 
+        let cal = StudentDashboardEngine.hanuCalendar
+        clean.calendarEvents = clean.calendarEvents.compactMap { rawEvent in
+            var event = rawEvent
+            event.title = rawEvent.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            event.notes = rawEvent.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+            event.startDate = cal.startOfDay(for: rawEvent.startDate)
+            event.endDate = max(event.startDate, cal.startOfDay(for: rawEvent.endDate))
+            if event.colorHex.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                event.colorHex = event.isHoliday
+                    ? CalendarAllDayEvent.defaultHolidayColorHex
+                    : CalendarAllDayEvent.defaultEventColorHex
+            }
+            return event.title.isEmpty ? nil : event
+        }.sorted { lhs, rhs in
+            if lhs.startDate != rhs.startDate { return lhs.startDate < rhs.startDate }
+            if lhs.endDate != rhs.endDate { return lhs.endDate < rhs.endDate }
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+        }
+
         let joinedWarning = warnings.isEmpty ? nil : warnings.joined(separator: " ")
         return (clean, joinedWarning)
     }
