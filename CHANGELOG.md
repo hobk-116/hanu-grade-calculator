@@ -2,7 +2,20 @@
 
 Tài liệu này ghi nhận các thay đổi đáng chú ý của dự án theo quy ước phiên bản (Semantic Versioning). Các thay đổi mới chưa gắn số phiên bản luôn đặt trong mục `Chưa phát hành` ở trên cùng.
 
-## [Chưa phát hành]
+## [0.3.0-beta.5] - 2026-12-21
+
+### Đã thêm
+
+- **Kéo thả dời giờ và chỉnh độ dài trên lưới giờ theo mốc 5 phút (macOS)**: Hỗ trợ kéo sự kiện sang giờ hoặc ngày khác, tự cuộn sát mép trái/phải, nhấn `Esc` để hủy kéo, và kéo mép dưới (tối thiểu 15 phút) để đổi độ dài theo mốc 5 phút phù hợp giờ học lẻ của HANU; mỗi thao tác thả tay gộp thành 1 bước Hoàn tác.
+- **Phím tắt điều hướng lịch (macOS)**: Khi đang ở Lịch biểu và không nhập chữ hay mở cửa sổ con, hỗ trợ `T` (Hôm nay), `←`/`→` (lùi/tiến tuần hoặc tháng), `1`/`2`/`3` (Tuần/Tháng/Danh sách), và `⌘+`/`⌘-`/`⌘0` (thu phóng trục giờ).
+- **Sự kiện cả ngày và quản lý Ngày nghỉ lễ/Tết (macOS và iOS)**: Bổ sung thanh sự kiện cả ngày nhiều ngày kiểu Notion Calendar ngay trên dải **Cả ngày** luôn hiển thị, cùng cờ đánh dấu **Ngày nghỉ lễ / Tết** (đồng bộ 2 chiều và 3 chiều, tương thích ngược dữ liệu cũ). Menu `+` tách thành **Sự kiện theo môn** và **Sự kiện cả ngày / Nghỉ lễ**. Trên macOS có thể nhấp hoặc kéo ngang trên dải **Cả ngày** để tạo nhanh; trên iOS chạm ô trống để tạo nhanh. Khi lưu kỳ nghỉ trùng buổi học đã có, ứng dụng hỏi gợi ý dời các chuỗi buổi bị trùng thoát khỏi kỳ nghỉ trong 1 bước Hoàn tác.
+- **Đổi lịch học hàng loạt và Dời sang tuần sau +1 tuần (macOS và iOS)**: Khi sửa giờ, ca hoặc phòng của buổi Lý thuyết/Thực hành có các buổi cùng loại phía sau, ứng dụng hỏi áp dụng **Chỉ buổi này** hay **Buổi này và N buổi sau** (bảo toàn điểm danh, ghi chú và tiêu đề các buổi sau). Bổ sung thao tác **Dời sang tuần sau (+1 tuần)…** ở Lịch biểu và Chi tiết môn, tự động né các Ngày nghỉ lễ/Tết và không để các buổi đè lên nhau; sinh lịch định kỳ cũng tự bỏ qua ngày nghỉ lễ/Tết để sinh đủ số buổi.
+
+### Đã thay đổi
+
+- **Tăng tốc tải và cuộn lưới giờ Lịch biểu (macOS và iOS)**: Chuyển thẻ sự kiện lưới giờ sang giao diện gốc có bộ tái sử dụng khi cuộn, dựng lười menu ngữ cảnh khi bấm chuột phải (menu hệ thống trên macOS) hoặc nhấn giữ (iOS), tiền tính chuỗi giờ hiển thị, bỏ tính đúp chỉ mục và chỉ dựng dữ liệu nhóm ngày khi mở chế độ Tháng/Danh sách/Dạng thẻ. Ưu tiên hiện ngay các cột đang thấy trước khi nạp đệm hai bên và bỏ qua dựng lại thừa dải **Cả ngày** khi nội dung không đổi.
+- **Nâng cấp Bảng điều khiển (macOS và iOS)**: Mục **Cần cập nhật trạng thái** gộp thêm checklist con chưa tích đã quá hạn (kể cả của deadline đã nộp) và thu gọn tối đa 5 dòng kèm nút **Xem tất cả / Thu gọn**. Thẻ **Deadline & Lịch thi** bổ sung nút chuyển gọn **Mốc hạn** / **Việc (N)** khi có việc sắp tới, cho phép tích trực tiếp tối đa 3 việc dưới từng mốc hạn (có nút mở rộng) hoặc xem danh sách phẳng theo hạn gần nhất.
+- **Cuộn lịch tuần vô hạn, nạp buổi học theo sau và khóa cứng trục cuộn (macOS và iOS)**: Bỏ giới hạn vùng đệm 7 ngày khi cuộn ngang chế độ Tuần dạng lưới giờ để vuốt liên tiếp hoặc giữ `Shift + cuộn` mượt mà không bị chặn. Chỉ mục sự kiện theo ngày được dựng một lần khi dữ liệu hoặc bộ lọc thay đổi; trong lúc đang cuộn nhanh chỉ trượt lưới giờ và tiêu đề ngày (tái sử dụng view), giữ ổn định chiều cao dải **Cả ngày**, rồi nạp buổi học và cập nhật thanh tiêu đề ngay khi cuộn dừng hoặc tạm nghỉ. Đồng thời khóa cứng từng thao tác cuộn chỉ đi ngang hoặc dọc, không cuộn chéo tự do.
 
 ## [0.3.0-beta.4] - 2026-12-20
 
