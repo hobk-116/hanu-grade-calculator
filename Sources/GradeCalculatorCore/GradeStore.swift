@@ -33,6 +33,33 @@ public final class GradeStore {
     public internal(set) var cloudLastSyncedAt: Date?
     public internal(set) var cloudStatusMessage: String?
     public internal(set) var cloudServerURL: URL
+    public internal(set) var isNetworkReachable = true
+    public internal(set) var cloudHasPendingChanges: Bool
+    public internal(set) var cloudNeedsReauth: Bool
+    public internal(set) var cloudPayloadByteCount = 0
+    public internal(set) var cloudPayloadServerRejected = false
+    public internal(set) var cloudAttentionReason: CloudSyncAttentionReason?
+    public internal(set) var cloudIsRetryingTransientError = false
+
+    public var isCloudPayloadTooLarge: Bool {
+        cloudPayloadByteCount > CloudSyncConfig.maxEncryptedVaultBytes || cloudPayloadServerRejected
+    }
+
+    public var cloudSyncState: CloudSyncVisualState {
+        if !isCloudSyncConfigured && !cloudNeedsReauth { return .disabled }
+        if isPersistenceLocked { return .attention(.storageLocked) }
+        if cloudNeedsReauth { return .attention(.sessionExpired) }
+        if isCloudPayloadTooLarge {
+            return .attention(.payloadTooLarge(estimatedBytes: cloudPayloadByteCount, limitBytes: CloudSyncConfig.maxEncryptedVaultBytes))
+        }
+        if !isNetworkReachable { return cloudHasPendingChanges ? .offlinePending : .offlineClean }
+        if let cloudAttentionReason { return .attention(cloudAttentionReason) }
+        if isCloudSyncing { return .syncing }
+        if cloudHasPendingChanges || cloudIsRetryingTransientError {
+            return .pendingUpload(isRetrying: cloudIsRetryingTransientError)
+        }
+        return .synced
+    }
 
     public var activeStorageURL: URL { storageURL }
 
@@ -48,6 +75,16 @@ public final class GradeStore {
     let languageKey: String
     let encoder: JSONEncoder
     let decoder: JSONDecoder
+    let networkMonitor: (any CloudNetworkMonitoring)?
+    let cloudSyncTiming: CloudSyncTimingConfig
+    let nowProvider: @Sendable () -> ContinuousClock.Instant
+    var hasObservedInitialNetworkStatus = false
+    var isNetworkMonitorActive = false
+    var networkMonitorGeneration: UInt64 = 0
+    var cloudReconnectTask: Task<Void, Never>?
+    var consecutiveTransientFailures = 0
+    var networkBackoffUntil: ContinuousClock.Instant?
+    var rateLimitUntil: ContinuousClock.Instant?
 
     var cloudPushDebounceTask: Task<Void, Never>?
     var cloudPollTask: Task<Void, Never>?
@@ -68,7 +105,10 @@ public final class GradeStore {
         cloudSecretStorage: any CloudSyncSecretStorage = KeychainCloudSyncSecretStorage(),
         cloudClient: any CloudVaultRemoteClient = CloudflareVaultHTTPClient(),
         cloudMetadataPrefix: String = "HANUStudentDashboard.cloudSync",
-        defaultCloudServerURL: URL? = nil
+        defaultCloudServerURL: URL? = nil,
+        networkMonitor: (any CloudNetworkMonitoring)? = SystemCloudNetworkMonitor(),
+        cloudSyncTiming: CloudSyncTimingConfig = .default,
+        nowProvider: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }
     ) {
         self.languageDefaults = bookmarkDefaults
         self.languageKey = languageKey
@@ -84,6 +124,11 @@ public final class GradeStore {
             prefix: cloudMetadataPrefix
         )
         self.cloudMetadata = cloudMeta
+        self.cloudHasPendingChanges = cloudMeta.hasPendingChanges
+        self.cloudNeedsReauth = cloudMeta.needsReauth
+        self.networkMonitor = networkMonitor
+        self.cloudSyncTiming = cloudSyncTiming
+        self.nowProvider = nowProvider
         self.cloudSecretStorage = cloudSecretStorage
         self.cloudClient = cloudClient
         if let savedServer = cloudMeta.serverURLString,
@@ -129,7 +174,10 @@ public final class GradeStore {
         if autoCompleteEndedGamifyCourses() {
             _ = save(triggerCloudPush: false)
         }
+        cloudPayloadByteCount = ((try? encoder.encode(data).count) ?? 0) + CloudSyncCrypto.vaultEncryptionOverheadBytes
     }
+
+    deinit { networkMonitor?.stop() }
 
     public static func defaultStorageURL() -> URL {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -273,9 +321,18 @@ public final class GradeStore {
                 to: storageURL,
                 presenter: nil
             )
-            if triggerCloudPush && (isCloudSyncConfigured || !cloudMetadata.userID.isEmpty) {
-                cloudMetadata.hasPendingChanges = true
-                if isCloudSyncConfigured {
+            cloudPayloadByteCount = encoded.count + CloudSyncCrypto.vaultEncryptionOverheadBytes
+            if cloudPayloadByteCount <= CloudSyncConfig.maxEncryptedVaultBytes {
+                cloudPayloadServerRejected = false
+            }
+            if triggerCloudPush && isNetworkReachable {
+                consecutiveTransientFailures = 0
+                networkBackoffUntil = nil
+                cloudIsRetryingTransientError = false
+            }
+            if triggerCloudPush && (isCloudSyncConfigured || cloudNeedsReauth || !cloudMetadata.userID.isEmpty) {
+                setCloudPendingChanges(true)
+                if isCloudSyncConfigured && !cloudNeedsReauth && isNetworkReachable && !isCloudPayloadTooLarge {
                     scheduleCloudAutoPush()
                 }
             }

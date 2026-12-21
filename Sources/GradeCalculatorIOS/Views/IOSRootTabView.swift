@@ -44,7 +44,7 @@ struct IOSRootTabView: View {
                 }
                 .badge(needsAttentionCount)
                 Tab(store.L("Lịch biểu", "Schedule"), systemImage: "calendar", value: 1) {
-                    IOSScheduleView(store: store)
+                    IOSScheduleView(store: store, onOpenSettingsTab: { selectedTab = 3 })
                 }
                 Tab(store.L("Học kỳ", "Semesters"), systemImage: "graduationcap", value: 2) {
                     semesters
@@ -60,7 +60,7 @@ struct IOSRootTabView: View {
             .badge(needsAttentionCount)
             .tag(0)
 
-            IOSScheduleView(store: store)
+            IOSScheduleView(store: store, onOpenSettingsTab: { selectedTab = 3 })
                 .tabItem { Label(store.L("Lịch biểu", "Schedule"), systemImage: "calendar") }
                 .tag(1)
 

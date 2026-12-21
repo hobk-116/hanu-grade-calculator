@@ -287,9 +287,7 @@ struct IOSSemesterListView: View {
         .listStyle(.insetGrouped)
         .listSectionSpacing(14)
         .refreshable {
-            if store.isCloudSyncConfigured {
-                _ = await store.syncWithCloudNow(silentIfUnchanged: true)
-            }
+            _ = await store.syncWithCloudNow(trigger: .pullToRefresh)
         }
     }
 
@@ -331,21 +329,12 @@ struct IOSSemesterListView: View {
         Button {
             onSelectSettingsTab()
         } label: {
-            let isCloudConnected = store.isCloudSyncConfigured
-            let titleText: String = {
-                if store.isCloudSyncConfigured {
-                    return store.isCloudSyncing
-                        ? store.L("Đang đồng bộ đám mây…", "Syncing Cloud…")
-                        : store.L("Đồng bộ: Đám mây (E2EE)", "Sync: Cloud (E2EE)")
-                } else {
-                    return store.L("Chưa bật đồng bộ tự động", "Auto-Sync Not Configured")
-                }
-            }()
+            let titleText = iosCloudTitle(store)
             let syncedTime = store.isCloudSyncConfigured ? store.cloudLastSyncedAt : nil
 
             HStack(spacing: 10) {
-                Image(systemName: isCloudConnected ? "icloud.fill" : "internaldrive")
-                    .foregroundStyle(isCloudConnected ? Color.accentColor : Color.secondary)
+                Image(systemName: iosCloudSymbol(store.cloudSyncState))
+                    .foregroundStyle(iosCloudColor(store.cloudSyncState))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(titleText)
                         .font(.subheadline.weight(.medium))

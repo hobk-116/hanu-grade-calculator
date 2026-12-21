@@ -1,7 +1,7 @@
 import SwiftUI
 import GradeCalculatorCore
 
-private enum MacSettingsSection: String, CaseIterable, Identifiable, Hashable {
+enum MacSettingsSection: String, CaseIterable, Identifiable, Hashable {
     case generalAndProfile
     case shiftSchedule
     case notionImport
@@ -57,12 +57,14 @@ struct PresetSettingsView: View {
         store: GradeStore,
         updateChecker: AppUpdateChecker,
         updateCoordinator: MacUpdateCoordinator,
-        allowsClose: Bool = false
+        allowsClose: Bool = false,
+        initialSection: MacSettingsSection = .generalAndProfile
     ) {
         self.store = store
         self.updateChecker = updateChecker
         self.updateCoordinator = updateCoordinator
         self.allowsClose = allowsClose
+        _selectedSection = State(initialValue: initialSection)
         _standardDraft = State(initialValue: store.data.standardPreset)
         _gamifyDraft = State(initialValue: store.data.gamifyPreset)
     }

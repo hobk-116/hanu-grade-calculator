@@ -2,6 +2,23 @@
 
 Tài liệu này ghi nhận các thay đổi đáng chú ý của dự án theo quy ước phiên bản (Semantic Versioning). Các thay đổi mới chưa gắn số phiên bản luôn đặt trong mục `Chưa phát hành` ở trên cùng.
 
+## [0.3.0-beta.6] - 2026-12-22
+
+### Đã thêm
+
+- Hiển thị trạng thái đồng bộ, thay đổi chờ tải và cảnh báo dữ liệu vượt 2 MB trên macOS và iOS.
+- Giữ thay đổi khi ngoại tuyến, hỗ trợ thử lại và nhắc đăng nhập khi phiên hết hạn.
+
+### Đã thay đổi
+
+- **Cải thiện thanh công cụ Lịch biểu (macOS)**: Thiết kế lại các nút chọn chế độ xem theo phong cách trung tính gọn gàng, tự động bố trí lại 3 mức theo độ rộng cửa sổ và chuyển các nút lọc loại sự kiện (trừ **Tất cả**) sang biểu tượng kèm gợi ý khi không đủ chỗ trên một dòng.
+- **Đồng nhất nền và tương phản Lịch biểu (iOS)**: Đưa hàng thứ, dải **Cả ngày** và lưới giờ về cùng một mặt nền phẳng kèm đường kẻ mảnh ngăn với cụm điều khiển phía trên, đồng thời tiết chế màu nhấn ở nút **Hôm nay** và **1N / 3N** để rõ ràng ở cả chế độ Sáng và Tối.
+
+### Đã sửa
+
+- Sửa lỗi phím mũi tên trái/phải không chuyển tuần hoặc tháng được trong Lịch biểu trên macOS.
+- Bảo vệ dữ liệu khi lưu bản tải về thất bại, khi chỉnh sửa trong lúc tải và khi dữ liệu đồng bộ vượt giới hạn 2 MB.
+
 ## [0.3.0-beta.5] - 2026-12-21
 
 ### Đã thêm

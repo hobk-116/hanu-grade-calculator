@@ -68,11 +68,11 @@ Chạy toàn bộ kiểm thử phần lõi và logic đồng bộ:
 swift test
 ```
 
-Dùng cùng phiên bản phát hành và số build với cấu hình iOS trong Xcode. Phiên bản phải có mục tương ứng trong `CHANGELOG.md`. Ví dụ cho bản `0.3.0-beta.5`
+Dùng cùng phiên bản phát hành và số build với cấu hình iOS trong Xcode. Phiên bản phải có mục tương ứng trong `CHANGELOG.md`. Ví dụ cho bản `0.3.0-beta.6`
 
 ```bash
-export RELEASE_VERSION=0.3.0-beta.5
-VERSION=0.3.0 BUILD_NUMBER=16 ./scripts/build_app.sh
+export RELEASE_VERSION=0.3.0-beta.6
+VERSION=0.3.0 BUILD_NUMBER=17 ./scripts/build_app.sh
 ```
 
 Nếu phát hành cho iOS, đóng gói tệp chưa ký theo phiên bản cấu hình trong Xcode.

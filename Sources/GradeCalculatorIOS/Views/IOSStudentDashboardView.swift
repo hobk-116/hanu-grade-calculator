@@ -130,6 +130,7 @@ struct IOSStudentDashboardView: View {
             }
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    IOSCloudSyncStatusButton(store: store, onOpenSettingsTab: onOpenSettingsTab)
                     if store.canUndo {
                         Button {
                             store.undo()
@@ -149,8 +150,8 @@ struct IOSStudentDashboardView: View {
                 }
             }
             .refreshable {
-                if store.isCloudSyncConfigured {
-                    _ = await store.syncWithCloudNow(silentIfUnchanged: true)
+                if store.isCloudSyncConfigured || store.cloudNeedsReauth {
+                    _ = await store.syncWithCloudNow(trigger: .pullToRefresh)
                 }
             }
             .sheet(isPresented: $showNewEventSheet) {

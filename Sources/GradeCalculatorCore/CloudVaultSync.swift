@@ -1,9 +1,85 @@
 import Foundation
+import Network
 import Security
+
+public enum CloudSyncTrigger: Sendable, Equatable {
+    case manual, pullToRefresh, automatic, reconnect, foreground
+}
+
+public enum CloudSyncAttentionReason: Sendable, Equatable {
+    case storageLocked, sessionExpired
+    case payloadTooLarge(estimatedBytes: Int, limitBytes: Int)
+    case repeatedConflict, rollbackDetected, serverError(String)
+}
+
+public enum CloudSyncVisualState: Sendable, Equatable {
+    case disabled, synced, syncing, pendingUpload(isRetrying: Bool)
+    case offlineClean, offlinePending, attention(CloudSyncAttentionReason)
+
+    public var showsToolbarIndicator: Bool {
+        switch self {
+        case .disabled, .synced: false
+        default: true
+        }
+    }
+}
+
+public struct CloudSyncTimingConfig: Sendable {
+    public var pollInterval: Duration
+    public var pushDebounce: Duration
+    public var reconnectDebounce: Duration
+    public var backoffSteps: [Duration]
+
+    public init(
+        pollInterval: Duration = .seconds(4),
+        pushDebounce: Duration = .milliseconds(600),
+        reconnectDebounce: Duration = .milliseconds(1500),
+        backoffSteps: [Duration] = [.seconds(5), .seconds(15), .seconds(30), .seconds(60)]
+    ) {
+        self.pollInterval = pollInterval
+        self.pushDebounce = pushDebounce
+        self.reconnectDebounce = reconnectDebounce
+        self.backoffSteps = backoffSteps
+    }
+
+    public static let `default` = CloudSyncTimingConfig()
+}
+
+public protocol CloudNetworkMonitoring: Sendable {
+    func start(onChange: @escaping @Sendable (Bool) -> Void)
+    func stop()
+}
+
+public final class SystemCloudNetworkMonitor: CloudNetworkMonitoring, @unchecked Sendable {
+    private let lock = NSLock()
+    private let queue = DispatchQueue(label: "HANUStudentDashboard.networkMonitor")
+    private var monitor: NWPathMonitor?
+
+    public init() {}
+
+    public func start(onChange: @escaping @Sendable (Bool) -> Void) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard monitor == nil else { return }
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { path in onChange(path.status == .satisfied) }
+        self.monitor = monitor
+        monitor.start(queue: queue)
+    }
+
+    public func stop() {
+        lock.lock()
+        defer { lock.unlock() }
+        monitor?.cancel()
+        monitor = nil
+    }
+}
 
 // MARK: - Cloud Sync Config & Errors
 
 public enum CloudSyncConfig {
+    public static let maxEncryptedVaultBytes = 2 * 1024 * 1024
+    public static let maxPlaintextVaultBytes = maxEncryptedVaultBytes - CloudSyncCrypto.vaultEncryptionOverheadBytes
     public static let defaultServerURLString = "https://hanu-grade-sync.vuthanhlong-nh.workers.dev"
 
     public static var defaultServerURL: URL {
@@ -820,6 +896,11 @@ public struct CloudSyncMetadataStorage: @unchecked Sendable {
         nonmutating set { userDefaults.set(newValue, forKey: "\(prefix).hasPendingChanges") }
     }
 
+    public var needsReauth: Bool {
+        get { userDefaults.bool(forKey: "\(prefix).needsReauth") }
+        nonmutating set { userDefaults.set(newValue, forKey: "\(prefix).needsReauth") }
+    }
+
     /// Bản sao AppData dùng để gộp dữ liệu, được xóa khi đăng xuất.
     public var baselineSnapshotData: Data? {
         get { userDefaults.data(forKey: "\(prefix).baselineSnapshot") }
@@ -843,6 +924,7 @@ public struct CloudSyncMetadataStorage: @unchecked Sendable {
         userDefaults.removeObject(forKey: "\(prefix).lastRevision")
         userDefaults.removeObject(forKey: "\(prefix).lastSyncedAt")
         userDefaults.removeObject(forKey: "\(prefix).hasPendingChanges")
+        userDefaults.removeObject(forKey: "\(prefix).needsReauth")
         userDefaults.removeObject(forKey: "\(prefix).baselineSnapshot")
     }
 }

@@ -57,6 +57,7 @@ public enum CloudSyncCryptoError: LocalizedError, Sendable {
 }
 
 public enum CloudSyncCrypto {
+    public static let vaultEncryptionOverheadBytes = 41
     public static let defaultPBKDF2Iterations = 600_000
     public static let minPBKDF2Iterations = 100_000
     public static let maxPBKDF2Iterations = 2_000_000

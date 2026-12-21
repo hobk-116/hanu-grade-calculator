@@ -247,6 +247,10 @@ struct IOSNotionImportSettingsView: View {
                 Section {
                     Label(resultMessage, systemImage: "checkmark.circle.fill")
                         .foregroundStyle(.green)
+                    if store.isCloudPayloadTooLarge && (store.isCloudSyncConfigured || store.cloudNeedsReauth) {
+                        Label(store.L("Dữ liệu đã nhập trên máy vượt giới hạn đồng bộ 2 MB.", "The imported local data exceeds the 2 MB sync limit."), systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                    }
                 }
             }
 

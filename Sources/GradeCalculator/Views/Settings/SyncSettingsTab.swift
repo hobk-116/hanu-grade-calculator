@@ -51,6 +51,7 @@ struct SyncSettingsTab: View {
         }
         .onAppear {
             serverURLDraft = store.cloudServerURL.absoluteString
+            if cloudEmail.isEmpty { cloudEmail = store.cloudUserEmail }
         }
         .task {
             await store.refreshCloudSyncStatus()
@@ -107,11 +108,14 @@ struct SyncSettingsTab: View {
     private var cloudSyncSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: DesignTokens.spaceS) {
-                Image(systemName: store.isCloudSyncConfigured ? "lock.icloud.fill" : "icloud.and.arrow.up")
-                    .foregroundStyle(store.isCloudSyncConfigured ? Color.accentColor : Color.secondary)
+                Image(systemName: macCloudSymbol(store.cloudSyncState))
+                    .foregroundStyle(macCloudColor(store.cloudSyncState))
                 Text(store.L("Đồng bộ Đám mây Mã hóa Đầu cuối (Khuyên dùng)", "End-to-End Encrypted Cloud Sync (Recommended)"))
                     .font(.headline)
                 Spacer()
+                Text(macCloudTitle(store))
+                    .font(.caption)
+                    .foregroundStyle(macCloudColor(store.cloudSyncState))
                 if store.isCloudSyncing || isCloudActionBusy {
                     ProgressView()
                         .controlSize(.small)
@@ -125,6 +129,31 @@ struct SyncSettingsTab: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
+            if store.cloudNeedsReauth {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label(store.L("Các thay đổi ngoại tuyến được lưu an toàn trên Mac và sẽ tự gộp khi đăng nhập lại.", "Offline changes are safely saved on this Mac and will merge when you sign in again."), systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    Button(role: .destructive) {
+                        Task {
+                            let err = await store.logoutCloudAccount(deleteRemoteVault: false)
+                            cloudIsError = err != nil
+                            cloudFeedback = err ?? store.cloudStatusMessage
+                            cloudPassword = ""
+                            cloud2FAChallenge = nil
+                            cloud2FACode = ""
+                        }
+                    } label: {
+                        Text(store.L("Ngắt liên kết đồng bộ trên máy này", "Disconnect Sync on This Mac"))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
+            if store.isCloudPayloadTooLarge {
+                Label(macCloudPayloadWarning(store), systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .monospacedDigit()
+            }
             if store.isCloudSyncConfigured {
                 cloudSignedInView
             } else {
@@ -165,7 +194,7 @@ struct SyncSettingsTab: View {
                     .foregroundStyle(.secondary)
             }
 
-            if let msg = cloudFeedback ?? store.cloudStatusMessage {
+            if let msg = (store.cloudSyncState == .offlineClean || store.cloudSyncState == .offlinePending) ? macCloudDescription(store) : (cloudFeedback ?? store.cloudStatusMessage) {
                 HStack(spacing: 6) {
                     Image(systemName: cloudIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                         .foregroundStyle(cloudIsError ? Color.orange : Color.green)
@@ -218,7 +247,7 @@ struct SyncSettingsTab: View {
             HStack(spacing: 10) {
                 Button {
                     Task {
-                        let err = await store.syncWithCloudNow(silentIfUnchanged: false)
+                        let err = await store.syncWithCloudNow(trigger: .manual)
                         cloudIsError = err != nil
                         cloudFeedback = err ?? store.cloudStatusMessage
                     }

@@ -71,6 +71,7 @@ private final class IOSScheduleSnapshotCacheBox {
 
 struct IOSScheduleView: View {
     @Bindable var store: GradeStore
+    var onOpenSettingsTab: () -> Void = {}
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @AppStorage("schedule.weekLayoutStyle") private var weekLayoutStyleRaw: String = ScheduleWeekLayoutStyle.timeline.rawValue
@@ -195,15 +196,18 @@ struct IOSScheduleView: View {
         let isTimelineMode = mode == .week && weekLayoutStyle == .timeline
         let activeSnapshot: IOSScheduleDerivedSnapshot? = isTimelineMode ? nil : snapshot
         NavigationStack(path: $navigationPath) {
-            VStack(alignment: .leading, spacing: DesignTokens.spaceS) {
-                scheduleControlsHeader
-                    .padding(.horizontal, DesignTokens.spaceM)
-                    .padding(.top, DesignTokens.spaceXS)
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: DesignTokens.spaceS) {
+                    scheduleControlsHeader
+                        .padding(.horizontal, DesignTokens.spaceM)
+                        .padding(.top, DesignTokens.spaceXS)
 
-                unifiedModeNavigationBar(eventCount: events.count, snapshot: activeSnapshot)
-                    .padding(.horizontal, DesignTokens.spaceM)
+                    unifiedModeNavigationBar(eventCount: events.count, snapshot: activeSnapshot)
+                        .padding(.horizontal, DesignTokens.spaceM)
+                }
+                .padding(.bottom, DesignTokens.spaceS)
 
-                if mode != .week {
+                if mode != .week || isTimelineMode {
                     Divider()
                 }
 
@@ -303,6 +307,7 @@ struct IOSScheduleView: View {
                 }
 
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    IOSCloudSyncStatusButton(store: store, onOpenSettingsTab: onOpenSettingsTab)
                     Button {
                         showShiftSheet = true
                     } label: {
@@ -436,14 +441,17 @@ struct IOSScheduleView: View {
                             .font(.subheadline.weight(isSelected ? .semibold : .regular))
                             .foregroundStyle(isSelected ? Color.white : Color.primary)
                             .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
+                            .padding(.vertical, 6)
                             .background(
-                                isSelected ? Color.accentColor : Color(uiColor: .secondarySystemGroupedBackground),
+                                isSelected
+                                    ? Color.accentColor
+                                    : Color(uiColor: .secondarySystemGroupedBackground),
                                 in: Capsule()
                             )
+                            .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
-                    .frame(minHeight: 44)
+                    .frame(minHeight: 36)
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
             }
@@ -454,7 +462,7 @@ struct IOSScheduleView: View {
     }
 
     private var scheduleControlsHeader: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.spaceS) {
+        VStack(alignment: .leading, spacing: 6) {
             Picker(store.L("Chế độ xem", "View Mode"), selection: $mode) {
                 ForEach(IOSScheduleMode.allCases) { item in
                     Text(item.localizedTitle(for: store.language)).tag(item)
@@ -552,7 +560,7 @@ struct IOSScheduleView: View {
                 }
             }
 
-            Button(store.L("Hôm nay", "Today")) {
+            Button {
                 if mode == .list {
                     listScrollToTodayTrigger += 1
                 } else {
@@ -562,9 +570,19 @@ struct IOSScheduleView: View {
                     regularWeekStart = calendar.dateInterval(of: .weekOfYear, for: today)?.start ?? selectedDay
                     scrollToNowTrigger += 1
                 }
+            } label: {
+                Text(store.L("Hôm nay", "Today"))
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(
+                        (mode == .list && (snapshot.map { listAutoScrollDay($0) } ?? nil) == nil)
+                            ? Color.secondary
+                            : Color.accentColor
+                    )
+                    .padding(.horizontal, 8)
+                    .frame(minHeight: 30)
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
+            .buttonStyle(.plain)
             .lineLimit(1)
             .fixedSize()
             .disabled(mode == .list && (snapshot.map { listAutoScrollDay($0) } ?? nil) == nil)
@@ -574,11 +592,15 @@ struct IOSScheduleView: View {
                     iosTimelineSpan = iosTimelineSpan <= 1 ? 3 : 1
                 } label: {
                     Text(iosTimelineSpan <= 1 ? store.L("1N", "1D") : store.L("3N", "3D"))
-                        .font(.caption.bold())
+                        .font(.caption.weight(.semibold))
                         .monospacedDigit()
+                        .foregroundStyle(Color.primary)
+                        .padding(.horizontal, 9)
+                        .frame(minHeight: 28)
+                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                        .contentShape(Capsule())
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(.plain)
                 .lineLimit(1)
                 .fixedSize()
                 .accessibilityLabel(store.L("Đổi số ngày hiển thị", "Toggle day span"))

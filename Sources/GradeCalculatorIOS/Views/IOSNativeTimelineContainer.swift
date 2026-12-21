@@ -249,7 +249,7 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
     }
 
     private func setupHierarchy() {
-        headerContainer.backgroundColor = .secondarySystemGroupedBackground
+        headerContainer.backgroundColor = .systemBackground
         view.addSubview(headerContainer)
 
         cornerLabel.font = .monospacedDigitSystemFont(ofSize: 10, weight: .medium)
@@ -262,15 +262,15 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
         headerContainer.addSubview(headerClipView)
         headerClipView.addSubview(headerTrackView)
 
-        headerSeparator.backgroundColor = UIColor.label.withAlphaComponent(0.07)
+        headerSeparator.backgroundColor = UIColor.separator.withAlphaComponent(0.35)
         headerContainer.addSubview(headerSeparator)
 
-        allDayContainer.backgroundColor = .secondarySystemGroupedBackground
+        allDayContainer.backgroundColor = .systemBackground
         allDayContainer.isHidden = false
         view.addSubview(allDayContainer)
 
         allDayTitleLabel.font = .systemFont(ofSize: 10, weight: .medium)
-        allDayTitleLabel.textColor = .secondaryLabel
+        allDayTitleLabel.textColor = .tertiaryLabel
         allDayTitleLabel.textAlignment = .right
         allDayContainer.addSubview(allDayTitleLabel)
 
@@ -278,7 +278,7 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
         allDayContainer.addSubview(allDayClipView)
         allDayClipView.addSubview(allDayTrackView)
 
-        allDaySeparator.backgroundColor = UIColor.label.withAlphaComponent(0.07)
+        allDaySeparator.backgroundColor = UIColor.separator.withAlphaComponent(0.55)
         allDayContainer.addSubview(allDaySeparator)
 
         bodyContainer.backgroundColor = .systemBackground

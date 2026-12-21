@@ -3,6 +3,115 @@ import UniformTypeIdentifiers
 import UIKit
 import GradeCalculatorCore
 
+func iosCloudSymbol(_ state: CloudSyncVisualState) -> String {
+    switch state {
+    case .offlineClean: "icloud.slash"
+    case .offlinePending: "icloud.slash.fill"
+    case .attention: "exclamationmark.icloud.fill"
+    case .synced: "icloud.fill"
+    case .disabled: "icloud"
+    default: "icloud.and.arrow.up"
+    }
+}
+
+func iosCloudColor(_ state: CloudSyncVisualState) -> Color {
+    switch state {
+    case .offlinePending, .pendingUpload(isRetrying: true): .orange
+    case .attention(let reason):
+        switch reason {
+        case .sessionExpired, .storageLocked, .rollbackDetected: .red
+        default: .orange
+        }
+    case .disabled, .offlineClean: .secondary
+    default: .accentColor
+    }
+}
+
+@MainActor func iosCloudTitle(_ store: GradeStore) -> String {
+    switch store.cloudSyncState {
+    case .disabled: store.L("Chưa bật đồng bộ", "Sync is off")
+    case .synced: store.L("Đã đồng bộ", "Synced")
+    case .syncing: store.L("Đang đồng bộ", "Syncing")
+    case .pendingUpload(isRetrying: true): store.L("Đang chờ thử lại", "Waiting to retry")
+    case .pendingUpload: store.L("Chờ tải lên", "Upload pending")
+    case .offlineClean: store.L("Ngoại tuyến", "Offline")
+    case .offlinePending: store.L("Ngoại tuyến, có thay đổi", "Offline, changes pending")
+    case .attention(.sessionExpired): store.L("Cần đăng nhập lại", "Sign in again")
+    case .attention(.payloadTooLarge): store.L("Dữ liệu vượt 2 MB", "Data exceeds 2 MB")
+    case .attention: store.L("Cần kiểm tra đồng bộ", "Sync needs attention")
+    }
+}
+
+@MainActor func iosCloudDescription(_ store: GradeStore) -> String {
+    switch store.cloudSyncState {
+    case .attention(.sessionExpired):
+        store.L("Thay đổi vẫn được lưu trên máy và sẽ được gộp khi đăng nhập lại.", "Changes are saved on this device and will merge when you sign in again.")
+    case .offlineClean, .offlinePending:
+        store.L("Dữ liệu vẫn được lưu trên máy khi ngoại tuyến.", "Your data remains saved on this device while offline.")
+    case .attention:
+        store.cloudStatusMessage ?? store.L("Kiểm tra cài đặt đồng bộ để tiếp tục.", "Check sync settings to continue.")
+    default:
+        store.L("Thay đổi sẽ được đồng bộ khi có kết nối.", "Changes will sync when a connection is available.")
+    }
+}
+
+@MainActor func iosCloudPayloadWarning(_ store: GradeStore) -> String {
+    let size = Double(store.cloudPayloadByteCount) / 1_048_576
+    let formatted = String(format: "%.2f MB", locale: store.language.locale, size)
+    let limit = String(format: "%.2f MB", locale: store.language.locale, 2.0)
+    return store.L("Dữ liệu \(formatted) vượt giới hạn \(limit). Hãy giảm ghi chú, sự kiện cũ hoặc xuất bản sao lưu.", "Data \(formatted) exceeds the \(limit) limit. Trim notes or old events, or export a backup.")
+}
+
+struct IOSCloudSyncStatusButton: View {
+    let store: GradeStore
+    let onOpenSettingsTab: () -> Void
+    @State private var isPresented = false
+
+    var body: some View {
+        if store.cloudSyncState.showsToolbarIndicator {
+            Button { isPresented = true } label: {
+                Image(systemName: iosCloudSymbol(store.cloudSyncState))
+                    .foregroundStyle(iosCloudColor(store.cloudSyncState))
+            }
+            .accessibilityLabel(iosCloudTitle(store))
+            .sheet(isPresented: $isPresented) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Label(iosCloudTitle(store), systemImage: iosCloudSymbol(store.cloudSyncState))
+                        .font(.headline)
+                        .foregroundStyle(iosCloudColor(store.cloudSyncState))
+                    Text(iosCloudDescription(store)).font(.subheadline)
+                    if store.isCloudPayloadTooLarge {
+                        Text(iosCloudPayloadWarning(store)).font(.caption).foregroundStyle(.orange).monospacedDigit()
+                    }
+                    if let date = store.cloudLastSyncedAt {
+                        Text(store.L("Đồng bộ gần nhất: \(date.formatted())", "Last synced: \(date.formatted())"))
+                            .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                    }
+                    if store.cloudNeedsReauth {
+                        Button(store.L("Đăng nhập lại", "Sign In Again")) {
+                            isPresented = false
+                            onOpenSettingsTab()
+                        }
+                    } else {
+                        Button(store.L("Thử đồng bộ ngay", "Try Sync Now")) {
+                            Task { _ = await store.syncWithCloudNow(trigger: .manual) }
+                        }
+                        .disabled(store.isCloudSyncing)
+                        Button(store.L("Mở Cài đặt", "Open Settings")) {
+                            isPresented = false
+                            onOpenSettingsTab()
+                        }
+                    }
+                }
+                .padding()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .presentationDetents([.height(290), .medium])
+                .presentationDragIndicator(.visible)
+            }
+        }
+    }
+}
+
 struct IOSSettingsView: View {
     @Bindable var store: GradeStore
     let updateChecker: AppUpdateChecker
@@ -55,6 +164,7 @@ struct IOSSettingsView: View {
         .task {
             serverURLDraft = store.cloudServerURL.absoluteString
             await store.refreshCloudSyncStatus()
+            if cloudEmail.isEmpty { cloudEmail = store.cloudUserEmail }
         }
         .sheet(isPresented: $showQRScanner) {
             IOSQRScannerSheet(store: store) { scannedCode in
@@ -304,6 +414,10 @@ struct IOSSettingsView: View {
                     isSyncBusy = false
                     syncIsError = err != nil
                     syncFeedback = err ?? store.L("Đã nhập \(store.data.briefSummary) từ tệp \(fileURL.lastPathComponent).", "Imported \(store.data.briefSummary) from \(fileURL.lastPathComponent).")
+                    if err == nil && store.isCloudPayloadTooLarge && (store.isCloudSyncConfigured || store.cloudNeedsReauth) {
+                        syncFeedback = (syncFeedback ?? "") + " " + iosCloudPayloadWarning(store)
+                        syncIsError = true
+                    }
                     standardDraft = store.data.standardPreset
                     gamifyDraft = store.data.gamifyPreset
                     diagnosticNote = err == nil
@@ -339,9 +453,9 @@ struct IOSSettingsView: View {
     private var cloudSyncSection: some View {
         Section {
             HStack(spacing: DesignTokens.spaceSM) {
-                Image(systemName: store.isCloudSyncConfigured ? "lock.icloud.fill" : "icloud.and.arrow.up")
+                Image(systemName: iosCloudSymbol(store.cloudSyncState))
                     .font(.title3)
-                    .foregroundStyle(store.isCloudSyncConfigured ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(iosCloudColor(store.cloudSyncState))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(store.isCloudSyncConfigured
                          ? store.cloudUserEmail
@@ -362,6 +476,7 @@ struct IOSSettingsView: View {
                     }
                 }
                 Spacer()
+                Text(iosCloudTitle(store)).font(.caption).foregroundStyle(iosCloudColor(store.cloudSyncState))
                 if store.isCloudSyncConfigured {
                     Text(store.isCloud2FAEnabled ? "2FA" : store.L("Tắt 2FA", "No 2FA"))
                         .font(.caption.weight(.semibold))
@@ -377,10 +492,33 @@ struct IOSSettingsView: View {
             }
             .padding(.vertical, 2)
 
+            if store.cloudNeedsReauth {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label(store.L("Các thay đổi ngoại tuyến được lưu an toàn trên máy và sẽ tự gộp khi đăng nhập lại.", "Offline changes are safely saved on this device and will merge when you sign in again."), systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    Button(role: .destructive) {
+                        Task {
+                            let err = await store.logoutCloudAccount(deleteRemoteVault: false)
+                            cloudIsError = err != nil
+                            cloudFeedback = err ?? store.cloudStatusMessage
+                            cloudPassword = ""
+                            cloud2FAChallenge = nil
+                            cloud2FACode = ""
+                        }
+                    } label: {
+                        Text(store.L("Ngắt liên kết đồng bộ trên máy này", "Disconnect Sync on This Device"))
+                    }
+                    .font(.caption.weight(.medium))
+                }
+            }
+            if store.isCloudPayloadTooLarge {
+                Label(iosCloudPayloadWarning(store), systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange).monospacedDigit()
+            }
             if store.isCloudSyncConfigured {
                 Button {
                     Task {
-                        let err = await store.syncWithCloudNow(silentIfUnchanged: false)
+                        let err = await store.syncWithCloudNow(trigger: .manual)
                         cloudIsError = err != nil
                         cloudFeedback = err ?? store.cloudStatusMessage
                         standardDraft = store.data.standardPreset

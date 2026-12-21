@@ -42,6 +42,12 @@ private actor MockCloudVaultServer {
     private var linkTokens: [String: (userID: String, payload: String)] = [:]
     private var vaultsByUser: [String: VaultRecord] = [:]
     private var tokenCounter = 0
+    private var fetchCount = 0
+    private var putCount = 0
+    private var nextFetchError: (any Error)?
+
+    func setFetchError(_ error: (any Error)?) { nextFetchError = error }
+    func requestCounts() -> (Int, Int) { (fetchCount, putCount) }
 
     func kdfParams(email: String) -> CloudKDFParams {
         if let user = usersByEmail[email] {
@@ -149,6 +155,11 @@ private actor MockCloudVaultServer {
     }
 
     func fetchVault(sessionToken: String, ifNoneMatch: String?) throws -> CloudVaultFetchResult {
+        fetchCount += 1
+        if let error = nextFetchError {
+            nextFetchError = nil
+            throw error
+        }
         guard let userID = sessions[sessionToken] else { throw CloudSyncError.unauthorized }
         guard let record = vaultsByUser[userID] else { return .notFound }
         if let ifNoneMatch, ifNoneMatch == record.etag {
@@ -158,6 +169,7 @@ private actor MockCloudVaultServer {
     }
 
     func putVault(sessionToken: String, ciphertext: Data, ifMatch: String?, ifNoneMatchStar: Bool) throws -> CloudVaultPutResult {
+        putCount += 1
         guard let userID = sessions[sessionToken] else { throw CloudSyncError.unauthorized }
         if ifNoneMatchStar {
             if let existing = vaultsByUser[userID] {
@@ -189,6 +201,36 @@ private actor MockCloudVaultServer {
     private func nextToken(_ prefix: String) -> String {
         tokenCounter += 1
         return "\(prefix)_\(tokenCounter)_\(UUID().uuidString.prefix(6))"
+    }
+}
+
+private final class TestCloudMonitor: CloudNetworkMonitoring, @unchecked Sendable {
+    private let lock = NSLock()
+    private var callback: (@Sendable (Bool) -> Void)?
+    func start(onChange: @escaping @Sendable (Bool) -> Void) {
+        lock.lock()
+        callback = onChange
+        lock.unlock()
+    }
+    func stop() {
+        lock.lock()
+        callback = nil
+        lock.unlock()
+    }
+}
+
+private final class TestCloudClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var instant = ContinuousClock.now
+    func now() -> ContinuousClock.Instant {
+        lock.lock()
+        defer { lock.unlock() }
+        return instant
+    }
+    func advance(_ duration: Duration) {
+        lock.lock()
+        instant = instant.advanced(by: duration)
+        lock.unlock()
     }
 }
 
@@ -274,6 +316,88 @@ struct CloudSyncTests {
         return (defaults, suite)
     }
 
+    @Test("Ngoại tuyến giữ thay đổi và làm mới không gửi yêu cầu")
+    @MainActor
+    func offlineKeepsPendingChanges() async throws {
+        let root = try makeIsolatedDir("offline")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (defaults, suite) = try makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let server = MockCloudVaultServer()
+        let store = GradeStore(storageURL: root.appendingPathComponent("store.json"), bookmarkDefaults: defaults,
+                               cloudSecretStorage: InMemoryCloudSecretStorage(), cloudClient: MockCloudVaultClient(server: server),
+                               networkMonitor: TestCloudMonitor())
+        #expect(await store.registerCloudAccount(email: "offline@example.invalid", password: "Password@2026") == nil)
+        store.handleNetworkReachabilityChanged(true)
+        store.handleNetworkReachabilityChanged(false)
+        _ = store.addSemester(name: "Offline", academicYear: "2026")
+        #expect(store.cloudSyncState == .offlinePending)
+        let before = await server.requestCounts()
+        #expect(await store.syncWithCloudNow(trigger: .automatic) == nil)
+        #expect(await store.syncWithCloudNow(trigger: .pullToRefresh) == nil)
+        let after = await server.requestCounts()
+        #expect(before.0 == after.0 && before.1 == after.1)
+        #expect(store.cloudStatusMessage == store.L("Đang ngoại tuyến, dữ liệu vẫn đang lưu trên máy.", "Offline. Your data is safely stored on this device."))
+        _ = await store.syncWithCloudNow(trigger: .manual)
+        let manual = await server.requestCounts()
+        #expect(manual.0 == after.0 + 1)
+    }
+
+    @Test("Lỗi tạm thời và giới hạn tốc độ áp dụng thời gian chờ")
+    @MainActor
+    func retryBackoffAndRateLimit() async throws {
+        let root = try makeIsolatedDir("backoff")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (defaults, suite) = try makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let server = MockCloudVaultServer()
+        let clock = TestCloudClock()
+        let store = GradeStore(storageURL: root.appendingPathComponent("store.json"), bookmarkDefaults: defaults,
+                               cloudSecretStorage: InMemoryCloudSecretStorage(), cloudClient: MockCloudVaultClient(server: server),
+                               networkMonitor: nil, nowProvider: { clock.now() })
+        #expect(await store.registerCloudAccount(email: "retry@example.invalid", password: "Password@2026") == nil)
+        for seconds in [5, 15, 30, 60] {
+            await server.setFetchError(URLError(.timedOut))
+            #expect(await store.syncWithCloudNow(trigger: .automatic) != nil)
+            #expect(store.networkBackoffUntil == clock.now().advanced(by: .seconds(seconds)))
+            let before = await server.requestCounts().0
+            #expect(await store.syncWithCloudNow(trigger: .automatic) == nil)
+            #expect(await server.requestCounts().0 == before)
+            clock.advance(.seconds(seconds))
+        }
+        await server.setFetchError(CloudSyncError.rateLimited(retryAfterSeconds: 120))
+        #expect(await store.syncWithCloudNow(trigger: .automatic) != nil)
+        #expect(store.rateLimitUntil == clock.now().advanced(by: .seconds(120)))
+        _ = store.addSemester(name: "Edit", academicYear: "2026")
+        #expect(store.networkBackoffUntil == nil)
+        #expect(store.rateLimitUntil != nil)
+    }
+
+    @Test("Phiên hết hạn được giữ sau khi làm mới trạng thái")
+    @MainActor
+    func unauthorizedPersistsReauthentication() async throws {
+        let root = try makeIsolatedDir("reauth")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (defaults, suite) = try makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let server = MockCloudVaultServer()
+        let store = GradeStore(storageURL: root.appendingPathComponent("store.json"), bookmarkDefaults: defaults,
+                               cloudSecretStorage: InMemoryCloudSecretStorage(), cloudClient: MockCloudVaultClient(server: server),
+                               networkMonitor: nil)
+        #expect(await store.registerCloudAccount(email: "reauth@example.invalid", password: "Password@2026") == nil)
+        let baseline = store.cloudMetadata.baselineSnapshotData
+        _ = store.addSemester(name: "Local", academicYear: "2026")
+        await server.setFetchError(CloudSyncError.unauthorized)
+        #expect(await store.syncWithCloudNow(trigger: .manual) != nil)
+        await store.refreshCloudSyncStatus()
+        #expect(store.cloudNeedsReauth && !store.isCloudSyncConfigured)
+        #expect(store.cloudHasPendingChanges)
+        #expect(store.cloudMetadata.baselineSnapshotData == baseline)
+        #expect(store.cloudSyncState == .attention(.sessionExpired))
+        #expect(await store.loginCloudAccount(email: "reauth@example.invalid", password: "Password@2026") == .signedIn)
+        #expect(store.data.semesters.contains { $0.name == "Local" })
+    }
+
     @Test("Xóa metadata phiên xóa cả bản chụp mốc gộp")
     func logoutMetadataRemovesBaseline() throws {
         let (defaults, suiteName) = try makeIsolatedDefaults()
@@ -334,6 +458,9 @@ struct CloudSyncTests {
 
         let plaintext = Data("{\"semesters\":[]}".utf8)
         var encrypted = try CloudSyncCrypto.encryptVault(plaintext, dek: dek, userID: "usr_1", revision: 3)
+        #expect(encrypted.count == plaintext.count + CloudSyncCrypto.vaultEncryptionOverheadBytes)
+        #expect(CloudSyncConfig.maxPlaintextVaultBytes == 2_097_111)
+        #expect(CloudSyncConfig.maxEncryptedVaultBytes == 2_097_152)
         let decrypted = try CloudSyncCrypto.decryptVault(encrypted, dek: dek, userID: "usr_1", expectedRevision: 3)
         #expect(decrypted == plaintext)
 
@@ -599,5 +726,322 @@ struct CloudSyncTests {
         // Store 2 đồng bộ phải nhận trạng thái rỗng, không phục hồi kỳ đã xóa
         #expect(await store2.syncWithCloudNow() == nil)
         #expect(store2.data.semesters.isEmpty)
+    }
+
+    @Test("Tín hiệu mạng online ban đầu không kích hoạt reconnect; offline sang online tự đồng bộ")
+    @MainActor
+    func reconnectSyncOnlyAfterOfflineTransition() async throws {
+        let root = try makeIsolatedDir("reconnect")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (defaults, suite) = try makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let server = MockCloudVaultServer()
+        let monitor = TestCloudMonitor()
+        let fastTiming = CloudSyncTimingConfig(
+            pollInterval: .seconds(60),
+            pushDebounce: .milliseconds(30),
+            reconnectDebounce: .milliseconds(40),
+            backoffSteps: [.milliseconds(50)]
+        )
+        let store = GradeStore(
+            storageURL: root.appendingPathComponent("store.json"),
+            bookmarkDefaults: defaults,
+            cloudSecretStorage: InMemoryCloudSecretStorage(),
+            cloudClient: MockCloudVaultClient(server: server),
+            networkMonitor: monitor,
+            cloudSyncTiming: fastTiming
+        )
+        #expect(await store.registerCloudAccount(email: "reconnect@example.invalid", password: "Password@2026") == nil)
+        store.setForegroundSyncActive(true)
+        defer { store.setForegroundSyncActive(false) }
+        let initialCounts = await server.requestCounts()
+
+        // Tín hiệu mạng đầu tiên là online -> không chạy reconnect sync dư thừa
+        store.handleNetworkReachabilityChanged(true)
+        try await Task.sleep(for: .milliseconds(120))
+        let afterInitialOnline = await server.requestCounts()
+        #expect(afterInitialOnline.0 == initialCounts.0 && afterInitialOnline.1 == initialCounts.1)
+
+        // Mất mạng -> nhập dữ liệu -> vẫn offlinePending
+        store.handleNetworkReachabilityChanged(false)
+        _ = store.addSemester(name: "Offline Sem", academicYear: "2026-2027")
+        #expect(store.cloudSyncState == .offlinePending)
+        #expect(store.cloudHasPendingChanges == true)
+
+        // Có mạng lại -> tự đồng bộ sau reconnectDebounce -> synced
+        store.handleNetworkReachabilityChanged(true)
+        for _ in 0..<25 {
+            if store.cloudSyncState == .synced && !store.cloudHasPendingChanges { break }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(store.cloudSyncState == .synced)
+        #expect(!store.cloudHasPendingChanges)
+        let afterReconnect = await server.requestCounts()
+        #expect(afterReconnect.0 > initialCounts.0)
+        #expect(afterReconnect.1 > initialCounts.1)
+    }
+
+    @Test("Chỉnh sửa cục bộ trong lúc fetchVault trả notModified không xóa cờ chờ đẩy")
+    @MainActor
+    func midFetchEditKeepsPendingAndFollowsUp() async throws {
+        let root = try makeIsolatedDir("mid_get")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (defaults, suite) = try makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let server = MockCloudVaultServer()
+        let hook = OneShotFetchHook()
+        let store = GradeStore(
+            storageURL: root.appendingPathComponent("store.json"),
+            bookmarkDefaults: defaults,
+            cloudSecretStorage: InMemoryCloudSecretStorage(),
+            cloudClient: MockCloudVaultClient(server: server, fetchHook: hook),
+            networkMonitor: nil
+        )
+        #expect(await store.registerCloudAccount(email: "mid@example.invalid", password: "Password@2026") == nil)
+        #expect(!store.cloudHasPendingChanges)
+
+        let before = await server.requestCounts()
+        await hook.set {
+            _ = store.addSemester(name: "Edited Mid GET", academicYear: "2026-2027")
+        }
+        #expect(await store.syncWithCloudNow(trigger: .manual) == nil)
+
+        let after = await server.requestCounts()
+        #expect(after.1 >= before.1 + 1)
+        #expect(!store.cloudHasPendingChanges)
+        #expect(store.data.semesters.contains { $0.name == "Edited Mid GET" })
+    }
+
+    @Test("Kiểm tra biên 2 MB khi lưu offline và chặn PUT sau khi vượt giới hạn")
+    @MainActor
+    func payloadLimitBoundaryAndOfflineWarning() async throws {
+        let root = try makeIsolatedDir("limit2mb")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (defaults, suite) = try makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let server = MockCloudVaultServer()
+        let monitor = TestCloudMonitor()
+        let store = GradeStore(
+            storageURL: root.appendingPathComponent("store.json"),
+            bookmarkDefaults: defaults,
+            cloudSecretStorage: InMemoryCloudSecretStorage(),
+            cloudClient: MockCloudVaultClient(server: server),
+            networkMonitor: monitor
+        )
+        #expect(await store.registerCloudAccount(email: "limit@example.invalid", password: "Password@2026") == nil)
+        store.handleNetworkReachabilityChanged(true)
+        store.handleNetworkReachabilityChanged(false)
+
+        let sem = store.addSemester(name: "Big", academicYear: "2026")
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+
+        // Đo phần đệm để khớp chính xác 2_097_111 byte plaintext (hợp lệ)
+        store.data.studentProfile.fullName = ""
+        let baseLen = try enc.encode(store.data).count
+        let exactDelta = CloudSyncConfig.maxPlaintextVaultBytes - baseLen
+        #expect(exactDelta > 0)
+        store.data.studentProfile.fullName = String(repeating: "a", count: exactDelta)
+        #expect(store.save() == nil)
+        #expect(store.cloudPayloadByteCount == CloudSyncConfig.maxEncryptedVaultBytes)
+        #expect(!store.isCloudPayloadTooLarge)
+
+        // Thêm đúng 1 byte plaintext -> 2_097_112 byte -> vượt giới hạn 2 MB ngay cả khi offline
+        store.data.studentProfile.fullName.append("b")
+        #expect(store.save() == nil)
+        #expect(store.cloudPayloadByteCount == CloudSyncConfig.maxEncryptedVaultBytes + 1)
+        #expect(store.isCloudPayloadTooLarge)
+        if case .attention(.payloadTooLarge(let est, let lim)) = store.cloudSyncState {
+            #expect(est == CloudSyncConfig.maxEncryptedVaultBytes + 1)
+            #expect(lim == CloudSyncConfig.maxEncryptedVaultBytes)
+        } else {
+            Issue.record("Kỳ vọng trạng thái payloadTooLarge khi vượt biên 1 byte")
+        }
+
+        // Bật mạng lại: automatic và manual đều phải chặn PUT, không lặp
+        store.handleNetworkReachabilityChanged(true)
+        let before = await server.requestCounts()
+        #expect(await store.syncWithCloudNow(trigger: .automatic) == nil)
+        #expect(await store.syncWithCloudNow(trigger: .manual) == CloudSyncError.payloadTooLarge.localizedDescription)
+        let after = await server.requestCounts()
+        #expect(after.1 == before.1)
+        #expect(store.cloudHasPendingChanges)
+
+        // Thu nhỏ lại -> hết cảnh báo quá cỡ
+        store.deleteSemester(id: sem.id)
+        store.data.studentProfile.fullName = "OK"
+        #expect(store.save() == nil)
+        #expect(!store.isCloudPayloadTooLarge)
+    }
+
+    @Test("Lỗi ghi đĩa khi áp bản từ đám mây khôi phục dữ liệu và undo cũ")
+    @MainActor
+    func applyRemoteSaveFailureRollsBackState() async throws {
+        let root = try makeIsolatedDir("disk_rollback")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (remoteDefaults, remoteSuite) = try makeIsolatedDefaults()
+        let (localDefaults, localSuite) = try makeIsolatedDefaults()
+        defer {
+            remoteDefaults.removePersistentDomain(forName: remoteSuite)
+            localDefaults.removePersistentDomain(forName: localSuite)
+        }
+        let server = MockCloudVaultServer()
+        let remote = GradeStore(
+            storageURL: root.appendingPathComponent("remote/store.json"),
+            bookmarkDefaults: remoteDefaults,
+            cloudSecretStorage: InMemoryCloudSecretStorage(),
+            cloudClient: MockCloudVaultClient(server: server),
+            networkMonitor: nil
+        )
+        let localDir = root.appendingPathComponent("local")
+        let local = GradeStore(
+            storageURL: localDir.appendingPathComponent("store.json"),
+            bookmarkDefaults: localDefaults,
+            cloudSecretStorage: InMemoryCloudSecretStorage(),
+            cloudClient: MockCloudVaultClient(server: server),
+            networkMonitor: nil
+        )
+
+        #expect(await remote.registerCloudAccount(email: "rollback@example.invalid", password: "Password@2026") == nil)
+        guard case .signedIn = await local.loginCloudAccount(email: "rollback@example.invalid", password: "Password@2026") else {
+            Issue.record("Không đăng nhập được local store")
+            return
+        }
+
+        // Tạo 1 dữ liệu local có undoStack
+        let localSem = local.addSemester(name: "Keep Local", academicYear: "2026")
+        #expect(local.canUndo)
+        #expect(await local.syncWithCloudNow(trigger: .manual) == nil)
+        let syncedBefore = local.cloudLastSyncedAt
+
+        // Remote cập nhật mới hơn
+        _ = remote.addSemester(name: "Remote New", academicYear: "2026")
+        #expect(await remote.syncWithCloudNow(trigger: .manual) == nil)
+
+        // Gây lỗi ghi đĩa cục bộ bằng cách thay thư mục local bằng 1 tệp thường
+        try FileManager.default.removeItem(at: localDir)
+        try Data("readonly-blocker".utf8).write(to: localDir)
+
+        let err = await local.syncWithCloudNow(trigger: .manual)
+        #expect(err != nil)
+        #expect(local.data.semesters.contains { $0.id == localSem.id })
+        #expect(!local.data.semesters.contains { $0.name == "Remote New" })
+        #expect(local.cloudLastSyncedAt == syncedBefore)
+    }
+
+    @Test("Đăng xuất giữa lúc đồng bộ cũ đang chạy không xóa cờ của phiên mới")
+    @MainActor
+    func logoutMidFlightDoesNotResetNewSessionFlags() async throws {
+        let root = try makeIsolatedDir("logout_race")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (defaults, suite) = try makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let server = MockCloudVaultServer()
+        let hook = OneShotFetchHook()
+        let store = GradeStore(
+            storageURL: root.appendingPathComponent("store.json"),
+            bookmarkDefaults: defaults,
+            cloudSecretStorage: InMemoryCloudSecretStorage(),
+            cloudClient: MockCloudVaultClient(server: server, fetchHook: hook),
+            networkMonitor: nil
+        )
+        #expect(await store.registerCloudAccount(email: "race@example.invalid", password: "Password@2026") == nil)
+
+        var simulatedNewSessionFlag = false
+        await hook.set {
+            // Tăng generation giống hệt lúc logout rồi bắt đầu phiên mới
+            store.cloudSyncGeneration &+= 1
+            store.isCloudSyncInFlight = true
+            store.isCloudSyncing = true
+            simulatedNewSessionFlag = true
+        }
+        _ = await store.syncWithCloudNow(trigger: .manual)
+        #expect(simulatedNewSessionFlag)
+        #expect(store.isCloudSyncInFlight)
+        #expect(store.isCloudSyncing)
+
+        // Dọn sạch sau khi kiểm chứng
+        store.isCloudSyncInFlight = false
+        store.isCloudSyncing = false
+    }
+
+    @Test("Lỗi 429 giữ trạng thái chờ thử lại ngay cả khi không có chỉnh sửa cục bộ và pullToRefresh tôn trọng Retry-After")
+    @MainActor
+    func rateLimitStaysVisibleAndPullToRefreshHonorsRetryAfter() async throws {
+        let root = try makeIsolatedDir("ratelimit_visible")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (defaults, suite) = try makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let server = MockCloudVaultServer()
+        let clock = TestCloudClock()
+        let store = GradeStore(
+            storageURL: root.appendingPathComponent("store.json"),
+            bookmarkDefaults: defaults,
+            cloudSecretStorage: InMemoryCloudSecretStorage(),
+            cloudClient: MockCloudVaultClient(server: server),
+            networkMonitor: nil,
+            nowProvider: { clock.now() }
+        )
+        #expect(await store.registerCloudAccount(email: "rl@example.invalid", password: "Password@2026") == nil)
+        #expect(!store.cloudHasPendingChanges)
+
+        await server.setFetchError(CloudSyncError.rateLimited(retryAfterSeconds: 120))
+        #expect(await store.syncWithCloudNow(trigger: .automatic) != nil)
+        #expect(store.cloudSyncState == .pendingUpload(isRetrying: true))
+        #expect(store.cloudSyncState.showsToolbarIndicator)
+
+        let before = await server.requestCounts()
+        #expect(await store.syncWithCloudNow(trigger: .pullToRefresh) == nil)
+        let after = await server.requestCounts()
+        #expect(after.0 == before.0)
+    }
+
+    @Test("Mở lại foreground từ offline sang online tự khởi động lại polling và đồng bộ")
+    @MainActor
+    func foregroundResumeFromOfflineToOnlineTriggersReconnect() async throws {
+        let root = try makeIsolatedDir("fg_resume")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (defaults, suite) = try makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let server = MockCloudVaultServer()
+        let monitor = TestCloudMonitor()
+        let fastTiming = CloudSyncTimingConfig(
+            pollInterval: .seconds(60),
+            pushDebounce: .milliseconds(30),
+            reconnectDebounce: .milliseconds(40),
+            backoffSteps: [.milliseconds(50)]
+        )
+        let store = GradeStore(
+            storageURL: root.appendingPathComponent("store.json"),
+            bookmarkDefaults: defaults,
+            cloudSecretStorage: InMemoryCloudSecretStorage(),
+            cloudClient: MockCloudVaultClient(server: server),
+            networkMonitor: monitor,
+            cloudSyncTiming: fastTiming
+        )
+        #expect(await store.registerCloudAccount(email: "fg@example.invalid", password: "Password@2026") == nil)
+        store.setForegroundSyncActive(true)
+        defer { store.setForegroundSyncActive(false) }
+
+        store.handleNetworkReachabilityChanged(true)
+        store.handleNetworkReachabilityChanged(false)
+        _ = store.addSemester(name: "While BG Offline", academicYear: "2026")
+        store.setForegroundSyncActive(false)
+
+        // Quay lại foreground khi mạng đã có lại -> callback đầu tiên của monitor mới là true
+        store.setForegroundSyncActive(true)
+        store.handleNetworkReachabilityChanged(true)
+        for _ in 0..<25 {
+            if store.cloudSyncState == .synced && !store.cloudHasPendingChanges { break }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(store.cloudSyncState == .synced)
+        #expect(!store.cloudHasPendingChanges)
     }
 }

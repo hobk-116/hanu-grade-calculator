@@ -1,6 +1,67 @@
 import SwiftUI
 import GradeCalculatorCore
 
+func macCloudSymbol(_ state: CloudSyncVisualState) -> String {
+    switch state {
+    case .offlineClean: "icloud.slash"
+    case .offlinePending: "icloud.slash.fill"
+    case .attention: "exclamationmark.icloud.fill"
+    case .synced: "icloud.fill"
+    case .disabled: "icloud"
+    default: "icloud.and.arrow.up"
+    }
+}
+
+func macCloudColor(_ state: CloudSyncVisualState) -> Color {
+    switch state {
+    case .offlinePending, .pendingUpload(isRetrying: true): .orange
+    case .attention(let reason):
+        switch reason {
+        case .sessionExpired, .storageLocked, .rollbackDetected: .red
+        default: .orange
+        }
+    case .offlineClean, .disabled: .secondary
+    default: .accentColor
+    }
+}
+
+@MainActor func macCloudTitle(_ store: GradeStore) -> String {
+    switch store.cloudSyncState {
+    case .disabled: store.L("Chưa bật đồng bộ", "Sync is off")
+    case .synced: store.L("Đã đồng bộ", "Synced")
+    case .syncing: store.L("Đang đồng bộ", "Syncing")
+    case .pendingUpload(isRetrying: true): store.L("Đang chờ thử lại", "Waiting to retry")
+    case .pendingUpload: store.L("Chờ tải lên", "Upload pending")
+    case .offlineClean: store.L("Ngoại tuyến", "Offline")
+    case .offlinePending: store.L("Ngoại tuyến, có thay đổi", "Offline, changes pending")
+    case .attention(.sessionExpired): store.L("Cần đăng nhập lại", "Sign in again")
+    case .attention(.payloadTooLarge): store.L("Dữ liệu vượt 2 MB", "Data exceeds 2 MB")
+    case .attention: store.L("Cần kiểm tra đồng bộ", "Sync needs attention")
+    }
+}
+
+@MainActor func macCloudDescription(_ store: GradeStore) -> String {
+    switch store.cloudSyncState {
+    case .attention(.sessionExpired):
+        store.L("Thay đổi vẫn được lưu trên máy và sẽ được gộp khi đăng nhập lại.", "Changes are saved on this device and will merge when you sign in again.")
+    case .offlineClean, .offlinePending:
+        store.L("Dữ liệu vẫn được lưu trên máy khi ngoại tuyến.", "Your data remains saved on this device while offline.")
+    case .pendingUpload(isRetrying: true):
+        store.L("Kết nối chưa ổn định. Dữ liệu vẫn được lưu trên máy và đang tự thử lại.", "Connection is unstable. Your data is saved on this device and retrying automatically.")
+    case .attention:
+        store.cloudStatusMessage ?? store.L("Kiểm tra cài đặt đồng bộ để tiếp tục.", "Check sync settings to continue.")
+    default:
+        store.L("Thay đổi sẽ được đồng bộ khi có kết nối.", "Changes will sync when a connection is available.")
+    }
+}
+
+@MainActor func macCloudPayloadWarning(_ store: GradeStore) -> String {
+    let size = Double(store.cloudPayloadByteCount) / 1_048_576
+    let formatted = String(format: "%.2f MB", locale: store.language.locale, size)
+    let limit = String(format: "%.2f MB", locale: store.language.locale, 2.0)
+    return store.L("Dữ liệu \(formatted) vượt giới hạn \(limit). Hãy giảm ghi chú, sự kiện cũ hoặc xuất bản sao lưu.", "Data \(formatted) exceeds the \(limit) limit. Trim notes or old events, or export a backup.")
+}
+
 private struct MacNewEventDraftTarget: Identifiable {
     let id = UUID()
     let initialDate: Date
@@ -19,6 +80,8 @@ struct MainSplitView: View {
     @State private var editingSemester: Semester?
     @State private var newEventDraft: MacNewEventDraftTarget?
     @State private var showProfileSheet = false
+    @State private var settingsInitialSection: MacSettingsSection = .generalAndProfile
+    @State private var showCloudSyncPopover = false
 
     var body: some View {
         NavigationSplitView {
@@ -40,6 +103,48 @@ struct MainSplitView: View {
         .macOSWindowToolbarBackground()
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
+                if store.cloudSyncState.showsToolbarIndicator {
+                    Button { showCloudSyncPopover = true } label: {
+                        Label(macCloudTitle(store), systemImage: macCloudSymbol(store.cloudSyncState))
+                            .foregroundStyle(macCloudColor(store.cloudSyncState))
+                    }
+                    .help(macCloudTitle(store))
+                    .popover(isPresented: $showCloudSyncPopover, arrowEdge: .bottom) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Label(macCloudTitle(store), systemImage: macCloudSymbol(store.cloudSyncState))
+                                .font(.headline)
+                                .foregroundStyle(macCloudColor(store.cloudSyncState))
+                            Text(macCloudDescription(store))
+                                .font(.callout)
+                            if store.isCloudPayloadTooLarge {
+                                Text(macCloudPayloadWarning(store))
+                                    .font(.caption)
+                                    .foregroundStyle(.orange)
+                                    .monospacedDigit()
+                            }
+                            if let date = store.cloudLastSyncedAt {
+                                let formattedDate = date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(store.language.locale))
+                                Text(store.L("Đồng bộ gần nhất: \(formattedDate)", "Last synced: \(formattedDate)"))
+                                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                            }
+                            HStack {
+                                if store.cloudSyncState != .attention(.sessionExpired) {
+                                    Button(store.L("Thử đồng bộ ngay", "Try Sync Now")) {
+                                        Task { _ = await store.syncWithCloudNow(trigger: .manual) }
+                                    }
+                                    .disabled(store.isCloudSyncing)
+                                }
+                                Button(store.cloudNeedsReauth ? store.L("Đăng nhập lại…", "Sign In Again…") : store.L("Cài đặt…", "Settings…")) {
+                                    showCloudSyncPopover = false
+                                    settingsInitialSection = .sync
+                                    showPresetSettingsSheet = true
+                                }
+                            }
+                        }
+                        .padding(16)
+                        .frame(width: 300, alignment: .leading)
+                    }
+                }
                 if updateChecker.hasUnignoredUpdate {
                     Button { showUpdateSheet = true } label: {
                         Label(store.L("Có bản cập nhật", "Update Available"), systemImage: "arrow.down.circle.fill")
@@ -74,6 +179,7 @@ struct MainSplitView: View {
                 .help(store.L("Thêm sự kiện, lớp học hoặc kỳ học", "Add event, course, or semester"))
 
                 Button {
+                    settingsInitialSection = .generalAndProfile
                     showPresetSettingsSheet = true
                 } label: {
                     Label(store.L("Cài đặt", "Settings"), systemImage: "gearshape")
@@ -119,12 +225,15 @@ struct MainSplitView: View {
         .sheet(isPresented: $showProfileSheet) {
             StudentProfileSheet(store: store)
         }
-        .sheet(isPresented: $showPresetSettingsSheet) {
+        .sheet(isPresented: $showPresetSettingsSheet, onDismiss: {
+            settingsInitialSection = .generalAndProfile
+        }) {
             PresetSettingsView(
                 store: store,
                 updateChecker: updateChecker,
                 updateCoordinator: updateCoordinator,
-                allowsClose: true
+                allowsClose: true,
+                initialSection: settingsInitialSection
             )
         }
         .sheet(isPresented: $showUpdateSheet) {

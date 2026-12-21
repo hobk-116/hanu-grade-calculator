@@ -13,6 +13,12 @@ public extension GradeStore {
         cloudUserEmail = cloudMetadata.userEmail
         isCloud2FAEnabled = cloudMetadata.is2FAEnabled
         cloudLastSyncedAt = cloudMetadata.lastSyncedAt
+        if cloudMetadata.needsReauth {
+            isCloudSyncConfigured = false
+            setCloudNeedsReauth(true)
+            if isForegroundSyncActive { startNetworkMonitoring() }
+            return
+        }
         guard !storedUserID.isEmpty else {
             isCloudSyncConfigured = false
             return
@@ -22,6 +28,7 @@ public extension GradeStore {
             guard syncGen == cloudSyncGeneration else { return }
             isCloudSyncConfigured = secrets != nil
             if isCloudSyncConfigured && isForegroundSyncActive {
+                startNetworkMonitoring()
                 startCloudPollingLoop()
             }
         } catch {
@@ -33,7 +40,7 @@ public extension GradeStore {
 
     @discardableResult
     func updateCloudServerURL(_ raw: String) -> String? {
-        guard !isCloudSyncConfigured else {
+        guard !isCloudSyncConfigured && !cloudNeedsReauth else {
             return L(
                 "Vui lòng đăng xuất đồng bộ đám mây trước khi đổi địa chỉ máy chủ.",
                 "Please sign out of Cloud Sync before changing the server URL."
@@ -86,8 +93,9 @@ public extension GradeStore {
 
         cloudSyncGeneration &+= 1
         let syncGen = cloudSyncGeneration
+        prepareCloudSignIn()
         isCloudSyncing = true
-        defer { isCloudSyncing = false }
+        defer { if syncGen == cloudSyncGeneration { isCloudSyncing = false } }
 
         do {
             let salt = try CloudSyncCrypto.randomBytes(count: 16)
@@ -114,7 +122,9 @@ public extension GradeStore {
             try await finalizeCloudSignIn(session: session, dek: dek, expectedSyncGen: syncGen)
             guard syncGen == cloudSyncGeneration else { return nil }
 
-            let syncErr = await performCloudSync(silentIfUnchanged: false, syncGen: syncGen)
+            let syncErr = await syncWithCloudNow(trigger: .manual)
+            guard syncGen == cloudSyncGeneration else { return nil }
+            startPollingAfterSignIn()
             if let syncErr {
                 cloudStatusMessage = syncErr
             } else {
@@ -125,6 +135,7 @@ public extension GradeStore {
             }
             return syncErr
         } catch {
+            guard syncGen == cloudSyncGeneration else { return nil }
             let msg = error.localizedDescription
             cloudStatusMessage = msg
             return msg
@@ -146,8 +157,9 @@ public extension GradeStore {
 
         cloudSyncGeneration &+= 1
         let syncGen = cloudSyncGeneration
+        prepareCloudSignIn()
         isCloudSyncing = true
-        defer { isCloudSyncing = false }
+        defer { if syncGen == cloudSyncGeneration { isCloudSyncing = false } }
 
         do {
             let kdf = try await cloudClient.fetchKDFParams(serverURL: cloudServerURL, email: email)
@@ -180,7 +192,10 @@ public extension GradeStore {
                 )
                 try await finalizeCloudSignIn(session: session, dek: dek, expectedSyncGen: syncGen)
                 guard syncGen == cloudSyncGeneration else { return .failed("") }
-                if let syncErr = await performCloudSync(silentIfUnchanged: false, syncGen: syncGen) {
+                let syncErr = await syncWithCloudNow(trigger: .manual)
+                guard syncGen == cloudSyncGeneration else { return .failed("") }
+                startPollingAfterSignIn()
+                if let syncErr {
                     cloudStatusMessage = syncErr
                     return .failed(syncErr)
                 }
@@ -191,6 +206,7 @@ public extension GradeStore {
                 return .signedIn
             }
         } catch {
+            guard syncGen == cloudSyncGeneration else { return .failed("") }
             let msg = error.localizedDescription
             cloudStatusMessage = msg
             return .failed(msg)
@@ -213,8 +229,9 @@ public extension GradeStore {
 
         let email = CloudSyncCrypto.normalizeEmail(rawEmail)
         let syncGen = cloudSyncGeneration
+        prepareCloudSignIn()
         isCloudSyncing = true
-        defer { isCloudSyncing = false }
+        defer { if syncGen == cloudSyncGeneration { isCloudSyncing = false } }
 
         do {
             let kdf = try await cloudClient.fetchKDFParams(serverURL: cloudServerURL, email: email)
@@ -242,7 +259,9 @@ public extension GradeStore {
             try await finalizeCloudSignIn(session: session, dek: dek, expectedSyncGen: syncGen)
             guard syncGen == cloudSyncGeneration else { return nil }
 
-            let syncErr = await performCloudSync(silentIfUnchanged: false, syncGen: syncGen)
+            let syncErr = await syncWithCloudNow(trigger: .manual)
+            guard syncGen == cloudSyncGeneration else { return nil }
+            startPollingAfterSignIn()
             if syncErr == nil {
                 cloudStatusMessage = L(
                     "Đã xác thực 2FA và đồng bộ \(data.briefSummary).",
@@ -251,6 +270,7 @@ public extension GradeStore {
             }
             return syncErr
         } catch {
+            guard syncGen == cloudSyncGeneration else { return nil }
             let msg = error.localizedDescription
             cloudStatusMessage = msg
             return msg
@@ -357,8 +377,9 @@ public extension GradeStore {
     func connectViaQuickLinkQRPayload(_ rawURI: String) async -> String? {
         cloudSyncGeneration &+= 1
         let syncGen = cloudSyncGeneration
+        prepareCloudSignIn()
         isCloudSyncing = true
-        defer { isCloudSyncing = false }
+        defer { if syncGen == cloudSyncGeneration { isCloudSyncing = false } }
 
         do {
             let parsed = try CloudSyncCrypto.parseQuickLinkURI(rawURI)
@@ -391,7 +412,9 @@ public extension GradeStore {
             try await finalizeCloudSignIn(session: session, dek: dek, expectedSyncGen: syncGen)
             guard syncGen == cloudSyncGeneration else { return nil }
 
-            let syncErr = await performCloudSync(silentIfUnchanged: false, syncGen: syncGen)
+            let syncErr = await syncWithCloudNow(trigger: .manual)
+            guard syncGen == cloudSyncGeneration else { return nil }
+            startPollingAfterSignIn()
             if syncErr == nil {
                 cloudStatusMessage = L(
                     "Đã liên kết nhanh và đồng bộ \(data.briefSummary).",
@@ -400,6 +423,7 @@ public extension GradeStore {
             }
             return syncErr
         } catch {
+            guard syncGen == cloudSyncGeneration else { return nil }
             let msg = error.localizedDescription
             cloudStatusMessage = msg
             return msg
@@ -409,10 +433,13 @@ public extension GradeStore {
     @discardableResult
     func logoutCloudAccount(deleteRemoteVault: Bool = false) async -> String? {
         cloudSyncGeneration &+= 1
+        let syncGen = cloudSyncGeneration
         cloudPushDebounceTask?.cancel()
         cloudPushDebounceTask = nil
         cloudPollTask?.cancel()
         cloudPollTask = nil
+        cloudReconnectTask?.cancel()
+        cloudReconnectTask = nil
         isCloudSyncInFlight = false
         cloudSyncPendingFollowUp = false
 
@@ -434,6 +461,7 @@ public extension GradeStore {
         } catch {
             if deleteRemoteVault { remoteError = error.localizedDescription }
         }
+        guard syncGen == cloudSyncGeneration else { return nil }
 
         if deleteRemoteVault, let remoteError {
             cloudStatusMessage = remoteError
@@ -446,11 +474,18 @@ public extension GradeStore {
         do {
             try await cloudSecretStorage.deleteSecrets()
         } catch {
+            guard syncGen == cloudSyncGeneration else { return nil }
             cloudStatusMessage = error.localizedDescription
             return error.localizedDescription
         }
+        guard syncGen == cloudSyncGeneration else { return nil }
 
         cloudMetadata.clearSessionMetadata(keepServerURL: true)
+        setCloudNeedsReauth(false)
+        setCloudPendingChanges(false)
+        cloudAttentionReason = nil
+        cloudPayloadServerRejected = false
+        resetCloudRetryState()
         isCloudSyncConfigured = false
         cloudUserEmail = ""
         isCloud2FAEnabled = false
@@ -465,7 +500,22 @@ public extension GradeStore {
 
     @discardableResult
     func syncWithCloudNow(silentIfUnchanged: Bool = false) async -> String? {
+        await syncWithCloudNow(trigger: silentIfUnchanged ? .automatic : .manual)
+    }
+
+    @discardableResult
+    func syncWithCloudNow(trigger: CloudSyncTrigger) async -> String? {
         guard isCloudSyncConfigured, !isPersistenceLocked else { return nil }
+        let silent = trigger == .automatic || trigger == .foreground || trigger == .reconnect
+        if trigger == .pullToRefresh && !isNetworkReachable {
+            cloudStatusMessage = L("Đang ngoại tuyến, dữ liệu vẫn đang lưu trên máy.", "Offline. Your data is safely stored on this device.")
+            return nil
+        }
+        if trigger == .pullToRefresh, let limitUntil = rateLimitUntil, nowProvider() < limitUntil {
+            cloudStatusMessage = L("Máy chủ đồng bộ đang giới hạn tần suất. Vui lòng thử lại sau ít phút.", "Sync server is rate-limiting requests. Please try again shortly.")
+            return nil
+        }
+        if silent && !canAttemptAutomaticCloudSync { return nil }
         let syncGen = cloudSyncGeneration
 
         if isCloudSyncInFlight {
@@ -473,17 +523,31 @@ public extension GradeStore {
             return nil
         }
 
+        if !silent {
+            consecutiveTransientFailures = 0
+            networkBackoffUntil = nil
+            if let limitUntil = rateLimitUntil, limitUntil <= nowProvider() {
+                rateLimitUntil = nil
+            }
+            if rateLimitUntil == nil {
+                cloudIsRetryingTransientError = false
+            }
+        }
+
         isCloudSyncInFlight = true
-        if !silentIfUnchanged {
+        if !silent {
             isCloudSyncing = true
         }
         defer {
-            isCloudSyncInFlight = false
-            isCloudSyncing = false
+            if syncGen == cloudSyncGeneration {
+                isCloudSyncInFlight = false
+                isCloudSyncing = false
+            }
         }
 
-        var lastError = await performCloudSync(silentIfUnchanged: silentIfUnchanged, syncGen: syncGen)
-        while cloudSyncPendingFollowUp && syncGen == cloudSyncGeneration && isCloudSyncConfigured && !isPersistenceLocked {
+        var lastError = await performCloudSync(silentIfUnchanged: silent, syncGen: syncGen)
+        while lastError == nil && cloudSyncPendingFollowUp && syncGen == cloudSyncGeneration
+            && isCloudSyncConfigured && !isPersistenceLocked && canAttemptAutomaticCloudSync {
             cloudSyncPendingFollowUp = false
             lastError = await performCloudSync(silentIfUnchanged: true, syncGen: syncGen)
         }
@@ -493,37 +557,183 @@ public extension GradeStore {
     func setForegroundSyncActive(_ active: Bool) {
         isForegroundSyncActive = active
         if active {
+            startNetworkMonitoring()
             if isCloudSyncConfigured {
                 startCloudPollingLoop()
             }
         } else {
+            stopNetworkMonitoring()
+            cloudPushDebounceTask?.cancel()
+            cloudPushDebounceTask = nil
+            cloudReconnectTask?.cancel()
+            cloudReconnectTask = nil
             cloudPollTask?.cancel()
             cloudPollTask = nil
         }
     }
 
     func scheduleCloudAutoPush() {
-        guard isCloudSyncConfigured else { return }
+        guard isCloudSyncConfigured, !cloudNeedsReauth, isNetworkReachable, !isCloudPayloadTooLarge else { return }
         cloudPushDebounceTask?.cancel()
+        let delay = cloudSyncTiming.pushDebounce
         cloudPushDebounceTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(600))
+            try? await Task.sleep(for: delay)
             guard !Task.isCancelled else { return }
-            _ = await self?.syncWithCloudNow(silentIfUnchanged: true)
+            Task { @MainActor [weak self] in
+                _ = await self?.syncWithCloudNow(trigger: .automatic)
+            }
         }
     }
 
     // MARK: - Internal Coordinator
 
+    func setCloudPendingChanges(_ value: Bool) {
+        cloudHasPendingChanges = value
+        cloudMetadata.hasPendingChanges = value
+    }
+
+    func setCloudNeedsReauth(_ value: Bool) {
+        cloudNeedsReauth = value
+        cloudMetadata.needsReauth = value
+    }
+
+    private var nextAutomaticRetryAt: ContinuousClock.Instant? {
+        [networkBackoffUntil, rateLimitUntil].compactMap { $0 }.max()
+    }
+
+    private var canAttemptAutomaticCloudSync: Bool {
+        guard isNetworkReachable, !(isCloudPayloadTooLarge && cloudHasPendingChanges) else { return false }
+        if let cloudAttentionReason {
+            switch cloudAttentionReason {
+            case .serverError, .repeatedConflict, .rollbackDetected: return false
+            default: break
+            }
+        }
+        if let retryAt = nextAutomaticRetryAt, nowProvider() < retryAt { return false }
+        return true
+    }
+
+    private func resetCloudRetryState() {
+        consecutiveTransientFailures = 0
+        networkBackoffUntil = nil
+        rateLimitUntil = nil
+        cloudIsRetryingTransientError = false
+    }
+
+    private func cloudSyncSucceeded() {
+        resetCloudRetryState()
+        cloudAttentionReason = nil
+        cloudPayloadServerRejected = false
+    }
+
+    func startNetworkMonitoring() {
+        guard !isNetworkMonitorActive, let networkMonitor else { return }
+        isNetworkMonitorActive = true
+        networkMonitorGeneration &+= 1
+        let monitorGen = networkMonitorGeneration
+        hasObservedInitialNetworkStatus = false
+        networkMonitor.start { [weak self] reachable in
+            Task { @MainActor [weak self] in
+                guard let self,
+                      self.isNetworkMonitorActive,
+                      self.networkMonitorGeneration == monitorGen else { return }
+                self.handleNetworkReachabilityChanged(reachable)
+            }
+        }
+    }
+
+    func stopNetworkMonitoring() {
+        isNetworkMonitorActive = false
+        networkMonitorGeneration &+= 1
+        networkMonitor?.stop()
+    }
+
+    func handleNetworkReachabilityChanged(_ reachable: Bool) {
+        if !hasObservedInitialNetworkStatus {
+            let wasReachable = isNetworkReachable
+            hasObservedInitialNetworkStatus = true
+            isNetworkReachable = reachable
+            if !reachable {
+                pauseCloudTasksForOffline()
+            } else if isForegroundSyncActive && isCloudSyncConfigured {
+                startCloudPollingLoop()
+                if !wasReachable {
+                    scheduleReconnectSync()
+                }
+            }
+            return
+        }
+        guard reachable != isNetworkReachable else { return }
+        isNetworkReachable = reachable
+        if !reachable {
+            pauseCloudTasksForOffline()
+            return
+        }
+        consecutiveTransientFailures = 0
+        networkBackoffUntil = nil
+        if let until = rateLimitUntil, until <= nowProvider() { rateLimitUntil = nil }
+        if rateLimitUntil == nil { cloudIsRetryingTransientError = false }
+        guard isForegroundSyncActive, isCloudSyncConfigured else { return }
+        startCloudPollingLoop()
+        scheduleReconnectSync()
+    }
+
+    private func scheduleReconnectSync() {
+        cloudReconnectTask?.cancel()
+        let delay = cloudSyncTiming.reconnectDebounce
+        cloudReconnectTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            Task { @MainActor [weak self] in
+                _ = await self?.syncWithCloudNow(trigger: .reconnect)
+            }
+        }
+    }
+
+    private func pauseCloudTasksForOffline() {
+        cloudPushDebounceTask?.cancel()
+        cloudPushDebounceTask = nil
+        cloudReconnectTask?.cancel()
+        cloudReconnectTask = nil
+        cloudPollTask?.cancel()
+        cloudPollTask = nil
+        if !cloudNeedsReauth && !isCloudPayloadTooLarge {
+            cloudStatusMessage = L("Đang ngoại tuyến, dữ liệu vẫn đang lưu trên máy.", "Offline. Your data is safely stored on this device.")
+        }
+    }
+
+    private func startPollingAfterSignIn() {
+        if isForegroundSyncActive && isCloudSyncConfigured {
+            startNetworkMonitoring()
+            if isNetworkReachable { startCloudPollingLoop() }
+        }
+    }
+
+    private func prepareCloudSignIn() {
+        cloudPollTask?.cancel()
+        cloudPollTask = nil
+        cloudPushDebounceTask?.cancel()
+        cloudPushDebounceTask = nil
+        cloudReconnectTask?.cancel()
+        cloudReconnectTask = nil
+        isCloudSyncInFlight = false
+        cloudSyncPendingFollowUp = false
+    }
+
     private func startCloudPollingLoop() {
         cloudPollTask?.cancel()
+        guard isNetworkReachable else { cloudPollTask = nil; return }
+        let interval = cloudSyncTiming.pollInterval
         cloudPollTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(4))
+                try? await Task.sleep(for: interval)
                 guard !Task.isCancelled, let self else { break }
                 guard self.isForegroundSyncActive, self.isCloudSyncConfigured, !self.isPersistenceLocked else {
                     break
                 }
-                _ = await self.syncWithCloudNow(silentIfUnchanged: true)
+                Task { @MainActor [weak self] in
+                    _ = await self?.syncWithCloudNow(trigger: .automatic)
+                }
             }
         }
     }
@@ -544,7 +754,9 @@ public extension GradeStore {
             cloudMetadata.lastETag = nil
             cloudMetadata.lastRevision = 0
             cloudMetadata.baselineSnapshotData = nil
-            cloudMetadata.hasPendingChanges = !data.isEffectivelyEmpty
+            setCloudPendingChanges(!data.isEffectivelyEmpty)
+            cloudMetadata.lastSyncedAt = nil
+            cloudLastSyncedAt = nil
         }
 
         cloudMetadata.userID = session.userID
@@ -553,10 +765,9 @@ public extension GradeStore {
         cloudUserEmail = session.email
         isCloud2FAEnabled = session.totpEnabled
         isCloudSyncConfigured = true
-
-        if isForegroundSyncActive {
-            startCloudPollingLoop()
-        }
+        setCloudNeedsReauth(false)
+        cloudAttentionReason = nil
+        cloudPayloadServerRejected = false
     }
 
     private func performCloudSync(silentIfUnchanged: Bool, syncGen: UInt64) async -> String? {
@@ -604,7 +815,13 @@ public extension GradeStore {
                     let now = Date()
                     cloudLastSyncedAt = now
                     cloudMetadata.lastSyncedAt = now
-                    cloudMetadata.hasPendingChanges = false
+                    if localMutationBefore == mutationGeneration {
+                        setCloudPendingChanges(false)
+                    } else {
+                        setCloudPendingChanges(true)
+                        cloudSyncPendingFollowUp = true
+                    }
+                    cloudSyncSucceeded()
                     if !silentIfUnchanged {
                         cloudStatusMessage = L(
                             "Dữ liệu đã là bản mới nhất trên đám mây.",
@@ -619,7 +836,13 @@ public extension GradeStore {
                     let now = Date()
                     cloudLastSyncedAt = now
                     cloudMetadata.lastSyncedAt = now
-                    cloudMetadata.hasPendingChanges = false
+                    if localMutationBefore == mutationGeneration {
+                        setCloudPendingChanges(false)
+                    } else {
+                        setCloudPendingChanges(true)
+                        cloudSyncPendingFollowUp = true
+                    }
+                    cloudSyncSucceeded()
                     if !silentIfUnchanged {
                         cloudStatusMessage = L(
                             "Đã kết nối đồng bộ đám mây (chưa có dữ liệu).",
@@ -692,6 +915,11 @@ public extension GradeStore {
                 let mergedBytes = try encoder.encode(data)
                 let mergedMutationGen = mutationGeneration
                 let remoteBaselineBytes = try? encoder.encode(remoteAppData)
+                // Lưu bền mốc remote vừa gộp ngay sau khi ghi đĩa bản gộp để không làm sống lại mục đã xóa nếu PUT lỗi hoặc vượt 2 MB.
+                cloudMetadata.lastETag = snapshot.etag
+                cloudMetadata.lastRevision = snapshot.revision
+                cloudMetadata.baselineSnapshotData = remoteBaselineBytes
+                setCloudPendingChanges(true)
                 return try await pushVaultToCloud(
                     localData: data,
                     localBytes: mergedBytes,
@@ -707,17 +935,66 @@ public extension GradeStore {
             }
         } catch CloudSyncError.unauthorized {
             guard syncGen == cloudSyncGeneration else { return nil }
+            setCloudNeedsReauth(true)
             cloudPollTask?.cancel()
             cloudPollTask = nil
+            cloudPushDebounceTask?.cancel()
+            cloudPushDebounceTask = nil
+            cloudReconnectTask?.cancel()
+            cloudReconnectTask = nil
             isCloudSyncConfigured = false
             cloudStatusMessage = CloudSyncError.unauthorized.localizedDescription
             return CloudSyncError.unauthorized.localizedDescription
         } catch {
             guard syncGen == cloudSyncGeneration else { return nil }
+            if error is CancellationError || (error as? URLError)?.code == .cancelled {
+                cloudSyncPendingFollowUp = false
+                return nil
+            }
+            if let cloudError = error as? CloudSyncError {
+                switch cloudError {
+                case .payloadTooLarge:
+                    cloudPayloadServerRejected = true
+                    setCloudPendingChanges(true)
+                case .rateLimited(let retryAfter):
+                    rateLimitUntil = nowProvider().advanced(by: .seconds(max(1, retryAfter ?? 30)))
+                    cloudIsRetryingTransientError = true
+                case .rollbackDetected:
+                    cloudAttentionReason = .rollbackDetected
+                case .serverError(let status, _) where (500...599).contains(status):
+                    return recordTransientCloudFailure()
+                case .serverError:
+                    cloudAttentionReason = .serverError(cloudError.localizedDescription)
+                default:
+                    break
+                }
+            }
+            if let urlError = error as? URLError {
+                switch urlError.code {
+                case .notConnectedToInternet, .networkConnectionLost, .timedOut,
+                     .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed,
+                     .internationalRoamingOff, .dataNotAllowed, .callIsActive:
+                    return recordTransientCloudFailure()
+                default:
+                    break
+                }
+            }
             let msg = error.localizedDescription
             cloudStatusMessage = msg
             return msg
         }
+    }
+
+    private func recordTransientCloudFailure() -> String {
+        consecutiveTransientFailures += 1
+        let steps = cloudSyncTiming.backoffSteps
+        let delay = steps.isEmpty ? Duration.seconds(60) : steps[min(consecutiveTransientFailures - 1, steps.count - 1)]
+        networkBackoffUntil = nowProvider().advanced(by: delay)
+        cloudIsRetryingTransientError = true
+        let message = L("Không thể kết nối đồng bộ. Dữ liệu vẫn được lưu trên máy và sẽ thử lại sau.",
+                        "Could not connect to sync. Your data is saved on this device and will retry later.")
+        cloudStatusMessage = message
+        return message
     }
 
     private func pushVaultToCloud(
@@ -748,6 +1025,13 @@ public extension GradeStore {
                 checkedMutationGen = mutationGeneration
             }
 
+            cloudPayloadByteCount = currentBytes.count + CloudSyncCrypto.vaultEncryptionOverheadBytes
+            guard currentBytes.count <= CloudSyncConfig.maxPlaintextVaultBytes else {
+                setCloudPendingChanges(true)
+                let message = CloudSyncError.payloadTooLarge.localizedDescription
+                cloudStatusMessage = message
+                return message
+            }
             let ciphertext = try CloudSyncCrypto.encryptVault(
                 currentBytes,
                 dek: secrets.dek,
@@ -771,8 +1055,9 @@ public extension GradeStore {
                     cloudMetadata.lastETag = newETag
                     cloudMetadata.lastRevision = newRevision
                     cloudMetadata.baselineSnapshotData = currentBytes
-                    cloudMetadata.hasPendingChanges = true
+                    setCloudPendingChanges(true)
                     cloudSyncPendingFollowUp = true
+                    cloudSyncSucceeded()
                     return nil
                 }
                 markCloudSynced(etag: newETag, revision: newRevision, baselineBytes: currentBytes)
@@ -807,6 +1092,10 @@ public extension GradeStore {
                 currentData = data
                 currentBytes = try encoder.encode(currentData)
                 activeBaselineBytes = try? encoder.encode(remoteData)
+                cloudMetadata.lastETag = remoteSnapshot.etag
+                cloudMetadata.lastRevision = remoteSnapshot.revision
+                cloudMetadata.baselineSnapshotData = activeBaselineBytes
+                setCloudPendingChanges(true)
                 checkedMutationGen = mutationGeneration
                 isCreating = false
                 targetETag = remoteSnapshot.etag
@@ -814,10 +1103,11 @@ public extension GradeStore {
             }
         }
 
-        cloudMetadata.hasPendingChanges = true
+        setCloudPendingChanges(true)
+        cloudAttentionReason = .repeatedConflict
         let msg = L(
-            "Xung đột đồng bộ liên tiếp từ nhiều thiết bị; sẽ tự thử lại sau.",
-            "Repeated sync conflicts from multiple devices; will retry shortly."
+            "Xung đột đồng bộ liên tiếp từ nhiều thiết bị. Vui lòng bấm Thử đồng bộ ngay.",
+            "Repeated sync conflicts from multiple devices. Please tap Sync Now to retry."
         )
         cloudStatusMessage = msg
         return msg
@@ -842,10 +1132,18 @@ public extension GradeStore {
     }
 
     private func applyRemoteCloudData(_ newData: AppData) -> String? {
+        let previousData = data
+        let previousUndo = undoStack
         self.data = newData
         self.undoStack.removeAll()
         reconcileSelectionAfterReload()
-        return save(triggerCloudPush: false)
+        if let error = save(triggerCloudPush: false) {
+            data = previousData
+            undoStack = previousUndo
+            reconcileSelectionAfterReload()
+            return error
+        }
+        return nil
     }
 
     private func markCloudSynced(etag: String, revision: Int, baselineBytes: Data) {
@@ -855,7 +1153,8 @@ public extension GradeStore {
         cloudMetadata.lastRevision = revision
         cloudMetadata.lastSyncedAt = now
         cloudMetadata.baselineSnapshotData = baselineBytes
-        cloudMetadata.hasPendingChanges = false
+        setCloudPendingChanges(false)
+        cloudSyncSucceeded()
     }
 
     private static func isValidEmailFormat(_ email: String) -> Bool {
