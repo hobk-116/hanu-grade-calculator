@@ -72,6 +72,7 @@ private final class IOSScheduleSnapshotCacheBox {
 struct IOSScheduleView: View {
     @Bindable var store: GradeStore
     var onOpenSettingsTab: () -> Void = {}
+    var reselectTrigger: Int = 0
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @AppStorage("schedule.weekLayoutStyle") private var weekLayoutStyleRaw: String = ScheduleWeekLayoutStyle.timeline.rawValue
@@ -108,6 +109,18 @@ struct IOSScheduleView: View {
     }
 
     private var calendar: Calendar { StudentDashboardEngine.hanuCalendar }
+
+    private func jumpToToday() {
+        if mode == .list {
+            listScrollToTodayTrigger += 1
+        } else {
+            let today = Date()
+            anchorDate = today
+            selectedDay = calendar.startOfDay(for: today)
+            regularWeekStart = calendar.dateInterval(of: .weekOfYear, for: today)?.start ?? selectedDay
+            scrollToNowTrigger += 1
+        }
+    }
 
     private struct ListAutoScrollKey: Equatable {
         let filter: ScheduleEventFilter
@@ -274,6 +287,13 @@ struct IOSScheduleView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(Color(uiColor: .systemGroupedBackground))
+            .onChange(of: reselectTrigger) { _, _ in
+                if !navigationPath.isEmpty {
+                    navigationPath.removeAll()
+                } else {
+                    jumpToToday()
+                }
+            }
             .navigationTitle(store.L("Lịch biểu", "Schedule"))
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: IOSRoute.self) { route in
@@ -285,8 +305,8 @@ struct IOSScheduleView: View {
                         store: store,
                         semesterID: id,
                         onOpenCourse: { navigationPath.append(.courseDetail($0)) },
-                        onEditSemester: { _ in },
-                        onAddCourse: { _ in }
+                        onEditSemester: nil,
+                        onAddCourse: nil
                     )
                 }
             }
@@ -561,15 +581,7 @@ struct IOSScheduleView: View {
             }
 
             Button {
-                if mode == .list {
-                    listScrollToTodayTrigger += 1
-                } else {
-                    let today = Date()
-                    anchorDate = today
-                    selectedDay = calendar.startOfDay(for: today)
-                    regularWeekStart = calendar.dateInterval(of: .weekOfYear, for: today)?.start ?? selectedDay
-                    scrollToNowTrigger += 1
-                }
+                jumpToToday()
             } label: {
                 Text(store.L("Hôm nay", "Today"))
                     .font(.subheadline.weight(.medium))

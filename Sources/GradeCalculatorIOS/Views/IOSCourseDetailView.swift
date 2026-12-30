@@ -66,7 +66,6 @@ struct IOSCourseDetailView: View {
         .navigationTitle(course?.name ?? store.L("Chi tiết môn", "Course Details"))
         .navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)
-        .modifier(HideCourseTabBar())
         .toolbar {
             if course != nil {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -165,6 +164,7 @@ struct IOSCourseDetailView: View {
                 }
             }
             .padding(DesignTokens.spaceM)
+            .padding(.bottom, DesignTokens.spaceL)
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Color(uiColor: .systemGroupedBackground))
@@ -355,16 +355,5 @@ struct IOSCourseDetailView: View {
 
     private func dismissKeyboard() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-    }
-}
-
-private struct HideCourseTabBar: ViewModifier {
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) {
-            content.toolbarVisibility(.hidden, for: .tabBar)
-        } else {
-            content.toolbar(.hidden, for: .tabBar)
-        }
     }
 }

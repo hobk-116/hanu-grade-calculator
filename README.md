@@ -6,7 +6,7 @@
 
 ### 1. Bảng điều khiển, Lịch học, Chuyên cần và Sổ tay môn học
 
-- **Bảng điều khiển trung tâm**: Hiển thị nhanh GPA học kỳ hiện tại, tình trạng chuyên cần an toàn, hộp **Cần cập nhật trạng thái** (điểm danh, nộp bài, xác nhận thi chỉ với 1 chạm), lịch **Hai ngày tới**, **Phần còn lại của tuần** và danh sách môn cảnh báo chuyên cần.
+- **Bảng điều khiển trung tâm**: Hiển thị nhanh GPA học kỳ hiện tại, tình trạng chuyên cần an toàn, hộp **Cần cập nhật trạng thái** (điểm danh, nộp bài, xác nhận thi chỉ với 1 chạm), lịch **Hai ngày tới**, **Tuần này** (tính đến hết Chủ nhật, tự ẩn khi trống) và danh sách môn cảnh báo chuyên cần.
 - **Lịch biểu**: Hỗ trợ xem theo Tuần, Tháng và Danh sách với bộ lọc `Tất cả`, `Lí thuyết`, `Thực hành`, `Deadline`, `Thi` và `Deadline & Thi`, kèm bảng tra cứu **Thời Gian Biểu Ca Học HANU** (Ca 1 đến Ca 7 cho 4 hệ `FIT (2,5)`, `Tiêu Chuẩn (2)`, `Tiêu Chuẩn (2,5)`, `GDTC - QP (2)`, hỗ trợ cả ca ghép như `Ca 4-5`, `Ca 6-7`).
 - **Điểm danh độc lập hoàn toàn với tính điểm**: Quy tắc theo dõi chuyên cần (`Vắng không phép = 1,0`, `Muộn = 0,5`, `Vắng có phép = 0,0` có thể tùy chỉnh theo môn, ngưỡng vắng tùy chỉnh mặc định `20%`) chỉ phục vụ theo dõi điều kiện dự thi và **không** tự động thay đổi đầu điểm Chuyên cần hay GPA.
 - **Giả lập lịch chuyên cần & Tự sinh buổi học**: Mô phỏng nghỉ thêm/muộn thêm buổi sắp tới mà không thay đổi dữ liệu thật; tự sinh buổi học định kỳ cả kỳ theo Thứ và Ca học mà vẫn bảo toàn các buổi đã điểm danh hoặc chỉnh sửa tay.
@@ -68,11 +68,11 @@ Chạy toàn bộ kiểm thử phần lõi và logic đồng bộ:
 swift test
 ```
 
-Dùng cùng phiên bản phát hành và số build với cấu hình iOS trong Xcode. Phiên bản phải có mục tương ứng trong `CHANGELOG.md`. Ví dụ cho bản `0.3.0-beta.6`
+Dùng cùng phiên bản phát hành và số build với cấu hình iOS trong Xcode. Phiên bản phải có mục tương ứng trong `CHANGELOG.md`. Ví dụ cho bản `0.3.0-beta.7`
 
 ```bash
-export RELEASE_VERSION=0.3.0-beta.6
-VERSION=0.3.0 BUILD_NUMBER=17 ./scripts/build_app.sh
+export RELEASE_VERSION=0.3.0-beta.7
+VERSION=0.3.0 BUILD_NUMBER=18 ./scripts/build_app.sh
 ```
 
 Nếu phát hành cho iOS, đóng gói tệp chưa ký theo phiên bản cấu hình trong Xcode.

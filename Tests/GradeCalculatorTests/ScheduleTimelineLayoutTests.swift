@@ -367,6 +367,42 @@ struct ScheduleTimelineLayoutTests {
         #expect(fallback == 32)
     }
 
+    @Test func minimumZoomFitsAboveBottomObstruction() {
+        let viewportHeight = 600.0
+        let bottomContentInset = 90.0
+        let visibleHeight = viewportHeight - bottomContentInset
+        let top = 12.0
+        let bottom = 24.0
+        let minimum = ScheduleTimelineEngine.minimumHourHeight(
+            viewportHeight: visibleHeight, totalHours: 24,
+            gridTopInset: top, gridBottomInset: bottom, floorHourHeight: 16
+        )
+        let gridHeight = top + 24 * minimum + bottom
+        #expect(gridHeight <= visibleHeight + 1e-9)
+        let offset = ScheduleTimelineEngine.anchoredZoomOffset(
+            currentOffsetY: 200, anchorViewportY: 255, gridTopInset: top,
+            oldHourHeight: 58, newHourHeight: minimum, contentHeight: visibleHeight,
+            viewportHeight: viewportHeight, bottomContentInset: bottomContentInset
+        )
+        #expect(offset == 0)
+
+        let endOfDay = top + 24 * 58.0
+        let maxOffsetY = endOfDay - viewportHeight + bottomContentInset
+        let bottomOffset = ScheduleTimelineEngine.anchoredZoomOffset(
+            currentOffsetY: 10_000, anchorViewportY: 255, gridTopInset: top,
+            oldHourHeight: 58, newHourHeight: 58, contentHeight: endOfDay,
+            viewportHeight: viewportHeight, bottomContentInset: bottomContentInset
+        )
+        #expect(bottomOffset == maxOffsetY)
+        #expect(endOfDay - bottomOffset == visibleHeight)
+        let paddedBottomOffset = ScheduleTimelineEngine.anchoredZoomOffset(
+            currentOffsetY: 10_000, anchorViewportY: 255, gridTopInset: top,
+            oldHourHeight: 58, newHourHeight: 58, contentHeight: endOfDay + bottom,
+            viewportHeight: viewportHeight, bottomContentInset: bottomContentInset
+        )
+        #expect(endOfDay - paddedBottomOffset == visibleHeight - bottom)
+    }
+
     @Test func cardMetricsAdaptsLinesWithoutOverflow() {
         let tinyIOS = ScheduleTimelineEngine.cardMetrics(blockHeight: 24, blockWidth: 105, hasRoom: true, hasAlias: true, style: .ios)
         #expect(tinyIOS.showTime == false)
@@ -712,5 +748,149 @@ struct ScheduleTimelineLayoutTests {
         let ddlBlock = try #require(col.blocks.first { $0.event.event.id == ddl.event.id })
         #expect(lecBlock.timeRangeText == "07:10–09:15")
         #expect(ddlBlock.timeRangeText == "23:59")
+    }
+
+    @Test func allDayIndexMatchesLegacyPackAllDaySpansIncludingDST() throws {
+        var localCalendar = Calendar(identifier: .gregorian)
+        localCalendar.timeZone = try #require(TimeZone(identifier: "America/New_York"))
+        func nyDate(month: Int, day: Int, hour: Int = 0) -> Date {
+            localCalendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: hour))!
+        }
+
+        let holiday = CalendarAllDayEvent(
+            title: "Spring Break",
+            startDate: nyDate(month: 3, day: 6),
+            endDate: nyDate(month: 3, day: 11),
+            isHoliday: true,
+            calendar: localCalendar
+        )
+        let exactStart = CalendarAllDayEvent(
+            title: "DST Sunday Event",
+            startDate: nyDate(month: 3, day: 8),
+            endDate: nyDate(month: 3, day: 8),
+            isHoliday: false,
+            calendar: localCalendar
+        )
+        let spanningEnd = CalendarAllDayEvent(
+            title: "Conference",
+            startDate: nyDate(month: 3, day: 10),
+            endDate: nyDate(month: 3, day: 18),
+            isHoliday: false,
+            calendar: localCalendar
+        )
+        let outBefore = CalendarAllDayEvent(
+            title: "February Event",
+            startDate: nyDate(month: 2, day: 10),
+            endDate: nyDate(month: 2, day: 15),
+            isHoliday: false,
+            calendar: localCalendar
+        )
+        let outAfter = CalendarAllDayEvent(
+            title: "April Event",
+            startDate: nyDate(month: 4, day: 1),
+            endDate: nyDate(month: 4, day: 4),
+            isHoliday: false,
+            calendar: localCalendar
+        )
+
+        let calendarEvents = [outAfter, spanningEnd, exactStart, outBefore, holiday]
+        let allDayIndex = ScheduleTimelineAllDayIndex(calendarEvents: calendarEvents, calendar: localCalendar)
+        let courseItem = makeEvent(
+            title: "Course All-Day",
+            kind: .deadline,
+            start: nyDate(month: 3, day: 9, hour: 0),
+            end: nil
+        )
+
+        let windowStart = nyDate(month: 3, day: 7)
+        let legacy = ScheduleTimelineEngine.packAllDaySpans(
+            visibleStartDay: windowStart,
+            visibleCount: 7,
+            courseAllDayByOffset: [2: [courseItem]],
+            calendarEvents: calendarEvents,
+            calendar: localCalendar
+        )
+        let indexed = ScheduleTimelineEngine.packAllDaySpans(
+            visibleStartDay: windowStart,
+            visibleCount: 7,
+            courseAllDayByOffset: [2: [courseItem]],
+            allDayIndex: allDayIndex,
+            calendar: localCalendar
+        )
+        #expect(indexed == legacy)
+    }
+
+    @Test func allDayCourseSpanIDRemainsStableAcrossWindowShifts() throws {
+        let day14 = makeDate(day: 14)
+        let day15 = makeDate(day: 15)
+        let courseAllDay = makeEvent(
+            title: "Nộp báo cáo",
+            kind: .deadline,
+            start: makeDate(day: 15, hour: 0, minute: 0),
+            end: nil
+        )
+        let index = ScheduleTimelineAllDayIndex(calendarEvents: [], calendar: calendar)
+
+        let fromDay14 = ScheduleTimelineEngine.packAllDaySpans(
+            visibleStartDay: day14,
+            visibleCount: 7,
+            courseAllDayByOffset: [1: [courseAllDay]],
+            allDayIndex: index,
+            calendar: calendar
+        )
+        let fromDay15 = ScheduleTimelineEngine.packAllDaySpans(
+            visibleStartDay: day15,
+            visibleCount: 7,
+            courseAllDayByOffset: [0: [courseAllDay]],
+            allDayIndex: index,
+            calendar: calendar
+        )
+        let span14 = try #require(fromDay14.first)
+        let span15 = try #require(fromDay15.first)
+        #expect(span14.id == span15.id)
+    }
+
+    @Test func rollingHydratorCompletesPartialDaysAndPreservesCrossedDays() throws {
+        var hydrator = ScheduleTimelineRollingHydrator()
+        hydrator.enqueueViewport(0..<7, direction: 1, lookahead: 1)
+
+        // Nhảy nhanh sang 10..<17 (giả lập vuốt quán tính mạnh qua ngày 7, 8, 9)
+        hydrator.enqueueViewport(10..<17, direction: 1, lookahead: 1)
+
+        // Đảm bảo ngày đang thấy (10..<17) được ưu tiên lên đầu, nhưng các ngày trung gian (7, 8, 9) vẫn nằm trong hàng đợi.
+        let firstRaw = hydrator.nextWorkItem()
+        let first = try #require(firstRaw)
+        #expect(first.offset == 10)
+        #expect(first.startBlockIndex == 0)
+
+        // Giả lập hết ngân sách sau 2/5 block của ngày 10
+        hydrator.recordProgress(offset: 10, nextBlockIndex: 2, totalBlocks: 5)
+        #expect(hydrator.isComplete(10) == false)
+        #expect(hydrator.partialCursors[10] == 2)
+
+        // Khung tiếp theo phải nối tiếp đúng block index 2 của ngày 10
+        let resumedRaw = hydrator.nextWorkItem()
+        let resumed = try #require(resumedRaw)
+        #expect(resumed.offset == 10)
+        #expect(resumed.startBlockIndex == 2)
+        hydrator.recordProgress(offset: 10, nextBlockIndex: 5, totalBlocks: 5)
+        #expect(hydrator.isComplete(10) == true)
+
+        // Rút hết hàng đợi và xác nhận cả ngày trung gian (7, 8, 9) lẫn ngày trống (totalBlocks = 0) đều được xử lý
+        var processedOffsets: Set<Int> = [10]
+        while let item = hydrator.nextWorkItem() {
+            processedOffsets.insert(item.offset)
+            hydrator.recordProgress(offset: item.offset, nextBlockIndex: 0, totalBlocks: 0)
+        }
+        #expect((0..<18).allSatisfy { processedOffsets.contains($0) && hydrator.isComplete($0) })
+
+        // Kiểm tra shiftOffsets và prune bảo vệ protectedOffsets
+        hydrator.enqueueViewport(10..<17, direction: 1, lookahead: 0)
+        hydrator.shiftOffsets(by: -10)
+        #expect(hydrator.isRangeComplete(0..<7))
+        let evicted = hydrator.prune(keeping: 0..<7, protectedOffsets: [-5])
+        #expect(evicted.contains(-5) == false)
+        #expect(hydrator.isComplete(-5) == true)
+        #expect(hydrator.isComplete(-1) == false)
     }
 }

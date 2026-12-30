@@ -1152,6 +1152,28 @@ public enum StudentDashboardEngine {
         }
     }
 
+    /// Nhãn khoảng thứ gọn cho phần còn lại của tuần sau "Hai ngày tới" (ví dụ: "T6 – CN", "CN").
+    /// Trả về nil vào Thứ 7 và Chủ nhật vì phần còn lại của tuần đã nằm trong "Hai ngày tới".
+    public static func thisWeekRangeBadge(
+        referenceDate: Date = .now,
+        language: AppLanguage = AppLocalization.currentLanguage,
+        calendar: Calendar = .current
+    ) -> String? {
+        let startOfToday = calendar.startOfDay(for: referenceDate)
+        let weekday = calendar.component(.weekday, from: startOfToday)
+        let daysUntilNextMonday = weekday == 1 ? 1 : (9 - weekday)
+        guard daysUntilNextMonday > 2,
+              let rangeStart = calendar.date(byAdding: .day, value: 2, to: startOfToday),
+              let startWeekday = ScheduleWeekday(rawValue: calendar.component(.weekday, from: rangeStart)) else {
+            return nil
+        }
+        let startLabel = startWeekday.shortTitle(for: language)
+        if startWeekday == .sunday {
+            return startLabel
+        }
+        return "\(startLabel) – \(ScheduleWeekday.sunday.shortTitle(for: language))"
+    }
+
     public static func buildAgenda(
         semesters: [Semester],
         activeSemesterID: UUID? = nil,
@@ -1161,7 +1183,11 @@ public enum StudentDashboardEngine {
         let items = allEvents(in: semesters)
         let startOfToday = calendar.startOfDay(for: referenceDate)
         let endOfTomorrow = calendar.date(byAdding: .day, value: 2, to: startOfToday) ?? startOfToday.addingTimeInterval(172_800)
-        let endOfWeek = calendar.date(byAdding: .day, value: 7, to: startOfToday) ?? startOfToday.addingTimeInterval(604_800)
+        // Tuần theo chuẩn Thứ 2 -> Chủ nhật (tính đến hết Chủ nhật = 00:00 Thứ 2 tuần sau).
+        let weekday = calendar.component(.weekday, from: startOfToday)
+        let daysUntilNextMonday = weekday == 1 ? 1 : (9 - weekday)
+        let endOfWeek = calendar.date(byAdding: .day, value: daysUntilNextMonday, to: startOfToday)
+            ?? startOfToday.addingTimeInterval(Double(daysUntilNextMonday) * 86_400)
 
         let needsAttention = items.filter { $0.event.needsAttention(at: referenceDate) }
             .sorted { $0.event.startDate < $1.event.startDate }

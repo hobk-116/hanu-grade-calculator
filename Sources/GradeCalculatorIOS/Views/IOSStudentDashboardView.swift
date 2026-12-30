@@ -9,8 +9,10 @@ struct IOSStudentDashboardView: View {
     let onOpenScheduleTab: () -> Void
     let onOpenSemestersTab: () -> Void
     let onOpenSettingsTab: () -> Void
+    var reselectTrigger: Int = 0
 
     @State private var navigationPath: [IOSRoute] = []
+    @State private var scrollToTopTrigger = 0
     @State private var showNewEventSheet = false
     @State private var editingEventTarget: AcademicEventWithCourse?
     @State private var showProfileSheet = false
@@ -40,8 +42,11 @@ struct IOSStudentDashboardView: View {
     var body: some View {
         NavigationStack(path: $navigationPath) {
             ScrollView {
-                VStack(alignment: .leading, spacing: DesignTokens.spaceM) {
-                    profileBannerCard
+                VStack(spacing: 0) {
+                    IOSScrollToTopAnchor(trigger: scrollToTopTrigger, expandLargeTitle: true)
+                        .frame(width: 0, height: 0)
+                    VStack(alignment: .leading, spacing: DesignTokens.spaceM) {
+                        profileBannerCard
 
                     if updateChecker.hasUnignoredUpdate, let release = updateChecker.availableRelease {
                         Button { showUpdateSheet = true } label: {
@@ -92,27 +97,38 @@ struct IOSStudentDashboardView: View {
                         emptyText: store.L("Không có lịch học hay hạn nộp nào trong hôm nay và ngày mai.", "Nothing scheduled for today or tomorrow.")
                     )
 
-                    agendaSectionCard(
-                        title: store.L("Phần còn lại của tuần", "Rest of This Week"),
-                        systemImage: "calendar",
-                        events: agenda.thisWeek,
-                        emptyText: store.L("Không có sự kiện thêm nào trong 5 ngày tới.", "No additional events in the next 5 days.")
-                    )
+                    if !agenda.thisWeek.isEmpty {
+                        agendaSectionCard(
+                            title: store.L("Tuần này", "This Week"),
+                            subtitle: StudentDashboardEngine.thisWeekRangeBadge(referenceDate: referenceDate, language: store.language),
+                            systemImage: "calendar",
+                            events: agenda.thisWeek,
+                            emptyText: store.L("Không có sự kiện thêm nào đến hết tuần này.", "No additional events for the rest of this week.")
+                        )
+                    }
 
                     if !agenda.atRiskCourses.isEmpty {
                         atRiskCard
                     }
 
-                    if !upcomingEvents.isEmpty || !agenda.upcomingChecklistTasks.isEmpty {
-                        upcomingDeadlinesCard
+                        if !upcomingEvents.isEmpty || !agenda.upcomingChecklistTasks.isEmpty {
+                            upcomingDeadlinesCard
+                        }
+                        }
                     }
-                    }
+                    .padding(DesignTokens.spaceM)
+                    .padding(.bottom, DesignTokens.spaceL)
                 }
-                .padding(DesignTokens.spaceM)
-                .padding(.bottom, DesignTokens.spaceL)
             }
             .background(Color(uiColor: .systemGroupedBackground))
-            .navigationTitle(store.L("Bảng điều khiển", "Dashboard"))
+            .onChange(of: reselectTrigger) { _, _ in
+                if !navigationPath.isEmpty {
+                    navigationPath.removeAll()
+                } else {
+                    scrollToTopTrigger += 1
+                }
+            }
+            .navigationTitle(store.L("Tổng quan", "Dashboard"))
             .navigationBarTitleDisplayMode(.large)
             .navigationDestination(for: IOSRoute.self) { route in
                 switch route {
@@ -121,8 +137,8 @@ struct IOSStudentDashboardView: View {
                         store: store,
                         semesterID: id,
                         onOpenCourse: { navigationPath.append(.courseDetail($0)) },
-                        onEditSemester: { _ in },
-                        onAddCourse: { _ in }
+                        onEditSemester: nil,
+                        onAddCourse: nil
                     )
                 case .courseDetail(let id):
                     IOSCourseDetailView(store: store, courseID: id)
@@ -471,15 +487,25 @@ struct IOSStudentDashboardView: View {
 
     private func agendaSectionCard(
         title: String,
+        subtitle: String? = nil,
         systemImage: String,
         events: [AcademicEventWithCourse],
         emptyText: String
     ) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.spaceSM) {
             HStack {
-                Label(title, systemImage: systemImage)
-                    .font(.headline)
-                Spacer()
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Label(title, systemImage: systemImage)
+                        .font(.headline)
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(.subheadline)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 4)
                 Button(store.L("Xem lịch", "Schedule"), action: onOpenScheduleTab)
                     .font(.subheadline)
                     .frame(minWidth: 44, minHeight: 44)

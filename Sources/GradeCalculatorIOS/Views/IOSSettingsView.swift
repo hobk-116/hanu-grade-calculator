@@ -113,8 +113,18 @@ struct IOSCloudSyncStatusButton: View {
 }
 
 struct IOSSettingsView: View {
+    private enum IOSSettingsRoute: Hashable {
+        case profile
+        case shifts
+        case notionImport
+        case standardPreset
+        case gamifyPreset
+    }
+
     @Bindable var store: GradeStore
     let updateChecker: AppUpdateChecker
+    let reselectTrigger: Int
+    @State private var navigationPath: [IOSSettingsRoute] = []
 
     @State private var standardDraft: StandardPreset
     @State private var gamifyDraft: GamifyPreset
@@ -148,18 +158,44 @@ struct IOSSettingsView: View {
     @State private var presetError: String?
     @State private var presetSavedText: String?
 
-    init(store: GradeStore, updateChecker: AppUpdateChecker) {
+    init(store: GradeStore, updateChecker: AppUpdateChecker, reselectTrigger: Int = 0) {
         self.store = store
         self.updateChecker = updateChecker
+        self.reselectTrigger = reselectTrigger
         _standardDraft = State(initialValue: store.data.standardPreset)
         _gamifyDraft = State(initialValue: store.data.gamifyPreset)
     }
 
     var body: some View {
-        systemSettingsForm
+        NavigationStack(path: $navigationPath) {
+            systemSettingsForm
+                .navigationTitle(store.L("Cài đặt", "Settings"))
+                .navigationBarTitleDisplayMode(.inline)
+                .background(Color(uiColor: .systemGroupedBackground))
+                .navigationDestination(for: IOSSettingsRoute.self) { route in
+                    Group {
+                        switch route {
+                        case .profile:
+                            IOSStudentProfileSettingsView(store: store)
+                        case .shifts:
+                            IOSShiftScheduleSettingsView(store: store)
+                        case .notionImport:
+                            IOSNotionImportSettingsView(store: store)
+                        case .standardPreset:
+                            standardPresetForm
+                                .onAppear { standardDraft = store.data.standardPreset }
+                                .navigationTitle(store.L("Preset Mặc định", "Default Preset"))
+                                .navigationBarTitleDisplayMode(.inline)
+                        case .gamifyPreset:
+                            gamifyPresetForm
+                                .onAppear { gamifyDraft = store.data.gamifyPreset }
+                                .navigationTitle(store.L("Preset Gamify", "Gamify Preset"))
+                                .navigationBarTitleDisplayMode(.inline)
+                        }
+                    }
+                }
+        }
         .background(Color(uiColor: .systemGroupedBackground))
-        .navigationTitle(store.L("Cài đặt", "Settings"))
-        .navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)
         .task {
             serverURLDraft = store.cloudServerURL.absoluteString
@@ -246,8 +282,9 @@ struct IOSSettingsView: View {
     // MARK: - Settings Form & Navigation
 
     private var systemSettingsForm: some View {
-        Form {
-            Section(store.L("Chung", "General")) {
+        ScrollViewReader { proxy in
+            Form {
+                Section(store.L("Chung", "General")) {
                 Picker(selection: $store.language) {
                     ForEach(AppLanguage.allCases) { lang in
                         Text(lang.nativeName).tag(lang)
@@ -257,12 +294,11 @@ struct IOSSettingsView: View {
                 }
                 .pickerStyle(.menu)
                 .accessibilityLabel(store.L("Ngôn ngữ ứng dụng", "App Language"))
-            }
+                .id("settingsTop")
+                }
 
-            Section(store.L("Sinh viên & Lịch học", "Student & Schedule")) {
-                NavigationLink {
-                    IOSStudentProfileSettingsView(store: store)
-                } label: {
+                Section(store.L("Sinh viên & Lịch học", "Student & Schedule")) {
+                NavigationLink(value: IOSSettingsRoute.profile) {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(store.L("Hồ sơ sinh viên", "Student Profile"))
@@ -276,9 +312,7 @@ struct IOSSettingsView: View {
                     }
                 }
 
-                NavigationLink {
-                    IOSShiftScheduleSettingsView(store: store)
-                } label: {
+                NavigationLink(value: IOSSettingsRoute.shifts) {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(store.L("Thời gian biểu Ca học HANU", "HANU Shift Timetable"))
@@ -292,9 +326,7 @@ struct IOSSettingsView: View {
                     }
                 }
 
-                NavigationLink {
-                    IOSNotionImportSettingsView(store: store)
-                } label: {
+                NavigationLink(value: IOSSettingsRoute.notionImport) {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(store.L("Nhập dữ liệu từ Notion (CSV / JSON)", "Import from Notion (CSV / JSON)"))
@@ -309,12 +341,7 @@ struct IOSSettingsView: View {
             }
 
             Section(store.L("Thang điểm", "Grading")) {
-                NavigationLink {
-                    standardPresetForm
-                        .onAppear { standardDraft = store.data.standardPreset }
-                        .navigationTitle(store.L("Preset Mặc định", "Default Preset"))
-                        .navigationBarTitleDisplayMode(.inline)
-                } label: {
+                NavigationLink(value: IOSSettingsRoute.standardPreset) {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(store.L("Preset Mặc định (và Custom)", "Default (and Custom) Preset"))
@@ -328,12 +355,7 @@ struct IOSSettingsView: View {
                     }
                 }
 
-                NavigationLink {
-                    gamifyPresetForm
-                        .onAppear { gamifyDraft = store.data.gamifyPreset }
-                        .navigationTitle(store.L("Preset Gamify", "Gamify Preset"))
-                        .navigationBarTitleDisplayMode(.inline)
-                } label: {
+                NavigationLink(value: IOSSettingsRoute.gamifyPreset) {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(store.L("Preset Gamify (EXP & Hạng)", "Gamify Preset (EXP & Rank)"))
@@ -394,7 +416,17 @@ struct IOSSettingsView: View {
                 }
             }
 
-            IOSUpdateSettingsForm(updateChecker: updateChecker, language: store.language, isEmbedded: true)
+                IOSUpdateSettingsForm(updateChecker: updateChecker, language: store.language, isEmbedded: true)
+            }
+            .onChange(of: reselectTrigger) { _, _ in
+                if !navigationPath.isEmpty {
+                    navigationPath.removeAll()
+                } else {
+                    withAnimation {
+                        proxy.scrollTo("settingsTop", anchor: .top)
+                    }
+                }
+            }
         }
     }
 

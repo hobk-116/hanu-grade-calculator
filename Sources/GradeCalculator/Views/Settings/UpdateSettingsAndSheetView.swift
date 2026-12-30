@@ -74,14 +74,6 @@ struct UpdateSettingsTab: View {
                 ))
                     .foregroundStyle(.secondary).monospacedDigit()
             }
-            if !release.changelogEntries.isEmpty || !release.notes.isEmpty {
-                ScrollView {
-                    changelogContentView(for: release)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
-                }
-                .frame(maxHeight: 190)
-            }
             if let delta = updateChecker.preferredMacDelta(for: release) {
                 Text(store.L("Bản vá: \(size(delta.size))", "Delta patch: \(size(delta.size))")
                      + (release.macFullArchive.map { store.L(" | Bản đầy đủ: \(size($0.size))", " | Full package: \(size($0.size))") } ?? ""))
@@ -91,13 +83,22 @@ struct UpdateSettingsTab: View {
             }
             if case let .ineligible(reason) = updateCoordinator.eligibility {
                 Label(reason, systemImage: "info.circle").foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    Button(store.L("Bỏ qua bản này", "Skip This Version")) {
+                        updateChecker.skipVersion(release.version.releaseString)
+                    }
+                    Spacer(minLength: 8)
+                    Link(store.L("Mở trang Release", "Open Release Page"), destination: release.releasePageURL)
+                        .font(.callout)
+                }
             } else {
                 installControls(release)
             }
-            HStack {
-                Link(store.L("Mở trang Release", "Open Release Page"), destination: release.releasePageURL)
-                Spacer()
-                Button(store.L("Bỏ qua bản này", "Skip This Version")) { updateChecker.skipVersion(release.version.releaseString) }
+            if !release.changelogEntries.isEmpty || !release.notes.isEmpty {
+                Divider()
+                changelogContentView(for: release)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
             }
         }
         .padding(16)
@@ -108,12 +109,27 @@ struct UpdateSettingsTab: View {
     private func installControls(_ release: ReleaseUpdateInfo) -> some View {
         switch updateCoordinator.matches(release: release, checker: updateChecker) ? updateCoordinator.phase : .idle {
         case .idle, .failed:
-            Button(store.L("Tải & Cập nhật ngay", "Download & Update")) {
-                Task {
-                    await updateCoordinator.downloadAndPrepare(release: release, preferredDelta: updateChecker.preferredMacDelta(for: release), checker: updateChecker)
+            HStack(spacing: 8) {
+                Button(store.L("Tải & Cập nhật ngay", "Download & Update")) {
+                    Task {
+                        await updateCoordinator.downloadAndPrepare(
+                            release: release,
+                            preferredDelta: updateChecker.preferredMacDelta(for: release),
+                            checker: updateChecker
+                        )
+                    }
                 }
+                .buttonStyle(.borderedProminent)
+
+                Button(store.L("Bỏ qua bản này", "Skip This Version")) {
+                    updateChecker.skipVersion(release.version.releaseString)
+                }
+
+                Spacer(minLength: 8)
+
+                Link(store.L("Mở trang Release", "Open Release Page"), destination: release.releasePageURL)
+                    .font(.callout)
             }
-            .buttonStyle(.borderedProminent)
             if case let .failed(message) = updateCoordinator.phase {
                 Text(message).foregroundStyle(.red)
             }
@@ -122,26 +138,48 @@ struct UpdateSettingsTab: View {
             ProgressView(value: progress)
             Text("\(size(downloaded)) / \(total > 0 ? size(total) : store.L("chưa rõ", "unknown"))")
                 .font(.caption).foregroundStyle(.secondary).monospacedDigit()
-            Button(store.L("Hủy", "Cancel")) { updateCoordinator.cancelDownload() }
+            HStack(spacing: 8) {
+                Button(store.L("Hủy", "Cancel")) { updateCoordinator.cancelDownload() }
+                Spacer(minLength: 8)
+                Link(store.L("Mở trang Release", "Open Release Page"), destination: release.releasePageURL)
+                    .font(.callout)
+            }
         case let .verifying(isDelta):
             Label(isDelta ? store.L("Đang kiểm tra bản vá", "Verifying delta patch") : store.L("Đang kiểm tra bản đầy đủ", "Verifying full package"), systemImage: "checkmark.shield")
             ProgressView()
-            Button(store.L("Hủy", "Cancel")) { updateCoordinator.cancelDownload() }
+            HStack(spacing: 8) {
+                Button(store.L("Hủy", "Cancel")) { updateCoordinator.cancelDownload() }
+                Spacer(minLength: 8)
+                Link(store.L("Mở trang Release", "Open Release Page"), destination: release.releasePageURL)
+                    .font(.callout)
+            }
         case .patchingDelta, .extractingFull:
             Text(updateCoordinator.phase == .patchingDelta ? store.L("Đang áp dụng bản vá", "Applying delta patch") : store.L("Đang giải nén bản đầy đủ", "Extracting full package"))
             ProgressView()
-            Button(store.L("Hủy", "Cancel")) { updateCoordinator.cancelDownload() }
+            HStack(spacing: 8) {
+                Button(store.L("Hủy", "Cancel")) { updateCoordinator.cancelDownload() }
+                Spacer(minLength: 8)
+                Link(store.L("Mở trang Release", "Open Release Page"), destination: release.releasePageURL)
+                    .font(.callout)
+            }
         case let .readyToInstall(_, _, usedDelta, reason):
             if !usedDelta, let reason {
                 Text(store.L("Đã chuyển sang bản đầy đủ: \(reason)", "Switched to full package: \(reason)")).font(.caption).foregroundStyle(.secondary)
             }
-            Button(store.L("Khởi động lại để hoàn tất cập nhật", "Restart to Finish Update")) {
-                do { try updateCoordinator.installPreparedUpdateAndRelaunch(store: store, checker: updateChecker) }
-                catch { installError = error.localizedDescription }
-            }.buttonStyle(.borderedProminent)
+            HStack(spacing: 8) {
+                Button(store.L("Khởi động lại để hoàn tất cập nhật", "Restart to Finish Update")) {
+                    do { try updateCoordinator.installPreparedUpdateAndRelaunch(store: store, checker: updateChecker) }
+                    catch { installError = error.localizedDescription }
+                }.buttonStyle(.borderedProminent)
+                Spacer(minLength: 8)
+                Link(store.L("Mở trang Release", "Open Release Page"), destination: release.releasePageURL)
+                    .font(.callout)
+            }
             if let installError { Text(installError).foregroundStyle(.red) }
         case .installing:
             Text(store.L("Đang cài đặt cập nhật…", "Installing update…"))
+            Link(store.L("Mở trang Release", "Open Release Page"), destination: release.releasePageURL)
+                .font(.callout)
         }
     }
 

@@ -345,7 +345,270 @@ public struct TimelineAllDaySpanItem: Identifiable, Equatable, Sendable {
     }
 }
 
+public struct ScheduleTimelineAllDayIndex: Sendable {
+    public struct Entry: Sendable, Equatable {
+        public let event: CalendarAllDayEvent
+        public let startDay: Date
+        public let endDay: Date
+    }
+
+    public static let empty = ScheduleTimelineAllDayIndex(calendarEvents: [])
+
+    private let entries: [Entry]
+    private let prefixMaxEndDay: [Date]
+
+    public init(
+        calendarEvents: [CalendarAllDayEvent],
+        calendar: Calendar = StudentDashboardEngine.hanuCalendar
+    ) {
+        let normalized = calendarEvents.map { event in
+            let startDay = calendar.startOfDay(for: event.startDate)
+            let endDay = max(startDay, calendar.startOfDay(for: event.endDate))
+            return Entry(event: event, startDay: startDay, endDay: endDay)
+        }
+        .sorted { lhs, rhs in
+            if lhs.startDay != rhs.startDay {
+                return lhs.startDay < rhs.startDay
+            }
+            if lhs.endDay != rhs.endDay {
+                return lhs.endDay < rhs.endDay
+            }
+            return lhs.event.id.uuidString < rhs.event.id.uuidString
+        }
+
+        var maxEnds: [Date] = []
+        maxEnds.reserveCapacity(normalized.count)
+        var runningMax: Date?
+        for entry in normalized {
+            if let current = runningMax {
+                let nextMax = max(current, entry.endDay)
+                runningMax = nextMax
+                maxEnds.append(nextMax)
+            } else {
+                runningMax = entry.endDay
+                maxEnds.append(entry.endDay)
+            }
+        }
+        self.entries = normalized
+        self.prefixMaxEndDay = maxEnds
+    }
+
+    public func overlappingEvents(startDay rangeStart: Date, endDayInclusive rangeEnd: Date) -> [Entry] {
+        guard !entries.isEmpty else { return [] }
+        let normalizedEnd = max(rangeStart, rangeEnd)
+
+        var low = 0
+        var high = entries.count
+        while low < high {
+            let mid = (low + high) >> 1
+            if entries[mid].startDay <= normalizedEnd {
+                low = mid + 1
+            } else {
+                high = mid
+            }
+        }
+        let upperCount = low
+        guard upperCount > 0 else { return [] }
+
+        var result: [Entry] = []
+        var idx = upperCount - 1
+        while idx >= 0 {
+            if prefixMaxEndDay[idx] < rangeStart {
+                break
+            }
+            let entry = entries[idx]
+            if entry.endDay >= rangeStart {
+                result.append(entry)
+            }
+            idx -= 1
+        }
+        return result
+    }
+}
+
+public struct ScheduleTimelineRollingHydrator: Sendable {
+    public private(set) var completedOffsets: Set<Int> = []
+    public private(set) var partialCursors: [Int: Int] = [:]
+    private var pendingQueue: [Int] = []
+    private var pendingSet: Set<Int> = []
+    private var lastVisibleRange: Range<Int>?
+
+    public init() {}
+
+    public var hasPendingWork: Bool {
+        !pendingQueue.isEmpty
+    }
+
+    public func isComplete(_ offset: Int) -> Bool {
+        completedOffsets.contains(offset)
+    }
+
+    public func isRangeComplete(_ range: Range<Int>) -> Bool {
+        for offset in range where !completedOffsets.contains(offset) {
+            return false
+        }
+        return true
+    }
+
+    public mutating func reset() {
+        completedOffsets.removeAll(keepingCapacity: true)
+        partialCursors.removeAll(keepingCapacity: true)
+        pendingQueue.removeAll(keepingCapacity: true)
+        pendingSet.removeAll(keepingCapacity: true)
+        lastVisibleRange = nil
+    }
+
+    public mutating func shiftOffsets(by delta: Int) {
+        guard delta != 0 else { return }
+        completedOffsets = Set(completedOffsets.map { $0 + delta })
+        var shiftedPartials: [Int: Int] = [:]
+        shiftedPartials.reserveCapacity(partialCursors.count)
+        for (offset, cursor) in partialCursors {
+            shiftedPartials[offset + delta] = cursor
+        }
+        partialCursors = shiftedPartials
+        pendingQueue = pendingQueue.map { $0 + delta }
+        pendingSet = Set(pendingQueue)
+        if let prev = lastVisibleRange {
+            lastVisibleRange = (prev.lowerBound + delta)..<(prev.upperBound + delta)
+        }
+    }
+
+    public mutating func enqueueViewport(_ visible: Range<Int>, direction: Int, lookahead: Int = 1) {
+        guard !visible.isEmpty else { return }
+        let safeLookahead = max(0, lookahead)
+
+        var crossedOffsets: [Int] = []
+        if let prev = lastVisibleRange {
+            if direction >= 0 {
+                let start = prev.lowerBound
+                let end = visible.upperBound
+                if start < end {
+                    for offset in start..<end where !visible.contains(offset) {
+                        crossedOffsets.append(offset)
+                    }
+                }
+            } else {
+                let start = visible.lowerBound
+                let end = prev.upperBound
+                if start < end {
+                    for offset in (start..<end).reversed() where !visible.contains(offset) {
+                        crossedOffsets.append(offset)
+                    }
+                }
+            }
+        }
+        lastVisibleRange = visible
+
+        var lookaheadOffsets: [Int] = []
+        if safeLookahead > 0 {
+            if direction >= 0 {
+                for step in 0..<safeLookahead {
+                    lookaheadOffsets.append(visible.upperBound + step)
+                }
+            } else {
+                for step in 1...safeLookahead {
+                    lookaheadOffsets.append(visible.lowerBound - step)
+                }
+            }
+        }
+
+        let visibleOrdered: [Int] = direction >= 0 ? Array(visible) : Array(visible.reversed())
+
+        for offset in visibleOrdered.reversed() where !completedOffsets.contains(offset) {
+            if pendingSet.contains(offset) {
+                pendingQueue.removeAll { $0 == offset }
+            } else {
+                pendingSet.insert(offset)
+            }
+            pendingQueue.insert(offset, at: 0)
+        }
+
+        for offset in crossedOffsets where !completedOffsets.contains(offset) && !pendingSet.contains(offset) {
+            pendingSet.insert(offset)
+            pendingQueue.append(offset)
+        }
+
+        for offset in lookaheadOffsets where !completedOffsets.contains(offset) && !pendingSet.contains(offset) {
+            pendingSet.insert(offset)
+            pendingQueue.append(offset)
+        }
+    }
+
+    public mutating func enqueueRange(_ range: Range<Int>) {
+        for offset in range where !completedOffsets.contains(offset) && !pendingSet.contains(offset) {
+            pendingSet.insert(offset)
+            pendingQueue.append(offset)
+        }
+    }
+
+    @discardableResult
+    public mutating func prune(keeping keepRange: Range<Int>, protectedOffsets: Set<Int> = []) -> Set<Int> {
+        var evicted: Set<Int> = []
+        for offset in completedOffsets where !keepRange.contains(offset) && !protectedOffsets.contains(offset) {
+            evicted.insert(offset)
+        }
+        for offset in partialCursors.keys where !keepRange.contains(offset) && !protectedOffsets.contains(offset) {
+            evicted.insert(offset)
+        }
+        for offset in pendingSet where !keepRange.contains(offset) && !protectedOffsets.contains(offset) {
+            evicted.insert(offset)
+        }
+
+        guard !evicted.isEmpty else { return [] }
+        completedOffsets.subtract(evicted)
+        for offset in evicted {
+            partialCursors.removeValue(forKey: offset)
+        }
+        pendingSet.subtract(evicted)
+        pendingQueue.removeAll { evicted.contains($0) }
+        return evicted
+    }
+
+    public mutating func nextWorkItem() -> (offset: Int, startBlockIndex: Int)? {
+        while !pendingQueue.isEmpty {
+            let offset = pendingQueue.removeFirst()
+            pendingSet.remove(offset)
+            if completedOffsets.contains(offset) {
+                partialCursors.removeValue(forKey: offset)
+                continue
+            }
+            return (offset, partialCursors[offset] ?? 0)
+        }
+        return nil
+    }
+
+    public mutating func recordProgress(offset: Int, nextBlockIndex: Int, totalBlocks: Int) {
+        if nextBlockIndex >= totalBlocks {
+            partialCursors.removeValue(forKey: offset)
+            completedOffsets.insert(offset)
+            if pendingSet.remove(offset) != nil {
+                pendingQueue.removeAll { $0 == offset }
+            }
+        } else {
+            partialCursors[offset] = max(0, nextBlockIndex)
+            if pendingSet.contains(offset) {
+                pendingQueue.removeAll { $0 == offset }
+            } else {
+                pendingSet.insert(offset)
+            }
+            pendingQueue.insert(offset, at: 0)
+        }
+    }
+}
+
 public enum ScheduleTimelineEngine {
+    private struct AllDaySpanCandidate {
+        let id: String
+        let payload: TimelineAllDayPayload
+        let startOffset: Int
+        let endOffset: Int
+        let continuesBefore: Bool
+        let continuesAfter: Bool
+        let priority: Int
+        let sortTitle: String
+    }
+
     public static func packAllDaySpans(
         visibleStartDay: Date,
         visibleCount: Int,
@@ -358,44 +621,112 @@ public enum ScheduleTimelineEngine {
         let rangeEnd = calendar.date(byAdding: .day, value: count - 1, to: rangeStart)
             .map { calendar.startOfDay(for: $0) } ?? rangeStart
 
-        struct Candidate {
-            let id: String
-            let payload: TimelineAllDayPayload
-            let startOffset: Int
-            let endOffset: Int
-            let continuesBefore: Bool
-            let continuesAfter: Bool
-            let priority: Int
-            let sortTitle: String
-        }
-
-        var candidates: [Candidate] = []
-
+        var candidates: [AllDaySpanCandidate] = []
         for event in calendarEvents {
             guard event.overlaps(startDay: rangeStart, endDayInclusive: rangeEnd, calendar: calendar) else { continue }
             let evStart = calendar.startOfDay(for: event.startDate)
             let evEnd = max(evStart, calendar.startOfDay(for: event.endDate))
-            let rawStart = calendar.dateComponents([.day], from: rangeStart, to: evStart).day ?? 0
-            let rawEnd = calendar.dateComponents([.day], from: rangeStart, to: evEnd).day ?? rawStart
-            let clampedStart = max(0, rawStart)
-            let clampedEnd = min(count - 1, rawEnd)
-            guard clampedStart <= clampedEnd else { continue }
-            candidates.append(Candidate(
-                id: "cal-\(event.id.uuidString)",
-                payload: .calendarEvent(event),
-                startOffset: clampedStart,
-                endOffset: clampedEnd,
-                continuesBefore: rawStart < 0,
-                continuesAfter: rawEnd >= count,
-                priority: event.isHoliday ? 0 : 1,
-                sortTitle: event.title
-            ))
+            if let candidate = makeCalendarAllDayCandidate(
+                event: event,
+                evStart: evStart,
+                evEnd: evEnd,
+                rangeStart: rangeStart,
+                count: count,
+                calendar: calendar
+            ) {
+                candidates.append(candidate)
+            }
         }
 
+        appendCourseAllDayCandidates(
+            into: &candidates,
+            rangeStart: rangeStart,
+            count: count,
+            courseAllDayByOffset: courseAllDayByOffset,
+            calendar: calendar
+        )
+        return finalizePackedAllDaySpans(&candidates)
+    }
+
+    public static func packAllDaySpans(
+        visibleStartDay: Date,
+        visibleCount: Int,
+        courseAllDayByOffset: [Int: [AcademicEventWithCourse]],
+        allDayIndex: ScheduleTimelineAllDayIndex,
+        calendar: Calendar = StudentDashboardEngine.hanuCalendar
+    ) -> [TimelineAllDaySpanItem] {
+        let count = max(1, visibleCount)
+        let rangeStart = calendar.startOfDay(for: visibleStartDay)
+        let rangeEnd = calendar.date(byAdding: .day, value: count - 1, to: rangeStart)
+            .map { calendar.startOfDay(for: $0) } ?? rangeStart
+
+        let entries = allDayIndex.overlappingEvents(startDay: rangeStart, endDayInclusive: rangeEnd)
+        var candidates: [AllDaySpanCandidate] = []
+        candidates.reserveCapacity(entries.count + courseAllDayByOffset.count)
+
+        for entry in entries {
+            if let candidate = makeCalendarAllDayCandidate(
+                event: entry.event,
+                evStart: entry.startDay,
+                evEnd: entry.endDay,
+                rangeStart: rangeStart,
+                count: count,
+                calendar: calendar
+            ) {
+                candidates.append(candidate)
+            }
+        }
+
+        appendCourseAllDayCandidates(
+            into: &candidates,
+            rangeStart: rangeStart,
+            count: count,
+            courseAllDayByOffset: courseAllDayByOffset,
+            calendar: calendar
+        )
+        return finalizePackedAllDaySpans(&candidates)
+    }
+
+    private static func makeCalendarAllDayCandidate(
+        event: CalendarAllDayEvent,
+        evStart: Date,
+        evEnd: Date,
+        rangeStart: Date,
+        count: Int,
+        calendar: Calendar
+    ) -> AllDaySpanCandidate? {
+        let rawStart = calendar.dateComponents([.day], from: rangeStart, to: evStart).day ?? 0
+        let rawEnd = calendar.dateComponents([.day], from: rangeStart, to: evEnd).day ?? rawStart
+        let clampedStart = max(0, rawStart)
+        let clampedEnd = min(count - 1, rawEnd)
+        guard clampedStart <= clampedEnd else { return nil }
+        return AllDaySpanCandidate(
+            id: "cal-\(event.id.uuidString)",
+            payload: .calendarEvent(event),
+            startOffset: clampedStart,
+            endOffset: clampedEnd,
+            continuesBefore: rawStart < 0,
+            continuesAfter: rawEnd >= count,
+            priority: event.isHoliday ? 0 : 1,
+            sortTitle: event.title
+        )
+    }
+
+    private static func appendCourseAllDayCandidates(
+        into candidates: inout [AllDaySpanCandidate],
+        rangeStart: Date,
+        count: Int,
+        courseAllDayByOffset: [Int: [AcademicEventWithCourse]],
+        calendar: Calendar
+    ) {
         for (offset, events) in courseAllDayByOffset where offset >= 0 && offset < count {
+            let day = calendar.date(byAdding: .day, value: offset, to: rangeStart)
+                .map { calendar.startOfDay(for: $0) }
+                ?? calendar.startOfDay(for: rangeStart.addingTimeInterval(Double(offset) * 86_400))
+            let dayStamp = Int(day.timeIntervalSinceReferenceDate)
             for item in events {
-                candidates.append(Candidate(
-                    id: "course-\(item.event.id.uuidString)-\(offset)",
+                candidates.append(AllDaySpanCandidate(
+                    id: "course-\(item.event.id.uuidString)-\(dayStamp)",
                     payload: .courseEvent(item),
                     startOffset: offset,
                     endOffset: offset,
@@ -406,7 +737,9 @@ public enum ScheduleTimelineEngine {
                 ))
             }
         }
+    }
 
+    private static func finalizePackedAllDaySpans(_ candidates: inout [AllDaySpanCandidate]) -> [TimelineAllDaySpanItem] {
         candidates.sort { lhs, rhs in
             if lhs.priority != rhs.priority { return lhs.priority < rhs.priority }
             if lhs.startOffset != rhs.startOffset { return lhs.startOffset < rhs.startOffset }

@@ -2,6 +2,24 @@
 
 Tài liệu này ghi nhận các thay đổi đáng chú ý của dự án theo quy ước phiên bản (Semantic Versioning). Các thay đổi mới chưa gắn số phiên bản luôn đặt trong mục `Chưa phát hành` ở trên cùng.
 
+## [0.3.0-beta.7] - 2026-12-30
+
+### Đã thêm
+
+- **Chạm lại tab đang chọn (iOS)**: Chạm lần 1 quay về màn hình gốc của tab; chạm lần 2 cuộn mượt lên đầu trang (khôi phục tiêu đề lớn ở Tổng quan) hoặc nhảy về Hôm nay ở Lịch biểu mà không mất bộ lọc hay mức thu phóng.
+- **Liên kết mở trang phát hành (macOS)**: Bổ sung nút **Mở trang Release** trong các trạng thái cập nhật ở Cài đặt macOS.
+
+### Đã thay đổi
+
+- **Tối ưu hiệu năng cuộn ngang và thu phóng lịch tuần dạng lưới giờ (macOS và iOS)**: Chuyển vẽ nền lưới ngày, vạch phân cách và vạch giờ hiện tại sang lớp GPU, thay dải **Cả ngày** sang thành phần gốc có tái sử dụng kèm chỉ mục tối ưu, áp dụng nạp thẻ cuốn chiếu theo khung hình và tối ưu thu phóng pinch trên macOS.
+- **Chuẩn hóa thanh điều hướng và thanh công cụ (iOS)**: Cố định thanh điều hướng đáy mặc định trên cả 4 tab và giữ xuyên suốt khi vào **Chi tiết môn học** để loại bỏ hiện tượng biến mất, bật nảy khi vuốt quay lại. Đồng bộ tiêu đề tab đầu thành **Tổng quan**, chuyển ô tìm kiếm ở **Học kỳ** sang tự thu gọn, đưa thanh chuyển **Học kỳ này | Tất cả kỳ** cuộn cùng nội dung và gom nút quản lý kỳ về một thanh công cụ thống nhất.
+- **Lưới giờ tràn sau thanh đáy (iOS)**: Cho lưới giờ Lịch biểu chạy tràn xuống phía sau thanh điều hướng kính mờ, đồng thời khi thu nhỏ tối đa vẫn giữ trọn khung `00:00` đến `24:00` gọn phía trên thanh đáy.
+- **Gọn mục Tuần này trên Tổng quan (macOS và iOS)**: Đổi tên "Phần còn lại của tuần" thành **Tuần này**, tính đến hết Chủ nhật (trước 00:00 Thứ Hai tuần sau), kèm khoảng thứ gọn cạnh tiêu đề (như `T6 – CN`) và tự ẩn thẻ khi không có thêm sự kiện nào đến hết tuần.
+
+### Đã sửa
+
+- **Sự kiện cả ngày trên Lịch biểu (macOS)**: Sửa lỗi nhấp vào khe hẹp phía trên/dưới dải **Cả ngày** không mở khung tạo nhanh, chỉnh lại vị trí hiển thị của popup tạo sự kiện cả ngày, căn giữa tự động nhãn **Cả ngày** và giảm khựng khi cuộn qua đoạn nhiều dòng sự kiện cả ngày.
+
 ## [0.3.0-beta.6] - 2026-12-22
 
 ### Đã thêm

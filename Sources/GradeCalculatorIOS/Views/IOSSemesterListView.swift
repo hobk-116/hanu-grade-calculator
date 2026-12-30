@@ -10,6 +10,8 @@ struct IOSSemesterListView: View {
 
     @Binding var navigationPath: [IOSRoute]
     let searchText: String
+    var header: AnyView? = nil
+    var scrollToTopTrigger: Int = 0
     @State private var expandedSemesterIDs: Set<UUID> = []
     @State private var showNewSemesterSheet = false
     @State private var editingSemester: Semester?
@@ -29,41 +31,17 @@ struct IOSSemesterListView: View {
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
             Group {
                 if store.data.semesters.isEmpty {
-                    emptyHomeView
+                    ScrollView {
+                        VStack(spacing: DesignTokens.spaceS) {
+                            if let header { header.id("semester-hub-header") }
+                            emptyHomeView
+                        }
+                    }
                 } else {
                     semesterListContent
-                }
-            }
-            .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    if store.canUndo {
-                        Button {
-                            store.undo()
-                        } label: {
-                            Image(systemName: "arrow.uturn.backward")
-                        }
-                        .accessibilityLabel(store.L("Hoàn tác", "Undo"))
-                    }
-
-                    Menu {
-                        Button {
-                            presentNewCourse(for: store.data.semesters.first?.id)
-                        } label: {
-                            Label(store.L("Lớp học mới", "New Course"), systemImage: "book.closed")
-                        }
-                        .disabled(store.data.semesters.isEmpty)
-
-                        Button {
-                            showNewSemesterSheet = true
-                        } label: {
-                            Label(store.L("Kỳ học mới", "New Semester"), systemImage: "folder.badge.plus")
-                        }
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                    .accessibilityLabel(store.L("Thêm kỳ học hoặc lớp học", "Add semester or course"))
                 }
             }
             .sheet(isPresented: $showNewSemesterSheet) {
@@ -160,6 +138,10 @@ struct IOSSemesterListView: View {
             } message: {
                 Text(store.storageWarning ?? "")
             }
+            .onChange(of: scrollToTopTrigger) { _, _ in
+                withAnimation { proxy.scrollTo("semester-hub-header", anchor: .top) }
+            }
+        }
     }
 
     private var emptyHomeView: some View {
@@ -185,6 +167,14 @@ struct IOSSemesterListView: View {
 
     private var semesterListContent: some View {
         List {
+            if let header {
+                Section {
+                    header.id("semester-hub-header")
+                        .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
+            }
             if trimmedSearch.isEmpty {
                 Section {
                     cumulativeSummaryRow

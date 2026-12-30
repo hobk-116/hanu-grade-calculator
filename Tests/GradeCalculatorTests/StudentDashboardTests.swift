@@ -143,6 +143,76 @@ import Testing
         }
     }
 
+    @Test func thisWeekStopsAtEndOfSunday() throws {
+        var mondayFirstCal = StudentDashboardEngine.hanuCalendar
+        mondayFirstCal.firstWeekday = 2
+
+        var sundayFirstCal = StudentDashboardEngine.hanuCalendar
+        sundayFirstCal.firstWeekday = 1
+
+        func makeDate(_ year: Int, _ month: Int, _ day: Int, _ hour: Int, _ minute: Int = 0) throws -> Date {
+            var comps = DateComponents()
+            comps.calendar = mondayFirstCal
+            comps.timeZone = mondayFirstCal.timeZone
+            comps.year = year
+            comps.month = month
+            comps.day = day
+            comps.hour = hour
+            comps.minute = minute
+            return try #require(comps.date)
+        }
+
+        let wednesdayRef = try makeDate(2026, 12, 30, 10)
+        let thuDeadline = AcademicEvent(title: "Thu deadline", kind: .deadline, startDate: try makeDate(2026, 12, 31, 23, 59))
+        let friEvent = AcademicEvent(title: "Fri class", kind: .lecture, startDate: try makeDate(2027, 1, 1, 9, 0))
+        let sunLateEvent = AcademicEvent(title: "Sun late", kind: .deadline, startDate: try makeDate(2027, 1, 3, 23, 30))
+        let monMidnightEvent = AcademicEvent(title: "Mon midnight", kind: .deadline, startDate: try makeDate(2027, 1, 4, 0, 0))
+        let monMorningEvent = AcademicEvent(title: "Mon lecture", kind: .lecture, startDate: try makeDate(2027, 1, 4, 7, 10))
+        let tueEvent = AcademicEvent(title: "Tue lecture", kind: .lecture, startDate: try makeDate(2027, 1, 5, 9, 30))
+
+        let course = Course(
+            name: "Course",
+            events: [thuDeadline, friEvent, sunLateEvent, monMidnightEvent, monMorningEvent, tueEvent]
+        )
+        let semesters = [Semester(name: "HK", academicYear: "2026-2027", courses: [course])]
+
+        let wedAgenda = StudentDashboardEngine.buildAgenda(semesters: semesters, referenceDate: wednesdayRef, calendar: mondayFirstCal)
+        #expect(wedAgenda.nextTwoDays.map(\.id) == [thuDeadline.id])
+        #expect(wedAgenda.thisWeek.map(\.id) == [friEvent.id, sunLateEvent.id])
+
+        // Đảm bảo vẫn tính Thứ 2 -> Chủ nhật bất kể calendar.firstWeekday = 1 (US).
+        let wedUsAgenda = StudentDashboardEngine.buildAgenda(semesters: semesters, referenceDate: wednesdayRef, calendar: sundayFirstCal)
+        #expect(wedUsAgenda.thisWeek.map(\.id) == [friEvent.id, sunLateEvent.id])
+
+        // Thứ 7 -> Chủ nhật nằm trong Hai ngày tới, Thứ 2 tuần sau không nằm trong Tuần này.
+        let saturdayRef = try makeDate(2027, 1, 2, 10)
+        let satAgenda = StudentDashboardEngine.buildAgenda(semesters: semesters, referenceDate: saturdayRef, calendar: mondayFirstCal)
+        #expect(satAgenda.nextTwoDays.map(\.id) == [sunLateEvent.id])
+        #expect(satAgenda.thisWeek.isEmpty)
+
+        // Chủ nhật -> chỉ hôm nay + ngày mai nằm trong Hai ngày tới, Tuần này rỗng.
+        let sundayRef = try makeDate(2027, 1, 3, 10)
+        let sunAgenda = StudentDashboardEngine.buildAgenda(semesters: semesters, referenceDate: sundayRef, calendar: mondayFirstCal)
+        #expect(sunAgenda.nextTwoDays.map(\.id) == [sunLateEvent.id, monMidnightEvent.id, monMorningEvent.id])
+        #expect(sunAgenda.thisWeek.isEmpty)
+
+        // Kiểm tra nhãn khoảng thứ cho cả 7 ngày trong tuần (VI & EN).
+        let badgeExpectations: [(day: Int, month: Int, year: Int, vi: String?, en: String?)] = [
+            (28, 12, 2026, "T4 – CN", "Wed – Sun"),
+            (29, 12, 2026, "T5 – CN", "Thu – Sun"),
+            (30, 12, 2026, "T6 – CN", "Fri – Sun"),
+            (31, 12, 2026, "T7 – CN", "Sat – Sun"),
+            (1, 1, 2027, "CN", "Sun"),
+            (2, 1, 2027, nil, nil),
+            (3, 1, 2027, nil, nil)
+        ]
+        for item in badgeExpectations {
+            let ref = try makeDate(item.year, item.month, item.day, 10)
+            #expect(StudentDashboardEngine.thisWeekRangeBadge(referenceDate: ref, language: .vietnamese, calendar: mondayFirstCal) == item.vi)
+            #expect(StudentDashboardEngine.thisWeekRangeBadge(referenceDate: ref, language: .english, calendar: mondayFirstCal) == item.en)
+        }
+    }
+
     @Test func csvAndLegacyDefaults() throws {
         let rows = NotionImportService.parseCSVRows(from: "Name,Notes\r\n\"A, B\",\"first\nsecond\"\r\n")
         try #require(rows.count == 1)

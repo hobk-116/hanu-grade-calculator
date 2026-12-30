@@ -13,6 +13,7 @@ struct IOSNativeTimelineContainer<MenuContent: View>: UIViewControllerRepresenta
     let language: AppLanguage
     let canAddEvent: Bool
     let scrollToNowTrigger: Int
+    let bottomObstruction: CGFloat
     @Binding var savedHourHeight: Double
     let onSelectDay: (Date) -> Void
     let onSelectEvent: (AcademicEventWithCourse) -> Void
@@ -52,6 +53,7 @@ struct IOSNativeTimelineContainer<MenuContent: View>: UIViewControllerRepresenta
             language: language,
             canAddEvent: canAddEvent,
             scrollToNowTrigger: scrollToNowTrigger,
+            bottomObstruction: bottomObstruction,
             onCommitHourHeight: { newHeight in
                 savedHourHeight = newHeight
             },
@@ -79,7 +81,7 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
     private let recenterDragThreshold = 140
     private let cardMountOverscan = 4
     private let prefetchOverscan = 3
-    private let allDayOverscan = 2
+    private let allDayOverscan = 4
     private let maxCachedDays = 90
     private let maxPendingEchoes = 16
 
@@ -93,10 +95,31 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
     private let maxHourHeight: CGFloat = 130
     private let defaultHourHeight: CGFloat = 58
 
+    private var swiftUIBottomObstruction: CGFloat?
+    private var lastEffectiveBottomInset: CGFloat = 0
+    private var lastViewportHeight: CGFloat = 0
+    private var wasAtMinimumZoom = false
+    private var isPinching = false
+
+    private var effectiveBottomObstruction: CGFloat {
+        max(0, max(swiftUIBottomObstruction ?? 0, view.safeAreaInsets.bottom))
+    }
+
+    private var visibleViewportHeight: CGFloat {
+        max(1, scrollView.bounds.height - scrollView.adjustedContentInset.top - scrollView.adjustedContentInset.bottom)
+    }
+
+    private func resolvedContentHeight(for targetHourHeight: CGFloat) -> CGFloat {
+        max(visibleViewportHeight, gridTopInset + CGFloat(totalHours) * targetHourHeight + gridBottomInset)
+    }
+
+    private var verticalOffsetBounds: (minY: CGFloat, maxY: CGFloat) {
+        let minY = -scrollView.adjustedContentInset.top
+        let maxY = max(minY, scrollView.contentSize.height - scrollView.bounds.height + scrollView.adjustedContentInset.bottom)
+        return (minY, maxY)
+    }
+
     private var effectiveMinHourHeight: CGFloat {
-        let visibleViewportHeight = scrollView.bounds.height
-            - scrollView.adjustedContentInset.top
-            - scrollView.adjustedContentInset.bottom
         return CGFloat(
             ScheduleTimelineEngine.minimumHourHeight(
                 viewportHeight: Double(visibleViewportHeight),
@@ -120,6 +143,7 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
     private var language: AppLanguage
     private var canAddEvent: Bool = true
     private var lastScrollToNowTrigger: Int = 0
+    private let initialRequestedHourHeight: CGFloat
     private var hourHeight: CGFloat
 
     private var onCommitHourHeight: ((Double) -> Void)?
@@ -154,9 +178,20 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
     private var headerColumnPool: [Int: IOSTimelineHeaderColumnView] = [:]
     private var reusableHeaderViews: [IOSTimelineHeaderColumnView] = []
     private var shortWeekdayCache: [Int: String] = [:]
+    private var columnDateCache: [Int: Date] = [:]
+    private var cachedTodayColumnIndex: Int?
+    private var lastHeaderDesiredRange: Range<Int>?
+    private var lastHeaderColWidth: CGFloat = 0
 
-    private var allDayColumnContainers: [Int: UIView] = [:]
-    private var allDayHostControllers: [UIViewController] = []
+    private var allDayIndex: ScheduleTimelineAllDayIndex = .empty
+    private var allDaySeparatorLayers: [CALayer] = []
+    private var mountedAllDayPills: [String: IOSNativeAllDayPillView] = [:]
+    private var mountedAllDayOverflows: [Int: IOSNativeAllDayOverflowButton] = [:]
+    private var reusableAllDayPillPool: [IOSNativeAllDayPillView] = []
+    private let maxReusableAllDayPillPool = 32
+    private var reusableAllDayOverflowPool: [IOSNativeAllDayOverflowButton] = []
+    private let maxReusableAllDayOverflowPool = 16
+    private var cachedAllDaySeparatorCGColor: CGColor = UIColor.label.withAlphaComponent(0.07).cgColor
     private var currentAllDayHeight: CGFloat = 26
     private var lastHydratedAllDayRange: Range<Int>?
     private var lastRenderedAllDaySpans: [TimelineAllDaySpanItem]?
@@ -167,8 +202,12 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
 
     private var mountedCards: [ScheduleTimelineBlock.ID: MountedCardEntry] = [:]
     private var reusableCardPool: [IOSNativeTimelineCardView] = []
-    private let maxReusableCardPool = 40
-    private var mountedColumnIndexes: Set<Int> = []
+    private let maxReusableCardPool = 48
+    private var rollingHydrator = ScheduleTimelineRollingHydrator()
+    private var hydrationDisplayLink: CADisplayLink?
+    private var hydrationDisplayLinkProxy: IOSHydrationDisplayLinkProxy?
+    private var needsIdleHydration = false
+    private var lastHydrationDirection = 1
 
     private var pendingReportedStartDays: [Date] = []
     private var lastExternalStartDay: Date?
@@ -184,9 +223,6 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
     private var didInitialAutoScroll = false
     private var isRecenteringHorizontal = false
     private var pinchBaseHourHeight: CGFloat = 58
-    private var hydrationTask: Task<Void, Never>?
-    private var hydrationDebounceTask: Task<Void, Never>?
-    private var hydrationGeneration: UInt64 = 0
     private var minuteTask: Task<Void, Never>?
     private var lastObservedDay: Date
 
@@ -205,7 +241,9 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
         nativeContextMenuProvider: @escaping (AcademicEventWithCourse) -> UIMenu,
         contextMenuBuilder: @escaping (AcademicEventWithCourse) -> MenuContent
     ) {
-        self.hourHeight = max(floorHourHeight, min(maxHourHeight, initialHourHeight))
+        let initialRequestedHourHeight = max(floorHourHeight, min(maxHourHeight, initialHourHeight))
+        self.initialRequestedHourHeight = initialRequestedHourHeight
+        self.hourHeight = initialRequestedHourHeight
         self.originDay = calendar.startOfDay(for: initialReferenceDate)
         self.calendar = calendar
         self.language = language
@@ -220,12 +258,23 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
         fatalError("init(coder:) has not been implemented")
     }
 
+    isolated deinit {
+        hydrationDisplayLink?.invalidate()
+        hydrationDisplayLink = nil
+        hydrationDisplayLinkProxy = nil
+        minuteTask?.cancel()
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
+        cachedAllDaySeparatorCGColor = UIColor.label.withAlphaComponent(0.07).resolvedColor(with: traitCollection).cgColor
         setupHierarchy()
+        setContentScrollView(scrollView, for: .bottom)
         setupGestures()
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: IOSTimelineViewController, _) in
+            self.cachedAllDaySeparatorCGColor = UIColor.label.withAlphaComponent(0.07).resolvedColor(with: self.traitCollection).cgColor
+            self.updateAllDaySeparators()
             self.refreshCurrentTimeDrawing()
         }
     }
@@ -241,6 +290,11 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
         minuteTask?.cancel()
         minuteTask = nil
         cancelHydration()
+    }
+
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        view.setNeedsLayout()
     }
 
     override func viewDidLayoutSubviews() {
@@ -297,6 +351,8 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
         gridCanvasView.gridTopInset = gridTopInset
         bodyContainer.addSubview(gridCanvasView)
 
+        scrollView.contentInsetAdjustmentBehavior = .never
+        scrollView.automaticallyAdjustsScrollIndicatorInsets = false
         scrollView.delegate = self
         scrollView.isDirectionalLockEnabled = true
         scrollView.isPagingEnabled = false
@@ -304,7 +360,7 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
         scrollView.showsHorizontalScrollIndicator = false
         scrollView.showsVerticalScrollIndicator = true
         scrollView.bounces = true
-        scrollView.alwaysBounceVertical = true
+        scrollView.alwaysBounceVertical = false
         scrollView.alwaysBounceHorizontal = true
         scrollView.backgroundColor = .clear
         scrollView.isOpaque = false
@@ -352,6 +408,7 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
         let today = calendar.startOfDay(for: Date())
         if today != lastObservedDay {
             lastObservedDay = today
+            cachedTodayColumnIndex = nil
             updateHeaderPool(forceReconfigure: true)
             refreshCurrentTimeDrawing()
         } else {
@@ -360,14 +417,21 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
     }
 
     private func date(forColumnIndex colIndex: Int) -> Date {
+        if let date = columnDateCache[colIndex] { return date }
         let offset = colIndex - virtualCenterIndex
-        return calendar.date(byAdding: .day, value: offset, to: originDay)
+        let result = calendar.date(byAdding: .day, value: offset, to: originDay)
             ?? originDay.addingTimeInterval(Double(offset) * 86_400)
+        if columnDateCache.count >= maxCachedDays { columnDateCache.removeAll(keepingCapacity: true) }
+        columnDateCache[colIndex] = result
+        return result
     }
 
     private var todayColumnIndex: Int {
+        if let cachedTodayColumnIndex { return cachedTodayColumnIndex }
         let delta = calendar.dateComponents([.day], from: originDay, to: lastObservedDay).day ?? 0
-        return virtualCenterIndex + delta
+        let result = virtualCenterIndex + delta
+        cachedTodayColumnIndex = result
+        return result
     }
 
     private var visibleColumnRange: Range<Int> {
@@ -408,7 +472,7 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
         timeAxisView.showCurrentTimeBadge = isTodayVisible
         timeAxisView.setNeedsDisplay()
         gridCanvasView.todayColumnIndexes = [todayColumnIndex]
-        gridCanvasView.setNeedsDisplay()
+        gridCanvasView.refreshClock()
     }
 
     func update(
@@ -422,6 +486,7 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
         language: AppLanguage,
         canAddEvent: Bool,
         scrollToNowTrigger: Int,
+        bottomObstruction: CGFloat,
         onCommitHourHeight: @escaping (Double) -> Void,
         onSelectDay: @escaping (Date) -> Void,
         onSelectEvent: @escaping (AcademicEventWithCourse) -> Void,
@@ -432,21 +497,20 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
         nativeContextMenuProvider: @escaping (AcademicEventWithCourse) -> UIMenu,
         contextMenuBuilder: @escaping (AcademicEventWithCourse) -> MenuContent
     ) {
+        let bottomObstructionChanged = swiftUIBottomObstruction == nil || abs((swiftUIBottomObstruction ?? 0) - bottomObstruction) > 0.5
+        self.swiftUIBottomObstruction = bottomObstruction
         let indexChanged = self.indexKey != indexKey
-        let calendarEventsChanged = self.calendarEvents != calendarEvents
+        let revisionChanged = self.indexKey?.dataRevision != indexKey.dataRevision
+        let timeZoneChanged = self.calendar.timeZone.identifier != calendar.timeZone.identifier
+        let calendarEventsChanged = (self.indexKey == nil || revisionChanged || timeZoneChanged)
+            && self.calendarEvents != calendarEvents
         let visibleCountChanged = self.visibleCount != max(1, visibleCount)
         let langChanged = self.language != language
-        let timeZoneChanged = self.calendar.timeZone.identifier != calendar.timeZone.identifier
         let selectedChanged = !self.calendar.isDate(self.selectedDay, inSameDayAs: selectedDay)
+        let previousSelectedDay = self.selectedDay
+        let triggerScrolled = scrollToNowTrigger != lastScrollToNowTrigger
+        lastScrollToNowTrigger = scrollToNowTrigger
 
-        self.eventIndex = eventIndex
-        self.indexKey = indexKey
-        self.calendarEvents = calendarEvents
-        self.visibleCount = max(1, visibleCount)
-        self.selectedDay = selectedDay
-        self.calendar = calendar
-        self.language = language
-        self.canAddEvent = canAddEvent
         self.onCommitHourHeight = onCommitHourHeight
         self.onSelectDay = onSelectDay
         self.onSelectEvent = onSelectEvent
@@ -457,9 +521,24 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
         self.nativeContextMenuProvider = nativeContextMenuProvider
         self.contextMenuBuilder = contextMenuBuilder
 
+        self.eventIndex = eventIndex
+        self.indexKey = indexKey
+        if calendarEventsChanged || self.indexKey == nil {
+            self.calendarEvents = calendarEvents
+            self.allDayIndex = ScheduleTimelineAllDayIndex(calendarEvents: calendarEvents, calendar: calendar)
+        } else if timeZoneChanged {
+            self.allDayIndex = ScheduleTimelineAllDayIndex(calendarEvents: self.calendarEvents, calendar: calendar)
+        }
+        self.visibleCount = max(1, visibleCount)
+        self.selectedDay = selectedDay
+        self.calendar = calendar
+        self.language = language
+        self.canAddEvent = canAddEvent
         if langChanged || timeZoneChanged {
             shortWeekdayCache.removeAll(keepingCapacity: true)
             lastObservedDay = calendar.startOfDay(for: Date())
+            cachedTodayColumnIndex = nil
+            columnDateCache.removeAll(keepingCapacity: true)
         }
 
         cornerLabel.text = timeZoneShortLabel(for: effectiveStartDay)
@@ -472,12 +551,16 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
         } else if lastExternalStartDay == nil {
             lastExternalStartDay = normalizedStart
             originDay = normalizedStart
+            columnDateCache.removeAll(keepingCapacity: true)
+            cachedTodayColumnIndex = nil
         } else if normalizedStart != lastExternalStartDay {
             lastExternalStartDay = normalizedStart
             pendingReportedStartDays.removeAll(keepingCapacity: true)
             cancelHydration()
             activeScrollAxis = nil
             originDay = normalizedStart
+            columnDateCache.removeAll(keepingCapacity: true)
+            cachedTodayColumnIndex = nil
             clearMountedCards()
             clearAllDayStrip()
             didJumpToExternalDate = true
@@ -486,25 +569,35 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
         if indexChanged || langChanged || timeZoneChanged {
             clearDayColumnCache()
             clearMountedCards()
-            lastHydratedAllDayRange = nil
-            lastRenderedAllDaySpans = nil
+            if langChanged || timeZoneChanged {
+                clearAllDayStrip()
+            } else {
+                lastHydratedAllDayRange = nil
+                lastRenderedAllDaySpans = nil
+            }
         } else if calendarEventsChanged {
             lastHydratedAllDayRange = nil
             lastRenderedAllDaySpans = nil
         }
 
-        let triggerScrolled = scrollToNowTrigger != lastScrollToNowTrigger
-        if triggerScrolled {
-            lastScrollToNowTrigger = scrollToNowTrigger
+        if indexChanged || calendarEventsChanged || visibleCountChanged || langChanged || timeZoneChanged || didJumpToExternalDate || bottomObstructionChanged || !didInitialAutoScroll {
+            layoutContainers(forceCardSync: false)
         }
-
-        layoutContainers(forceCardSync: false)
 
         if didJumpToExternalDate {
             snapContentOffsetToCenterWithoutAnimation()
         }
 
-        updateHeaderPool(forceReconfigure: langChanged || timeZoneChanged || visibleCountChanged || selectedChanged || didJumpToExternalDate)
+        let forceHeaders = langChanged || timeZoneChanged || visibleCountChanged || didJumpToExternalDate
+        updateHeaderPool(forceReconfigure: forceHeaders)
+        if selectedChanged && !forceHeaders {
+            for (index, header) in headerColumnPool {
+                let day = date(forColumnIndex: index)
+                if calendar.isDate(day, inSameDayAs: previousSelectedDay) || calendar.isDate(day, inSameDayAs: selectedDay) {
+                    configureHeaderView(header, colIndex: index, todayCol: todayColumnIndex)
+                }
+            }
+        }
 
         if (indexChanged || langChanged || timeZoneChanged || visibleCountChanged || didJumpToExternalDate)
             && !scrollView.isDragging && !scrollView.isDecelerating {
@@ -535,10 +628,6 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
 
     private var centerOffsetX: CGFloat {
         CGFloat(virtualCenterIndex) * dayWidth
-    }
-
-    private var totalGridHeight: CGFloat {
-        gridTopInset + CGFloat(totalHours) * hourHeight + gridBottomInset
     }
 
     private func timeZoneShortLabel(for referenceDay: Date) -> String {
@@ -585,14 +674,42 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
         scrollView.frame = CGRect(x: timeAxisWidth, y: 0, width: max(1, bounds.width - timeAxisWidth), height: bodyHeight)
         gridCanvasView.frame = scrollView.frame
 
-        if !didInitialAutoScroll {
-            hourHeight = max(effectiveMinHourHeight, hourHeight)
+        let bottomInset = effectiveBottomObstruction
+        let bottomInsetChanged = abs(bottomInset - lastEffectiveBottomInset) > 0.5
+        lastEffectiveBottomInset = bottomInset
+        if abs(scrollView.contentInset.bottom - bottomInset) > 0.25 {
+            scrollView.contentInset.bottom = bottomInset
         }
-        let contentHeight = max(bodyHeight, totalGridHeight)
+        if abs(scrollView.verticalScrollIndicatorInsets.bottom - bottomInset) > 0.25 {
+            scrollView.verticalScrollIndicatorInsets.bottom = bottomInset
+        }
+        let viewportHeightChanged = abs(visibleViewportHeight - lastViewportHeight) > 0.5
+        lastViewportHeight = visibleViewportHeight
+        let oldHourHeight = hourHeight
+        if !didInitialAutoScroll {
+            hourHeight = max(effectiveMinHourHeight, initialRequestedHourHeight)
+            wasAtMinimumZoom = abs(hourHeight - effectiveMinHourHeight) <= 0.5
+        } else if bottomInsetChanged || viewportHeightChanged {
+            hourHeight = !isPinching && wasAtMinimumZoom ? effectiveMinHourHeight : max(effectiveMinHourHeight, hourHeight)
+        }
+        let hourHeightChanged = abs(hourHeight - oldHourHeight) > 0.001
+        let contentHeight = resolvedContentHeight(for: hourHeight)
 
         contentContainer.frame = CGRect(x: 0, y: 0, width: contentWidth, height: contentHeight)
         cardsLayer.frame = contentContainer.bounds
         scrollView.contentSize = CGSize(width: contentWidth, height: contentHeight)
+
+        let offsetBounds = verticalOffsetBounds
+        let clampedY = max(offsetBounds.minY, min(offsetBounds.maxY, scrollView.contentOffset.y))
+        if abs(clampedY - scrollView.contentOffset.y) > 0.01 {
+            isRecenteringHorizontal = true
+            UIView.performWithoutAnimation {
+                scrollView.contentOffset.y = clampedY
+                lastScrollOrigin = scrollView.contentOffset
+                dragStartOffset = scrollView.contentOffset
+            }
+            isRecenteringHorizontal = false
+        }
 
         if let preservedColOffset, !scrollView.isDragging && !scrollView.isDecelerating {
             let maxOffsetX = max(0, contentWidth - scrollView.bounds.width)
@@ -615,17 +732,17 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
         }
 
         allDayTrackView.frame = CGRect(x: -scrollView.contentOffset.x, y: 0, width: contentWidth, height: allDayHeight)
+        updateAllDaySeparators()
         if widthChanged || dayWidthChanged {
-            for (colIndex, colContainer) in allDayColumnContainers {
-                colContainer.frame = CGRect(x: CGFloat(colIndex) * colWidth, y: 0, width: colWidth, height: allDayHeight)
-            }
             if didInitialAutoScroll {
                 rebuildAllDayStrip(for: allDayTargetRange(for: visibleColumnRange), allowHeightChange: true)
             }
         }
 
-        if !didInitialAutoScroll {
+        if !didInitialAutoScroll && view.window != nil && swiftUIBottomObstruction != nil
+            && bounds.height > headerHeight + minAllDayHeight {
             didInitialAutoScroll = true
+            wasAtMinimumZoom = abs(hourHeight - effectiveMinHourHeight) <= 0.5 || initialRequestedHourHeight <= floorHourHeight + 0.5
             snapContentOffsetToCenterWithoutAnimation()
             scrollToInitialTime(animated: false)
             updateHeaderPool(forceReconfigure: true)
@@ -634,20 +751,24 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
 
         syncDrawingProperties()
 
-        if forceCardSync || widthChanged || dayWidthChanged {
+        if hourHeightChanged || forceCardSync || widthChanged || dayWidthChanged {
             updateHeaderPool(forceReconfigure: false)
-            repositionMountedCards(forceRootViewUpdate: true)
+            repositionMountedCards(forceRootViewUpdate: forceCardSync || widthChanged || dayWidthChanged)
         }
     }
 
     private func syncDrawingProperties() {
+        let axisChanged = timeAxisView.hourHeight != hourHeight
+            || timeAxisView.verticalOffset != scrollView.contentOffset.y
+            || timeAxisView.showCurrentTimeBadge != isTodayVisible
+            || timeAxisView.calendar != calendar
         timeAxisView.startHour = startHour
         timeAxisView.endHour = endHour
         timeAxisView.hourHeight = hourHeight
         timeAxisView.verticalOffset = scrollView.contentOffset.y
         timeAxisView.calendar = calendar
         timeAxisView.showCurrentTimeBadge = isTodayVisible
-        timeAxisView.setNeedsDisplay()
+        if axisChanged { timeAxisView.setNeedsDisplay() }
 
         gridCanvasView.startHour = startHour
         gridCanvasView.endHour = endHour
@@ -658,7 +779,6 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
         gridCanvasView.totalColumnCount = totalVirtualColumns
         gridCanvasView.todayColumnIndexes = [todayColumnIndex]
         gridCanvasView.calendar = calendar
-        gridCanvasView.setNeedsDisplay()
     }
 
     private func snapContentOffsetToCenterWithoutAnimation() {
@@ -672,7 +792,6 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
             headerTrackView.frame.origin.x = -targetX
             allDayTrackView.frame.origin.x = -targetX
             gridCanvasView.horizontalOffset = targetX
-            gridCanvasView.setNeedsDisplay()
         }
         isRecenteringHorizontal = false
     }
@@ -686,6 +805,9 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
 
         guard let newOrigin = calendar.date(byAdding: .day, value: colDelta, to: originDay) else { return }
         originDay = calendar.startOfDay(for: newOrigin)
+        columnDateCache = Dictionary(uniqueKeysWithValues: columnDateCache.map { ($0.key - colDelta, $0.value) })
+        if let today = cachedTodayColumnIndex { cachedTodayColumnIndex = today - colDelta }
+        lastHeaderDesiredRange = nil
 
         let deltaX = CGFloat(colDelta) * colWidth
         isRecenteringHorizontal = true
@@ -706,17 +828,10 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
             }
             headerColumnPool = newHeaderPool
 
-            var newAllDay: [Int: UIView] = [:]
-            newAllDay.reserveCapacity(allDayColumnContainers.count)
-            for (colIndex, container) in allDayColumnContainers {
-                let shifted = colIndex - colDelta
-                container.frame.origin.x -= deltaX
-                newAllDay[shifted] = container
-            }
-            allDayColumnContainers = newAllDay
-            for host in allDayHostControllers {
-                host.view.frame.origin.x -= deltaX
-            }
+            for pill in mountedAllDayPills.values { pill.frame.origin.x -= deltaX }
+            for overflow in mountedAllDayOverflows.values { overflow.frame.origin.x -= deltaX }
+            mountedAllDayOverflows = Dictionary(uniqueKeysWithValues: mountedAllDayOverflows.map { ($0.key - colDelta, $0.value) })
+            updateAllDaySeparators()
             if let oldRange = lastHydratedAllDayRange {
                 lastHydratedAllDayRange = (oldRange.lowerBound - colDelta)..<(oldRange.upperBound - colDelta)
             }
@@ -734,11 +849,10 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
                 )
             }
             mountedCards = newMounted
-            mountedColumnIndexes = Set(mountedColumnIndexes.map { $0 - colDelta })
+            rollingHydrator.shiftOffsets(by: -colDelta)
 
             gridCanvasView.horizontalOffset = nextOffset.x
             gridCanvasView.todayColumnIndexes = [todayColumnIndex]
-            gridCanvasView.setNeedsDisplay()
         }
         isRecenteringHorizontal = false
     }
@@ -753,8 +867,8 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
             containsToday: isTodayVisible,
             calendar: calendar
         )
-        let maxY = max(0, scrollView.contentSize.height - scrollView.bounds.height + scrollView.adjustedContentInset.bottom)
-        let clampedY = max(-scrollView.adjustedContentInset.top, min(maxY, CGFloat(rawY)))
+        let bounds = verticalOffsetBounds
+        let clampedY = max(bounds.minY, min(bounds.maxY, CGFloat(rawY)))
         scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: clampedY), animated: animated)
         syncDrawingProperties()
     }
@@ -778,6 +892,9 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
         let desiredRange = lower..<upper
         let colWidth = dayWidth
         let todayCol = todayColumnIndex
+        if desiredRange == lastHeaderDesiredRange && abs(colWidth - lastHeaderColWidth) < 0.01 && !forceReconfigure { return }
+        lastHeaderDesiredRange = desiredRange
+        lastHeaderColWidth = colWidth
 
         for (colIndex, view) in headerColumnPool where !desiredRange.contains(colIndex) {
             view.isHidden = true
@@ -823,13 +940,11 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
             dayText = shortWeekdayLabel(for: day)
         }
         let dayNum = "\(calendar.component(.day, from: day))"
-        let accessibleDate = day.formatted(
-            Date.FormatStyle(date: .complete, time: .omitted).locale(language.locale)
-        )
+        let locale = language.locale
         colView.configure(
             weekdayText: dayText,
             dayNumberText: dayNum,
-            accessibleLabel: accessibleDate,
+            accessibleLabel: { day.formatted(Date.FormatStyle(date: .complete, time: .omitted).locale(locale)) },
             singleDayMode: visibleCount == 1,
             isToday: isToday,
             isSelected: isSelected,
@@ -840,19 +955,62 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
         }
     }
 
-    private func clearAllDayStrip() {
-        allDayHostControllers.forEach { controller in
-            controller.willMove(toParent: nil)
-            controller.view.removeFromSuperview()
-            controller.removeFromParent()
+    private func recycleAllDayPill(_ pill: IOSNativeAllDayPillView) {
+        pill.prepareForReuse()
+        if reusableAllDayPillPool.count < maxReusableAllDayPillPool {
+            reusableAllDayPillPool.append(pill)
+        } else {
+            pill.removeFromSuperview()
         }
-        allDayHostControllers.removeAll(keepingCapacity: true)
-        allDayColumnContainers.values.forEach { $0.removeFromSuperview() }
-        allDayColumnContainers.removeAll(keepingCapacity: true)
+    }
+
+    private func recycleAllDayOverflow(_ button: IOSNativeAllDayOverflowButton) {
+        button.prepareForReuse()
+        if reusableAllDayOverflowPool.count < maxReusableAllDayOverflowPool {
+            reusableAllDayOverflowPool.append(button)
+        } else {
+            button.removeFromSuperview()
+        }
+    }
+
+    private func clearAllDayStrip() {
+        for pill in mountedAllDayPills.values {
+            recycleAllDayPill(pill)
+        }
+        for button in mountedAllDayOverflows.values {
+            recycleAllDayOverflow(button)
+        }
+        mountedAllDayPills.removeAll(keepingCapacity: true)
+        mountedAllDayOverflows.removeAll(keepingCapacity: true)
         lastHydratedAllDayRange = nil
         lastRenderedAllDaySpans = nil
     }
 
+    private func updateAllDaySeparators() {
+        let width = max(1, dayWidth)
+        let scale = max(1, view.traitCollection.displayScale)
+        let first = max(0, Int(floor(scrollView.contentOffset.x / width)))
+        let last = min(totalVirtualColumns, Int(ceil((scrollView.contentOffset.x + allDayClipView.bounds.width) / width)))
+        let count = max(0, last - first + 1)
+        let separatorCGColor = cachedAllDaySeparatorCGColor
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        while allDaySeparatorLayers.count < count {
+            let separator = CALayer()
+            separator.backgroundColor = separatorCGColor
+            allDayClipView.layer.insertSublayer(separator, at: 0)
+            allDaySeparatorLayers.append(separator)
+        }
+        for (index, separator) in allDaySeparatorLayers.enumerated() {
+            separator.isHidden = index >= count
+            if index < count {
+                separator.backgroundColor = separatorCGColor
+                let x = CGFloat(first + index) * width - scrollView.contentOffset.x
+                separator.frame = CGRect(x: (x * scale).rounded() / scale, y: 0, width: 1 / scale, height: allDayClipView.bounds.height)
+            }
+        }
+        CATransaction.commit()
+    }
     private func allDayTargetRange(for visible: Range<Int>) -> Range<Int> {
         let lower = max(0, visible.lowerBound - allDayOverscan)
         let upper = min(totalVirtualColumns, visible.upperBound + allDayOverscan)
@@ -878,7 +1036,7 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
             visibleStartDay: visibleStartDay,
             visibleCount: range.count,
             courseAllDayByOffset: courseAllDayByOffset,
-            calendarEvents: calendarEvents,
+            allDayIndex: allDayIndex,
             calendar: calendar
         )
         let colWidth = dayWidth
@@ -906,7 +1064,6 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
             return
         }
 
-        clearAllDayStrip()
         lastHydratedAllDayRange = range
         lastRenderedAllDaySpans = spans
         lastAllDayWidth = colWidth
@@ -916,71 +1073,29 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
         let directlyRenderedLanes = hasOverflow ? (maxVisibleLanes - 1) : totalMaxLaneCount
         currentAllDayHeight = newHeight
 
-        let hairline = 1 / max(1, view.traitCollection.displayScale)
-
-        // Vẽ đường phân cách cột mảnh để người dùng dễ chạm đúng ô ngày tạo sự kiện cả ngày.
-        for colIndex in range {
-            let colContainer = UIView(frame: CGRect(
-                x: CGFloat(colIndex) * colWidth,
-                y: 0,
-                width: colWidth,
-                height: newHeight
-            ))
-            colContainer.isUserInteractionEnabled = false
-            let separator = UIView(frame: CGRect(x: 0, y: 0, width: hairline, height: newHeight))
-            separator.backgroundColor = UIColor.label.withAlphaComponent(0.07)
-            separator.autoresizingMask = [.flexibleHeight]
-            colContainer.addSubview(separator)
-            allDayTrackView.addSubview(colContainer)
-            allDayColumnContainers[colIndex] = colContainer
+        let desiredIDs = Set(spans.filter { $0.lane < directlyRenderedLanes }.map(\.id))
+        for (id, pill) in mountedAllDayPills where !desiredIDs.contains(id) {
+            recycleAllDayPill(pill)
+            mountedAllDayPills.removeValue(forKey: id)
         }
-
         for span in spans where span.lane < directlyRenderedLanes {
             let x = CGFloat(range.lowerBound + span.startOffset) * colWidth + 2
             let width = max(14, CGFloat(span.columnSpan) * colWidth - 4)
             let y: CGFloat = 3 + CGFloat(span.lane) * rowStep
 
-            switch span.payload {
-            case .calendarEvent(let calEvent):
-                let pill = IOSCalendarAllDaySpanPillView(
-                    event: calEvent,
-                    continuesBefore: span.continuesBefore,
-                    continuesAfter: span.continuesAfter,
-                    onSelect: { [weak self] in
-                        self?.onSelectCalendarAllDayEvent?(calEvent)
-                    }
-                )
-                let host = UIHostingController(rootView: pill)
-                host.view.backgroundColor = .clear
-                host.safeAreaRegions = []
-                host.view.frame = CGRect(x: x, y: y, width: width, height: rowHeight)
-                addChild(host)
-                allDayTrackView.addSubview(host.view)
-                host.didMove(toParent: self)
-                allDayHostControllers.append(host)
-
-            case .courseEvent(let item):
-                let menuBuilder = self.contextMenuBuilder
-                let pill = IOSAllDayPillView(
-                    item: item,
-                    onSelect: { [weak self] in
-                        self?.onSelectEvent?(item)
-                    },
-                    contextMenuBuilder: { event in
-                        menuBuilder(event)
-                    }
-                )
-                let host = UIHostingController(rootView: pill)
-                host.view.backgroundColor = .clear
-                host.safeAreaRegions = []
-                host.view.frame = CGRect(x: x, y: y, width: width, height: rowHeight)
-                addChild(host)
-                allDayTrackView.addSubview(host.view)
-                host.didMove(toParent: self)
-                allDayHostControllers.append(host)
-            }
+            let pill = mountedAllDayPills[span.id] ?? reusableAllDayPillPool.popLast() ?? IOSNativeAllDayPillView()
+            if pill.superview == nil { allDayTrackView.addSubview(pill) }
+            pill.frame = CGRect(x: x, y: y, width: width, height: rowHeight)
+            pill.configure(span: span, onSelect: { [weak self] in
+                switch span.payload {
+                case .calendarEvent(let event): self?.onSelectCalendarAllDayEvent?(event)
+                case .courseEvent(let event): self?.onSelectEvent?(event)
+                }
+            }, menuProvider: { [weak self] item in self?.nativeContextMenuProvider(item) ?? UIMenu() })
+            mountedAllDayPills[span.id] = pill
         }
 
+        var desiredOverflows: Set<Int> = []
         if hasOverflow {
             let overflowSpans = spans.filter { $0.lane >= directlyRenderedLanes }
             let groupedByStart = Dictionary(grouping: overflowSpans, by: \.startOffset)
@@ -994,31 +1109,20 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
                     if case .courseEvent(let ev) = span.payload { return ev }
                     return nil
                 }
-                let overflowView = IOSAllDayOverflowMenuView(
-                    calendarItems: calItems,
-                    courseItems: courseItems,
-                    language: language,
-                    onSelectCalendarEvent: { [weak self] ev in
-                        self?.onSelectCalendarAllDayEvent?(ev)
-                    },
-                    onSelectCourseEvent: { [weak self] item in
-                        self?.onSelectEvent?(item)
-                    }
-                )
-                let host = UIHostingController(rootView: overflowView)
-                host.view.backgroundColor = .clear
-                host.safeAreaRegions = []
-                host.view.frame = CGRect(
-                    x: CGFloat(range.lowerBound + localStart) * colWidth + 2,
-                    y: overflowY,
-                    width: max(18, colWidth - 4),
-                    height: rowHeight
-                )
-                addChild(host)
-                allDayTrackView.addSubview(host.view)
-                host.didMove(toParent: self)
-                allDayHostControllers.append(host)
+                let offset = range.lowerBound + localStart
+                desiredOverflows.insert(offset)
+                let button = mountedAllDayOverflows[offset] ?? reusableAllDayOverflowPool.popLast() ?? IOSNativeAllDayOverflowButton()
+                if button.superview == nil { allDayTrackView.addSubview(button) }
+                button.frame = CGRect(x: CGFloat(offset) * colWidth + 2, y: overflowY, width: max(18, colWidth - 4), height: rowHeight)
+                button.configure(calendarItems: calItems, courseItems: courseItems, language: language,
+                    onCalendar: { [weak self] in self?.onSelectCalendarAllDayEvent?($0) },
+                    onCourse: { [weak self] in self?.onSelectEvent?($0) })
+                mountedAllDayOverflows[offset] = button
             }
+        }
+        for (offset, button) in mountedAllDayOverflows where !desiredOverflows.contains(offset) {
+            recycleAllDayOverflow(button)
+            mountedAllDayOverflows.removeValue(forKey: offset)
         }
 
         if heightChanged {
@@ -1029,79 +1133,97 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
     // MARK: - Scroll-First, Load-After Event Card Hydration
 
     private func cancelHydration() {
-        hydrationGeneration &+= 1
-        hydrationDebounceTask?.cancel()
-        hydrationDebounceTask = nil
-        hydrationTask?.cancel()
-        hydrationTask = nil
+        hydrationDisplayLink?.invalidate()
+        hydrationDisplayLink = nil
+        hydrationDisplayLinkProxy = nil
+        needsIdleHydration = false
     }
 
     private func scheduleHydration(immediate: Bool) {
-        cancelHydration()
-        let generation = hydrationGeneration
-        if immediate {
-            hydrationTask = Task { @MainActor [weak self] in
-                await self?.runHydrationPipeline(generation: generation)
-            }
-        } else {
-            hydrationDebounceTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .milliseconds(80))
-                guard let self, !Task.isCancelled, self.hydrationGeneration == generation else { return }
-                self.hydrationDebounceTask = nil
-                await self.runHydrationPipeline(generation: generation)
-            }
-        }
+        needsIdleHydration = true
+        enqueueHydration(direction: lastHydrationDirection)
     }
 
-    private func runHydrationPipeline(generation: UInt64) async {
-        guard !Task.isCancelled, generation == hydrationGeneration else { return }
+    private func enqueueHydration(direction: Int) {
         let visible = visibleColumnRange
-        let pruneRange = max(0, visible.lowerBound - cardMountOverscan)..<min(totalVirtualColumns, visible.upperBound + cardMountOverscan)
-        mountCards(for: visible, keepingOnly: pruneRange)
-
-        await Task.yield()
-        guard !Task.isCancelled,
-              generation == hydrationGeneration,
-              !scrollView.isDragging,
-              !scrollView.isDecelerating else {
-            return
+        let keep = max(0, visible.lowerBound - cardMountOverscan)..<min(totalVirtualColumns, visible.upperBound + cardMountOverscan)
+        let evicted = rollingHydrator.prune(keeping: keep)
+        for (id, entry) in mountedCards where evicted.contains(entry.columnIndex) || !keep.contains(entry.columnIndex) {
+            recycleCardView(entry.view)
+            mountedCards.removeValue(forKey: id)
         }
-
-        let prefetchRange = max(0, visible.lowerBound - prefetchOverscan)..<min(totalVirtualColumns, visible.upperBound + prefetchOverscan)
-        mountCards(for: prefetchRange, keepingOnly: pruneRange)
-        rebuildAllDayStrip(for: allDayTargetRange(for: visible), allowHeightChange: true)
+        rollingHydrator.enqueueViewport(visible, direction: direction, lookahead: 1)
+        drainHydration()
     }
 
     private func hydrateVisibleAndPrefetch(updateAllDay: Bool) {
-        cancelHydration()
-        let visible = visibleColumnRange
-        let pruneRange = max(0, visible.lowerBound - cardMountOverscan)..<min(totalVirtualColumns, visible.upperBound + cardMountOverscan)
-        mountCards(for: visible, keepingOnly: pruneRange)
-        if updateAllDay {
+        needsIdleHydration = true
+        enqueueHydration(direction: lastHydrationDirection)
+    }
+
+    fileprivate func hydrationFrame() {
+        drainHydration()
+    }
+
+    private func drainHydration() {
+        let deadline = CACurrentMediaTime() + 0.0025
+        let now = Date()
+        var processed = false
+        while (!processed || CACurrentMediaTime() < deadline), let work = rollingHydrator.nextWorkItem() {
+            guard (0..<totalVirtualColumns).contains(work.offset) else {
+                rollingHydrator.recordProgress(offset: work.offset, nextBlockIndex: 0, totalBlocks: 0)
+                continue
+            }
+            let blocks = cachedColumn(forColumnIndex: work.offset).blocks
+            var cursor = work.startBlockIndex
+            while cursor < blocks.count && (!processed || CACurrentMediaTime() < deadline) {
+                let block = blocks[cursor]
+                let frame = frameForBlock(block, columnIndex: work.offset)
+                let isPast = block.event.event.effectiveEndDate < now && !block.event.event.needsAttention(at: now)
+                let card = mountedCards[block.id]?.view ?? dequeueCardView()
+                card.frame = frame
+                configureCardView(card, block: block, blockSize: frame.size, isPastDimmed: isPast)
+                if card.superview == nil { cardsLayer.addSubview(card) }
+                mountedCards[block.id] = MountedCardEntry(view: card, columnIndex: work.offset, block: block, lastBlockSize: frame.size)
+                cursor += 1
+                processed = true
+            }
+            rollingHydrator.recordProgress(offset: work.offset, nextBlockIndex: cursor, totalBlocks: blocks.count)
+            processed = true
+            if cursor < blocks.count { break }
+        }
+        if !rollingHydrator.hasPendingWork && needsIdleHydration && !scrollView.isDragging && !scrollView.isDecelerating {
+            needsIdleHydration = false
+            let visible = visibleColumnRange
+            rollingHydrator.enqueueRange(max(0, visible.lowerBound - prefetchOverscan)..<min(totalVirtualColumns, visible.upperBound + prefetchOverscan))
             rebuildAllDayStrip(for: allDayTargetRange(for: visible), allowHeightChange: true)
         }
-        let generation = hydrationGeneration
-        hydrationTask = Task { @MainActor [weak self] in
-            await Task.yield()
-            guard let self,
-                  !Task.isCancelled,
-                  self.hydrationGeneration == generation,
-                  !self.scrollView.isDragging,
-                  !self.scrollView.isDecelerating else {
-                return
+        if rollingHydrator.hasPendingWork || (needsIdleHydration && !scrollView.isDragging && !scrollView.isDecelerating) {
+            if hydrationDisplayLink == nil {
+                let proxy = IOSHydrationDisplayLinkProxy(onTick: { [weak self] in
+                    self?.hydrationFrame()
+                })
+                hydrationDisplayLinkProxy = proxy
+                let link = CADisplayLink(target: proxy, selector: #selector(IOSHydrationDisplayLinkProxy.tick(_:)))
+                link.add(to: .main, forMode: .common)
+                hydrationDisplayLink = link
             }
-            let curVisible = self.visibleColumnRange
-            let curPrune = max(0, curVisible.lowerBound - self.cardMountOverscan)..<min(self.totalVirtualColumns, curVisible.upperBound + self.cardMountOverscan)
-            let prefetchRange = max(0, curVisible.lowerBound - self.prefetchOverscan)..<min(self.totalVirtualColumns, curVisible.upperBound + self.prefetchOverscan)
-            self.mountCards(for: prefetchRange, keepingOnly: curPrune)
+        } else {
+            hydrationDisplayLink?.invalidate()
+            hydrationDisplayLink = nil
+            hydrationDisplayLinkProxy = nil
         }
     }
 
     private func recycleCardView(_ view: IOSNativeTimelineCardView) {
         view.prepareForReuse()
-        view.removeFromSuperview()
         if reusableCardPool.count < maxReusableCardPool {
+            view.isHidden = true
+            view.isAccessibilityElement = false
+            view.frame = .zero
             reusableCardPool.append(view)
+        } else {
+            view.removeFromSuperview()
         }
     }
 
@@ -1117,7 +1239,7 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
             recycleCardView(entry.view)
         }
         mountedCards.removeAll(keepingCapacity: true)
-        mountedColumnIndexes.removeAll(keepingCapacity: true)
+        rollingHydrator.reset()
     }
 
     private func configureCardView(_ cardView: IOSNativeTimelineCardView, block: ScheduleTimelineBlock, blockSize: CGSize, isPastDimmed: Bool) {
@@ -1137,39 +1259,10 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
         )
     }
 
-    private func mountCards(for targetRange: Range<Int>, keepingOnly keepRange: Range<Int>) {
-        mountCards(forIndexes: Array(targetRange), keepingOnly: keepRange)
-    }
-
     private func catchUpCardsDuringScroll(direction: Int) {
         let visible = visibleColumnRange
-        let keepRange = max(0, visible.lowerBound - cardMountOverscan)..<min(totalVirtualColumns, visible.upperBound + cardMountOverscan)
-        var candidates: [Int] = []
-        candidates.reserveCapacity(visible.count + 1)
-
-        if direction >= 0 {
-            for col in visible where !mountedColumnIndexes.contains(col) {
-                candidates.append(col)
-            }
-            let lookahead = visible.upperBound
-            if lookahead < totalVirtualColumns && !mountedColumnIndexes.contains(lookahead) {
-                candidates.append(lookahead)
-            }
-        } else {
-            for col in visible.reversed() where !mountedColumnIndexes.contains(col) {
-                candidates.append(col)
-            }
-            let lookahead = visible.lowerBound - 1
-            if lookahead >= 0 && !mountedColumnIndexes.contains(lookahead) {
-                candidates.append(lookahead)
-            }
-        }
-
-        let maxPerFrame = 2
-        let batch = candidates.count > maxPerFrame ? Array(candidates.prefix(maxPerFrame)) : candidates
-        if !batch.isEmpty || mountedColumnIndexes.contains(where: { !keepRange.contains($0) }) {
-            mountCards(forIndexes: batch, keepingOnly: keepRange)
-        }
+        lastHydrationDirection = direction
+        enqueueHydration(direction: direction)
         let needsAllDayCatchUp: Bool
         if let hydrated = lastHydratedAllDayRange {
             needsAllDayCatchUp = visible.lowerBound < hydrated.lowerBound || visible.upperBound > hydrated.upperBound
@@ -1178,49 +1271,6 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
         }
         if needsAllDayCatchUp {
             rebuildAllDayStrip(for: allDayTargetRange(for: visible), allowHeightChange: false)
-        }
-    }
-
-    private func mountCards(forIndexes targetIndexes: [Int], keepingOnly keepRange: Range<Int>) {
-        let now = Date()
-        var removedIDs: [ScheduleTimelineBlock.ID] = []
-        for (id, entry) in mountedCards where !keepRange.contains(entry.columnIndex) {
-            recycleCardView(entry.view)
-            removedIDs.append(id)
-        }
-        for id in removedIDs {
-            mountedCards.removeValue(forKey: id)
-        }
-        mountedColumnIndexes = mountedColumnIndexes.filter { keepRange.contains($0) }
-
-        for colIndex in targetIndexes where !mountedColumnIndexes.contains(colIndex) {
-            let column = cachedColumn(forColumnIndex: colIndex)
-            for block in column.blocks {
-                let frame = frameForBlock(block, columnIndex: colIndex)
-                let isPast = block.event.event.effectiveEndDate < now && !block.event.event.needsAttention(at: now)
-                if let existing = mountedCards[block.id] {
-                    existing.view.frame = frame
-                    configureCardView(existing.view, block: block, blockSize: frame.size, isPastDimmed: isPast)
-                    mountedCards[block.id] = MountedCardEntry(
-                        view: existing.view,
-                        columnIndex: colIndex,
-                        block: block,
-                        lastBlockSize: frame.size
-                    )
-                } else {
-                    let cardView = dequeueCardView()
-                    cardView.frame = frame
-                    configureCardView(cardView, block: block, blockSize: frame.size, isPastDimmed: isPast)
-                    cardsLayer.addSubview(cardView)
-                    mountedCards[block.id] = MountedCardEntry(
-                        view: cardView,
-                        columnIndex: colIndex,
-                        block: block,
-                        lastBlockSize: frame.size
-                    )
-                }
-            }
-            mountedColumnIndexes.insert(colIndex)
         }
     }
 
@@ -1302,6 +1352,14 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
             }
         }
 
+        let bounds = verticalOffsetBounds
+        if bounds.maxY - bounds.minY <= 0.5 && abs(origin.y - bounds.minY) > 0.01 {
+            origin.y = bounds.minY
+            isEnforcingAxisLock = true
+            scrollView.contentOffset.y = origin.y
+            isEnforcingAxisLock = false
+        }
+
         let prevX = lastScrollOrigin.x
         let xChanged = abs(origin.x - prevX) > 0.01
         let yChanged = abs(origin.y - lastScrollOrigin.y) > 0.01
@@ -1311,7 +1369,13 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
         if xChanged {
             headerTrackView.frame.origin.x = -origin.x
             allDayTrackView.frame.origin.x = -origin.x
+            updateAllDaySeparators()
             gridCanvasView.horizontalOffset = origin.x
+            let showBadge = isTodayVisible
+            if timeAxisView.showCurrentTimeBadge != showBadge {
+                timeAxisView.showCurrentTimeBadge = showBadge
+                timeAxisView.setNeedsDisplay()
+            }
             updateHeaderPool(forceReconfigure: false)
             if scrollView.isDragging && !scrollView.isDecelerating {
                 invisibleRecenterIfNeeded(forceThreshold: recenterDragThreshold)
@@ -1324,7 +1388,6 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
             timeAxisView.setNeedsDisplay()
             gridCanvasView.verticalOffset = origin.y
         }
-        gridCanvasView.setNeedsDisplay()
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
@@ -1350,6 +1413,10 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
         switch activeScrollAxis {
         case .vertical:
             targetContentOffset.pointee.x = dragStartOffset.x
+            let bounds = verticalOffsetBounds
+            if bounds.maxY - bounds.minY <= 0.5 {
+                targetContentOffset.pointee.y = bounds.minY
+            }
             return
         case .horizontal:
             targetContentOffset.pointee.y = dragStartOffset.y
@@ -1393,8 +1460,11 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
         let settledAxis = activeScrollAxis
         activeScrollAxis = nil
         let visible = visibleColumnRange
-        let needsHydration = visible.contains(where: { !mountedColumnIndexes.contains($0) })
-            || lastHydratedAllDayRange != visible
+        let allDayContainsVisible = lastHydratedAllDayRange.map {
+            $0.lowerBound <= visible.lowerBound && $0.upperBound >= visible.upperBound
+        } ?? false
+        let needsHydration = !rollingHydrator.isRangeComplete(visible)
+            || !allDayContainsVisible
         if settledAxis == .horizontal || settledAxis == nil {
             invisibleRecenterIfNeeded(forceThreshold: recenterIdleThreshold)
             let colWidth = max(1, dayWidth)
@@ -1411,27 +1481,32 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
     // MARK: - Gestures
 
     @objc private func handleDoubleTapResetZoom() {
-        let viewportMidY = scrollView.bounds.height * 0.5
+        let visibleMidY = scrollView.adjustedContentInset.top + visibleViewportHeight * 0.5
         let newHeight = defaultHourHeight
         let oldHeight = hourHeight
         guard abs(newHeight - oldHeight) > 0.1 else { return }
 
         let targetOffsetY = ScheduleTimelineEngine.anchoredZoomOffset(
             currentOffsetY: Double(scrollView.contentOffset.y),
-            anchorViewportY: Double(viewportMidY),
+            anchorViewportY: Double(visibleMidY),
             gridTopInset: Double(gridTopInset),
             oldHourHeight: Double(oldHeight),
             newHourHeight: Double(newHeight),
-            contentHeight: Double(gridTopInset + CGFloat(totalHours) * newHeight + gridBottomInset),
+            contentHeight: Double(resolvedContentHeight(for: newHeight)),
             viewportHeight: Double(scrollView.bounds.height),
             topContentInset: Double(scrollView.adjustedContentInset.top),
             bottomContentInset: Double(scrollView.adjustedContentInset.bottom)
         )
 
-        UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut]) {
+        UIView.performWithoutAnimation {
             self.hourHeight = newHeight
             self.layoutContainers(forceCardSync: false)
-            self.scrollView.setContentOffset(CGPoint(x: self.scrollView.contentOffset.x, y: CGFloat(targetOffsetY)), animated: false)
+            let bounds = self.verticalOffsetBounds
+            let clampedY = max(bounds.minY, min(bounds.maxY, CGFloat(targetOffsetY)))
+            self.scrollView.setContentOffset(CGPoint(x: self.scrollView.contentOffset.x, y: clampedY), animated: false)
+            self.repositionMountedCards(forceRootViewUpdate: false)
+            self.syncDrawingProperties()
+            self.wasAtMinimumZoom = abs(newHeight - self.effectiveMinHourHeight) <= 0.5
         }
         dragStartOffset = scrollView.contentOffset
         onCommitHourHeight?(Double(newHeight))
@@ -1440,6 +1515,7 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
     @objc private func handlePinch(_ recognizer: UIPinchGestureRecognizer) {
         switch recognizer.state {
         case .began:
+            isPinching = true
             pinchBaseHourHeight = hourHeight
             scrollView.panGestureRecognizer.isEnabled = false
         case .changed:
@@ -1447,8 +1523,9 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
             let oldHeight = hourHeight
             guard abs(newHeight - oldHeight) >= 0.05 else { return }
 
-            let pinchViewportY = recognizer.location(in: scrollView).y - scrollView.contentOffset.y
-            let newContentHeight = max(scrollView.bounds.height, gridTopInset + CGFloat(totalHours) * newHeight + gridBottomInset)
+            let pinchY = recognizer.location(in: scrollView).y - scrollView.contentOffset.y
+            let pinchViewportY = max(scrollView.adjustedContentInset.top, min(scrollView.bounds.height - scrollView.adjustedContentInset.bottom, pinchY))
+            let newContentHeight = resolvedContentHeight(for: newHeight)
             let targetOffsetY = ScheduleTimelineEngine.anchoredZoomOffset(
                 currentOffsetY: Double(scrollView.contentOffset.y),
                 anchorViewportY: Double(pinchViewportY),
@@ -1477,6 +1554,8 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
                 syncDrawingProperties()
             }
         case .ended, .cancelled, .failed:
+            isPinching = false
+            wasAtMinimumZoom = abs(hourHeight - effectiveMinHourHeight) <= 0.5
             scrollView.panGestureRecognizer.isEnabled = true
             lastScrollOrigin = scrollView.contentOffset
             dragStartOffset = scrollView.contentOffset
@@ -1488,11 +1567,15 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
 
     @objc private func handleEmptySlotTap(_ recognizer: UITapGestureRecognizer) {
         guard canAddEvent, recognizer.state == .ended else { return }
+        let viewportY = recognizer.location(in: bodyContainer).y
+        guard viewportY >= scrollView.adjustedContentInset.top,
+              viewportY < scrollView.bounds.height - scrollView.adjustedContentInset.bottom else { return }
         let point = recognizer.location(in: cardsLayer)
         let colIndex = Int(floor(point.x / max(1, dayWidth)))
         guard colIndex >= 0, colIndex < totalVirtualColumns else { return }
 
         let yInGrid = point.y - gridTopInset
+        guard yInGrid >= 0, yInGrid < CGFloat(totalHours) * hourHeight else { return }
         let tappedDate = ScheduleTimelineEngine.dateForTap(
             yOffset: Double(yInGrid),
             hourHeight: Double(hourHeight),
@@ -1517,7 +1600,10 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
         if gestureRecognizer is UITapGestureRecognizer {
             if gestureRecognizer.view === allDayTrackView {
                 let point = touch.location(in: allDayTrackView)
-                for host in allDayHostControllers where host.view.frame.contains(point) {
+                if mountedAllDayPills.values.contains(where: { !$0.isHidden && $0.frame.contains(point) }) {
+                    return false
+                }
+                if mountedAllDayOverflows.values.contains(where: { !$0.isHidden && $0.frame.contains(point) }) {
                     return false
                 }
                 return true
@@ -1537,147 +1623,205 @@ final class IOSTimelineViewController<MenuContent: View>: UIViewController, UISc
     }
 }
 
-private struct IOSAllDayPillView<MenuContent: View>: View {
-    let item: AcademicEventWithCourse
-    let onSelect: () -> Void
-    @ViewBuilder let contextMenuBuilder: (AcademicEventWithCourse) -> MenuContent
+@MainActor
+private final class IOSHydrationDisplayLinkProxy: NSObject {
+    private let onTick: () -> Void
+    init(onTick: @escaping () -> Void) { self.onTick = onTick }
+    @objc func tick(_ displayLink: CADisplayLink) { onTick() }
+}
 
-    @Environment(\.colorScheme) private var colorScheme
+@MainActor
+private final class IOSNativeAllDayPillView: UIView, UIContextMenuInteractionDelegate {
+    private let title = UILabel()
+    private let symbol = UIImageView()
+    private let dot = UIView()
+    private let accent = UIView()
+    private let shape = CAShapeLayer()
+    private let border = CAShapeLayer()
+    private var span: TimelineAllDaySpanItem?
+    private var onSelect: (() -> Void)?
+    private var menuProvider: ((AcademicEventWithCourse) -> UIMenu)?
+    private var lastMaskSize = CGSize.zero
+    private var lastBefore = false
+    private var lastAfter = false
 
-    private var isPastDimmed: Bool {
-        item.event.effectiveEndDate < Date() && !item.event.needsAttention()
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        clipsToBounds = true
+        layer.mask = shape
+        layer.addSublayer(border)
+        border.fillColor = UIColor.clear.cgColor
+        [accent, symbol, dot, title].forEach {
+            $0.isUserInteractionEnabled = false
+            $0.isAccessibilityElement = false
+            addSubview($0)
+        }
+        title.font = .systemFont(ofSize: 11, weight: .semibold)
+        title.textColor = .label
+        title.lineBreakMode = .byTruncatingTail
+        symbol.contentMode = .scaleAspectFit
+        symbol.image = UIImage(systemName: "calendar.badge.clock", withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .semibold))
+        dot.layer.cornerRadius = 2.5
+        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
+        addInteraction(UIContextMenuInteraction(delegate: self))
+        accessibilityTraits = .button
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: IOSNativeAllDayPillView, _) in self.applyColors() }
+    }
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func prepareForReuse() {
+        span = nil
+        onSelect = nil
+        menuProvider = nil
+        accessibilityLabel = nil
+        isHidden = true
+        isAccessibilityElement = false
+        frame = .zero
+        alpha = 1
     }
 
-    var body: some View {
-        let tint = DashboardUI.color(for: item.event.kind)
-        Button(action: onSelect) {
-            HStack(spacing: 4) {
-                Rectangle()
-                    .fill(tint.opacity(isPastDimmed ? 0.72 : 1))
-                    .frame(width: 3)
-                Text(item.event.title)
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(.primary.opacity(isPastDimmed ? 0.76 : 1))
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background {
-                ZStack {
-                    Color(uiColor: .systemBackground)
-                    tint.opacity((colorScheme == .dark ? 0.18 : 0.10) * (isPastDimmed ? 0.72 : 1))
-                }
-                .clipShape(.rect(cornerRadius: 6))
-            }
+    func configure(span: TimelineAllDaySpanItem, onSelect: @escaping () -> Void, menuProvider: @escaping (AcademicEventWithCourse) -> UIMenu) {
+        self.span = span
+        self.onSelect = onSelect
+        self.menuProvider = menuProvider
+        isHidden = false
+        isAccessibilityElement = true
+        switch span.payload {
+        case .calendarEvent(let event):
+            title.text = event.title
+            symbol.isHidden = !event.isHoliday
+            dot.isHidden = event.isHoliday
+            accent.isHidden = true
+            alpha = 1
+        case .courseEvent(let item):
+            title.text = item.event.title
+            symbol.isHidden = true
+            dot.isHidden = true
+            accent.isHidden = span.continuesBefore
+            alpha = item.event.effectiveEndDate < Date() && !item.event.needsAttention() ? 0.76 : 1
         }
-        .buttonStyle(.plain)
-        .contextMenu {
-            contextMenuBuilder(item)
+        accessibilityLabel = title.text
+        applyColors()
+        setNeedsLayout()
+    }
+
+    private func applyColors() {
+        guard let span else { return }
+        let tint: UIColor
+        let calendarEvent: Bool
+        switch span.payload {
+        case .calendarEvent(let event): tint = UIColor(hex: event.colorHex); calendarEvent = true
+        case .courseEvent(let event): tint = IOSNativeTimelineCardView.kindUIColor(for: event.event.kind); calendarEvent = false
         }
+        let isDarkNow = traitCollection.userInterfaceStyle == .dark
+        backgroundColor = UIColor { traits in
+            let isDark = traits.userInterfaceStyle == .dark
+            let base = UIColor.systemBackground.resolvedColor(with: traits)
+            let overlay = tint.resolvedColor(with: traits)
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            var br: CGFloat = 0, bg: CGFloat = 0, bb: CGFloat = 0, ba: CGFloat = 0
+            overlay.getRed(&r, green: &g, blue: &b, alpha: &a)
+            base.getRed(&br, green: &bg, blue: &bb, alpha: &ba)
+            let opacity: CGFloat = calendarEvent ? (isDark ? 0.24 : 0.14) : (isDark ? 0.18 : 0.10)
+            return UIColor(red: br * (1-opacity) + r * opacity, green: bg * (1-opacity) + g * opacity, blue: bb * (1-opacity) + b * opacity, alpha: 1)
+        }
+        accent.backgroundColor = tint
+        dot.backgroundColor = tint
+        symbol.tintColor = tint
+        border.strokeColor = tint.withAlphaComponent(isDarkNow ? 0.55 : 0.35).resolvedColor(with: traitCollection).cgColor
+        border.lineWidth = calendarEvent ? 0.75 : 0
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard let span else { return }
+        if bounds.size != lastMaskSize || span.continuesBefore != lastBefore || span.continuesAfter != lastAfter {
+            lastMaskSize = bounds.size
+            lastBefore = span.continuesBefore
+            lastAfter = span.continuesAfter
+            let l: CGFloat = span.continuesBefore ? 2 : 5
+            let r: CGFloat = span.continuesAfter ? 2 : 5
+            let b = bounds
+            let path = UIBezierPath()
+            path.move(to: CGPoint(x: l, y: 0))
+            path.addLine(to: CGPoint(x: b.width-r, y: 0))
+            path.addQuadCurve(to: CGPoint(x: b.width, y: r), controlPoint: CGPoint(x: b.width, y: 0))
+            path.addLine(to: CGPoint(x: b.width, y: b.height-r))
+            path.addQuadCurve(to: CGPoint(x: b.width-r, y: b.height), controlPoint: CGPoint(x: b.width, y: b.height))
+            path.addLine(to: CGPoint(x: l, y: b.height))
+            path.addQuadCurve(to: CGPoint(x: 0, y: b.height-l), controlPoint: CGPoint(x: 0, y: b.height))
+            path.addLine(to: CGPoint(x: 0, y: l))
+            path.addQuadCurve(to: CGPoint(x: l, y: 0), controlPoint: .zero)
+            path.close()
+            shape.path = path.cgPath
+            border.path = path.cgPath
+        }
+        accent.frame = CGRect(x: 0, y: 0, width: 3, height: bounds.height)
+        symbol.frame = CGRect(x: 6, y: (bounds.height-11)/2, width: 11, height: 11)
+        dot.frame = CGRect(x: 6, y: (bounds.height-5)/2, width: 5, height: 5)
+        let x: CGFloat = !symbol.isHidden ? 21 : (!dot.isHidden ? 15 : 7)
+        title.frame = CGRect(x: x, y: 0, width: max(0, bounds.width-x-5), height: bounds.height)
+    }
+    @objc private func tapped() { onSelect?() }
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+        guard let span, case .courseEvent(let item) = span.payload, let menuProvider else { return nil }
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in menuProvider(item) }
     }
 }
 
-private struct IOSCalendarAllDaySpanPillView: View {
-    let event: CalendarAllDayEvent
-    let continuesBefore: Bool
-    let continuesAfter: Bool
-    let onSelect: () -> Void
+@MainActor
+private final class IOSNativeAllDayOverflowButton: UIButton {
+    func prepareForReuse() {
+        menu = nil
+        accessibilityLabel = nil
+        isHidden = true
+        isAccessibilityElement = false
+        frame = .zero
+    }
 
-    @Environment(\.colorScheme) private var colorScheme
+    func configure(calendarItems: [CalendarAllDayEvent], courseItems: [AcademicEventWithCourse], language: AppLanguage,
+                   onCalendar: @escaping (CalendarAllDayEvent) -> Void, onCourse: @escaping (AcademicEventWithCourse) -> Void) {
+        let count = calendarItems.count + courseItems.count
+        isHidden = false
+        isAccessibilityElement = true
+        showsMenuAsPrimaryAction = true
 
-    var body: some View {
-        let tint = Color(hex: event.colorHex)
-        let leadingRadius: CGFloat = continuesBefore ? 2 : 5
-        let trailingRadius: CGFloat = continuesAfter ? 2 : 5
-        let shape = UnevenRoundedRectangle(
-            topLeadingRadius: leadingRadius,
-            bottomLeadingRadius: leadingRadius,
-            bottomTrailingRadius: trailingRadius,
-            topTrailingRadius: trailingRadius,
-            style: .continuous
-        )
-        Button(action: onSelect) {
-            HStack(spacing: 4) {
-                if event.isHoliday {
-                    Image(systemName: "calendar.badge.clock")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(tint)
-                } else {
-                    Circle()
-                        .fill(tint)
-                        .frame(width: 5, height: 5)
-                }
-                Text(event.title)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
+        var config = UIButton.Configuration.plain()
+        config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 6, bottom: 0, trailing: 6)
+        config.titleAlignment = .leading
+        var titleAttr = AttributedString(language.pick("+\(count) thêm", "+\(count) more"))
+        titleAttr.font = .systemFont(ofSize: 11, weight: .semibold)
+        titleAttr.foregroundColor = .secondaryLabel
+        config.attributedTitle = titleAttr
+        config.background.backgroundColor = .tertiarySystemFill
+        config.background.cornerRadius = 4
+        configuration = config
+        contentHorizontalAlignment = .leading
+
+        accessibilityLabel = language.pick("Còn \(count) sự kiện cả ngày", "\(count) more all-day events")
+        menu = UIMenu(children: [UIDeferredMenuElement.uncached { completion in
+            let calendarActions = calendarItems.map { item in
+                UIAction(title: item.title, image: item.isHoliday ? UIImage(systemName: "calendar.badge.clock") : nil) { _ in onCalendar(item) }
             }
-            .padding(.horizontal, 6)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background {
-                ZStack {
-                    Color(uiColor: .systemBackground)
-                    tint.opacity(colorScheme == .dark ? 0.24 : 0.14)
-                }
-                .clipShape(shape)
-            }
-            .overlay {
-                shape.strokeBorder(tint.opacity(colorScheme == .dark ? 0.55 : 0.35), lineWidth: 0.75)
-            }
-        }
-        .buttonStyle(.plain)
+            let courseActions = courseItems.map { item in UIAction(title: item.event.title) { _ in onCourse(item) } }
+            completion(calendarActions + courseActions)
+        }])
     }
 }
 
-private struct IOSAllDayOverflowMenuView: View {
-    let calendarItems: [CalendarAllDayEvent]
-    let courseItems: [AcademicEventWithCourse]
-    let language: AppLanguage
-    let onSelectCalendarEvent: (CalendarAllDayEvent) -> Void
-    let onSelectCourseEvent: (AcademicEventWithCourse) -> Void
-
-    private var totalCount: Int {
-        calendarItems.count + courseItems.count
-    }
-
-    var body: some View {
-        Menu {
-            ForEach(calendarItems) { ev in
-                Button {
-                    onSelectCalendarEvent(ev)
-                } label: {
-                    if ev.isHoliday {
-                        Label(ev.title, systemImage: "calendar.badge.clock")
-                    } else {
-                        Text(ev.title)
-                    }
-                }
-            }
-            if !calendarItems.isEmpty && !courseItems.isEmpty {
-                Divider()
-            }
-            ForEach(courseItems) { item in
-                Button(item.event.title) {
-                    onSelectCourseEvent(item)
-                }
-            }
-        } label: {
-            Text(language.pick("+\(totalCount) thêm", "+\(totalCount) more"))
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .padding(.horizontal, 6)
-                .background(Color(uiColor: .tertiarySystemFill), in: .rect(cornerRadius: 4))
-        }
-        .accessibilityLabel(language.pick("Còn \(totalCount) sự kiện cả ngày", "\(totalCount) more all-day events"))
+@MainActor
+private final class IOSTimelineHeaderButton: UIButton {
+    var labelProvider: (() -> String)?
+    override var accessibilityLabel: String? {
+        get { labelProvider?() }
+        set { }
     }
 }
 
 @MainActor
 private final class IOSTimelineHeaderColumnView: UIView {
-    private let button = UIButton(type: .custom)
-    private let contentStack = UIStackView()
+    private let button = IOSTimelineHeaderButton(type: .custom)
     private let weekdayLabel = UILabel()
     private let dayBadgeContainer = UIView()
     private let dayNumberLabel = UILabel()
@@ -1694,20 +1838,13 @@ private final class IOSTimelineHeaderColumnView: UIView {
     }
 
     private func setup() {
-        contentStack.axis = .horizontal
-        contentStack.alignment = .center
-        contentStack.spacing = 4
-        contentStack.isUserInteractionEnabled = false
-        contentStack.accessibilityElementsHidden = true
-        addSubview(contentStack)
-
         weekdayLabel.font = .systemFont(ofSize: 12, weight: .medium)
         weekdayLabel.isAccessibilityElement = false
-        contentStack.addArrangedSubview(weekdayLabel)
+        addSubview(weekdayLabel)
 
         dayBadgeContainer.layer.cornerRadius = 11
         dayBadgeContainer.layer.cornerCurve = .continuous
-        contentStack.addArrangedSubview(dayBadgeContainer)
+        addSubview(dayBadgeContainer)
 
         dayNumberLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .bold)
         dayNumberLabel.textAlignment = .center
@@ -1722,19 +1859,18 @@ private final class IOSTimelineHeaderColumnView: UIView {
         super.layoutSubviews()
         button.frame = bounds
 
-        let stackSize = contentStack.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
-        contentStack.frame = CGRect(
-            x: max(2, (bounds.width - stackSize.width) / 2),
-            y: (bounds.height - stackSize.height) / 2,
-            width: min(bounds.width - 4, stackSize.width),
-            height: stackSize.height
-        )
+        let badgeWidth: CGFloat = dayBadgeContainer.isHidden ? 0 : 26
+        let labelWidth = min(max(0, bounds.width - 4 - badgeWidth), ceil(weekdayLabel.sizeThatFits(bounds.size).width))
+        let x = max(2, (bounds.width - labelWidth - badgeWidth) / 2)
+        weekdayLabel.frame = CGRect(x: x, y: 0, width: labelWidth, height: bounds.height)
+        dayBadgeContainer.frame = CGRect(x: x + labelWidth + 4, y: (bounds.height - 22) / 2, width: 22, height: 22)
+        dayNumberLabel.frame = dayBadgeContainer.bounds
     }
 
     func configure(
         weekdayText: String,
         dayNumberText: String,
-        accessibleLabel: String,
+        accessibleLabel: @escaping () -> String,
         singleDayMode: Bool,
         isToday: Bool,
         isSelected: Bool,
@@ -1758,16 +1894,9 @@ private final class IOSTimelineHeaderColumnView: UIView {
             dayBadgeContainer.backgroundColor = isToday ? .systemRed : .clear
             dayNumberLabel.textColor = isToday ? .white : (isWeekend ? .secondaryLabel : .label)
 
-            let badgeSize: CGFloat = 22
-            dayBadgeContainer.constraints.forEach { dayBadgeContainer.removeConstraint($0) }
-            NSLayoutConstraint.activate([
-                dayBadgeContainer.widthAnchor.constraint(equalToConstant: badgeSize),
-                dayBadgeContainer.heightAnchor.constraint(equalToConstant: badgeSize)
-            ])
-            dayNumberLabel.frame = CGRect(x: 0, y: 0, width: badgeSize, height: badgeSize)
         }
 
-        button.accessibilityLabel = accessibleLabel
+        button.labelProvider = accessibleLabel
         button.accessibilityTraits = isSelected ? [.button, .selected] : [.button]
         setNeedsLayout()
     }
@@ -1779,6 +1908,9 @@ private final class IOSTimelineHeaderColumnView: UIView {
 
 @MainActor
 private final class IOSTimeAxisDrawingView: UIView {
+    private static let hourLabels = (0...24).map { String(format: "%02d:00", $0) as NSString }
+    private static let labelFont = UIFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+    private static let badgeFont = UIFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .bold)
     var startHour: Int = 0
     var endHour: Int = 24
     var hourHeight: CGFloat = 58
@@ -1797,9 +1929,8 @@ private final class IOSTimeAxisDrawingView: UIView {
             ? ScheduleTimelineEngine.currentTimeMinutes(now: now, startHour: startHour, endHour: endHour, calendar: calendar)
             : nil
 
-        let labelFont = UIFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         let labelAttrs: [NSAttributedString.Key: Any] = [
-            .font: labelFont,
+            .font: Self.labelFont,
             .foregroundColor: UIColor.secondaryLabel
         ]
 
@@ -1817,7 +1948,7 @@ private final class IOSTimeAxisDrawingView: UIView {
             let y = gridTopInset + CGFloat(hour - startHour) * hourHeight - verticalOffset
             guard y >= -12 && y <= rect.height + 12 else { continue }
 
-            let text = String(format: "%02d:00", hour) as NSString
+            let text = Self.hourLabels[hour]
             let size = text.size(withAttributes: labelAttrs)
             let drawRect = CGRect(
                 x: max(2, rect.width - trailingPad - size.width),
@@ -1832,9 +1963,8 @@ private final class IOSTimeAxisDrawingView: UIView {
             let y = gridTopInset + CGFloat(currentMinutes - Double(startHour * 60)) / 60.0 * hourHeight - verticalOffset
             if y >= -10 && y <= rect.height + 10 {
                 let text = ScheduleTimelineEngine.formattedClockTime(now, calendar: calendar) as NSString
-                let badgeFont = UIFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .bold)
                 let badgeAttrs: [NSAttributedString.Key: Any] = [
-                    .font: badgeFont,
+                    .font: Self.badgeFont,
                     .foregroundColor: UIColor.white
                 ]
                 let textSize = text.size(withAttributes: badgeAttrs)
@@ -1864,87 +1994,150 @@ private final class IOSTimeAxisDrawingView: UIView {
 
 @MainActor
 private final class IOSTimelineGridCanvasView: UIView {
-    var startHour: Int = 0
-    var endHour: Int = 24
-    var hourHeight: CGFloat = 58
-    var gridTopInset: CGFloat = 12
-    var dayWidth: CGFloat = 100
-    var horizontalOffset: CGFloat = 0
-    var verticalOffset: CGFloat = 0
-    var totalColumnCount: Int = 17
-    var todayColumnIndexes: [Int] = []
-    var calendar: Calendar = StudentDashboardEngine.hanuCalendar
+    var startHour = 0 { didSet { if oldValue != startHour { updateHorizontal(); updateVerticalLineHeightsIfNeeded() } } }
+    var endHour = 24 { didSet { if oldValue != endHour { updateHorizontal(); updateVerticalLineHeightsIfNeeded() } } }
+    var hourHeight: CGFloat = 58 { didSet { if oldValue != hourHeight { updateHorizontal(); updateTime(); updateVerticalLineHeightsIfNeeded() } } }
+    var gridTopInset: CGFloat = 12 { didSet { if oldValue != gridTopInset { updateHorizontal(); updateTime(); updateVerticalLineHeightsIfNeeded() } } }
+    var dayWidth: CGFloat = 100 { didSet { if oldValue != dayWidth { updateVertical(); updateTime() } } }
+    var horizontalOffset: CGFloat = 0 { didSet { if oldValue != horizontalOffset { updateVertical(); updateTime() } } }
+    var verticalOffset: CGFloat = 0 { didSet { if oldValue != verticalOffset { updateHorizontal(); updateTime(); updateVerticalLineHeightsIfNeeded() } } }
+    var totalColumnCount = 17 { didSet { if oldValue != totalColumnCount { updateVertical() } } }
+    var todayColumnIndexes: [Int] = [] { didSet { if oldValue != todayColumnIndexes { updateTime() } } }
+    var calendar: Calendar = StudentDashboardEngine.hanuCalendar { didSet { if oldValue != calendar { refreshClock() } } }
+    private var cachedCurrentTimeMinutes: Double?
+    private let horizontalLineLayers = (0...24).map { _ in CALayer() }
+    private var verticalLineLayers: [CALayer] = []
+    private let currentTimeFullLineLayer = CALayer()
+    private let currentTimeTodayLineLayer = CALayer()
+    private let currentTimeDotLayer = CALayer()
+    private var previousBounds = CGSize.zero
+    private var lastVerticalLineHeight: CGFloat?
 
-    override func draw(_ rect: CGRect) {
-        guard let ctx = UIGraphicsGetCurrentContext() else { return }
-        UIColor.systemBackground.setFill()
-        ctx.fill(rect)
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        layer.masksToBounds = true
+        horizontalLineLayers.forEach { layer.addSublayer($0) }
+        [currentTimeFullLineLayer, currentTimeTodayLineLayer, currentTimeDotLayer].forEach { layer.addSublayer($0) }
+        currentTimeDotLayer.cornerRadius = 3
+        registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitDisplayScale.self]) { (self: IOSTimelineGridCanvasView, _) in
+            self.refreshColors()
+            self.refreshClock()
+            self.updateHorizontal()
+            self.updateVertical()
+        }
+        refreshColors()
+        refreshClock()
+    }
 
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.size != previousBounds else { return }
+        previousBounds = bounds.size
+        lastVerticalLineHeight = nil
+        updateHorizontal()
+        updateVertical()
+        updateTime()
+    }
+
+    func refreshClock() {
+        cachedCurrentTimeMinutes = ScheduleTimelineEngine.currentTimeMinutes(
+            now: Date(), startHour: startHour, endHour: endHour, calendar: calendar
+        )
+        updateTime()
+    }
+
+    private func refreshColors() {
+        let line = UIColor.label.withAlphaComponent(0.07).resolvedColor(with: traitCollection).cgColor
+        horizontalLineLayers.forEach { $0.backgroundColor = line }
+        verticalLineLayers.forEach { $0.backgroundColor = line }
+        currentTimeFullLineLayer.backgroundColor = UIColor.systemRed.withAlphaComponent(0.24).resolvedColor(with: traitCollection).cgColor
+        currentTimeTodayLineLayer.backgroundColor = UIColor.systemRed.resolvedColor(with: traitCollection).cgColor
+        currentTimeDotLayer.backgroundColor = currentTimeTodayLineLayer.backgroundColor
+    }
+
+    private func updateHorizontal() {
         let scale = max(1, traitCollection.displayScale)
-        let hairline = 1.0 / scale
-        let lineColor = UIColor.label.withAlphaComponent(0.07)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for (index, line) in horizontalLineLayers.enumerated() {
+            let y = gridTopInset + CGFloat(index) * hourHeight - verticalOffset
+            line.frame = CGRect(x: 0, y: (y * scale).rounded() / scale, width: bounds.width, height: 1 / scale)
+            line.isHidden = index > endHour - startHour
+        }
+        CATransaction.commit()
+    }
 
+    private func resolvedVerticalLineHeight(scale: CGFloat) -> CGFloat {
+        let endOfDayY = gridTopInset + CGFloat(max(0, endHour - startHour)) * hourHeight - verticalOffset
+        return (min(bounds.height, max(0, endOfDayY)) * scale).rounded() / scale
+    }
+
+    private func updateVerticalLineHeightsIfNeeded() {
+        let lineHeight = resolvedVerticalLineHeight(scale: max(1, traitCollection.displayScale))
+        guard lastVerticalLineHeight != lineHeight else { return }
+        lastVerticalLineHeight = lineHeight
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for line in verticalLineLayers { line.frame.size.height = lineHeight }
+        CATransaction.commit()
+    }
+
+    private func updateVertical() {
+        let scale = max(1, traitCollection.displayScale)
+        let lineHeight = resolvedVerticalLineHeight(scale: scale)
+        lastVerticalLineHeight = lineHeight
+        let width = max(1, dayWidth)
+        let first = max(0, Int(floor(horizontalOffset / width)))
+        let last = min(totalColumnCount, Int(ceil((horizontalOffset + bounds.width) / width)))
+        let count = max(0, last - first + 1)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        while verticalLineLayers.count < count {
+            let line = CALayer()
+            line.backgroundColor = UIColor.label.withAlphaComponent(0.07).resolvedColor(with: traitCollection).cgColor
+            layer.insertSublayer(line, at: 0)
+            verticalLineLayers.append(line)
+        }
+        for (index, line) in verticalLineLayers.enumerated() {
+            line.isHidden = index >= count
+            if index < count {
+                let x = CGFloat(first + index) * dayWidth - horizontalOffset
+                line.frame = CGRect(x: (x * scale).rounded() / scale, y: 0, width: 1 / scale, height: lineHeight)
+            }
+        }
+        CATransaction.commit()
+    }
+
+    private func updateTime() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        guard bounds.width > 0, bounds.height > 0,
+              let minutes = cachedCurrentTimeMinutes,
+              let today = todayColumnIndexes.first else {
+            currentTimeFullLineLayer.isHidden = true
+            currentTimeTodayLineLayer.isHidden = true
+            currentTimeDotLayer.isHidden = true
+            return
+        }
         let gridBottomY = gridTopInset + CGFloat(max(1, endHour - startHour)) * hourHeight - verticalOffset
-
-        // Vertical day separators (visible viewport slice only)
-        ctx.setLineWidth(hairline)
-        ctx.setStrokeColor(lineColor.cgColor)
-        let safeDayWidth = max(1, dayWidth)
-        let firstCol = max(0, Int(floor(horizontalOffset / safeDayWidth)))
-        let lastCol = min(totalColumnCount, Int(ceil((horizontalOffset + rect.width) / safeDayWidth)))
-        if firstCol <= lastCol {
-            for col in firstCol...lastCol {
-                let rawX = CGFloat(col) * dayWidth - horizontalOffset
-                let alignedX = (floor(rawX * scale) + 0.5) / scale
-                ctx.move(to: CGPoint(x: alignedX, y: 0))
-                ctx.addLine(to: CGPoint(x: alignedX, y: rect.height))
-            }
+        let y = min(gridBottomY, gridTopInset + CGFloat(minutes - Double(startHour * 60)) / 60 * hourHeight - verticalOffset)
+        let x = CGFloat(today) * dayWidth - horizontalOffset
+        let endX = x + dayWidth
+        guard endX >= -6 && x <= bounds.width + 6 && y >= -6 && y <= bounds.height + 6 else {
+            currentTimeFullLineLayer.isHidden = true
+            currentTimeTodayLineLayer.isHidden = true
+            currentTimeDotLayer.isHidden = true
+            return
         }
-        ctx.strokePath()
-
-        // Horizontal hour lines (visible viewport slice only)
-        ctx.setStrokeColor(lineColor.cgColor)
-        for hour in startHour...endHour {
-            let rawY = gridTopInset + CGFloat(hour - startHour) * hourHeight - verticalOffset
-            guard rawY >= -2 && rawY <= rect.height + 2 else { continue }
-            let alignedY = (floor(rawY * scale) + 0.5) / scale
-            ctx.move(to: CGPoint(x: 0, y: alignedY))
-            ctx.addLine(to: CGPoint(x: rect.width, y: alignedY))
-        }
-        ctx.strokePath()
-
-        // Current time indicator
-        if !todayColumnIndexes.isEmpty,
-           let currentMinutes = ScheduleTimelineEngine.currentTimeMinutes(
-                now: Date(),
-                startHour: startHour,
-                endHour: endHour,
-                calendar: calendar
-           ) {
-            let y = min(gridBottomY, gridTopInset + CGFloat(currentMinutes - Double(startHour * 60)) / 60.0 * hourHeight - verticalOffset)
-            guard y >= -6 && y <= rect.height + 6 else { return }
-
-            ctx.setLineWidth(1.0)
-            ctx.setStrokeColor(UIColor.systemRed.withAlphaComponent(0.24).cgColor)
-            ctx.move(to: CGPoint(x: 0, y: y))
-            ctx.addLine(to: CGPoint(x: rect.width, y: y))
-            ctx.strokePath()
-
-            for colIndex in todayColumnIndexes {
-                let startX = CGFloat(colIndex) * dayWidth - horizontalOffset
-                let endX = startX + dayWidth
-                guard endX >= -6 && startX <= rect.width + 6 else { continue }
-
-                ctx.setLineWidth(1.75)
-                ctx.setStrokeColor(UIColor.systemRed.cgColor)
-                ctx.move(to: CGPoint(x: startX + 3, y: y))
-                ctx.addLine(to: CGPoint(x: endX, y: y))
-                ctx.strokePath()
-
-                let dotRect = CGRect(x: startX, y: y - 3, width: 6, height: 6)
-                ctx.setFillColor(UIColor.systemRed.cgColor)
-                ctx.fillEllipse(in: dotRect)
-            }
-        }
+        currentTimeFullLineLayer.isHidden = false
+        currentTimeTodayLineLayer.isHidden = false
+        currentTimeDotLayer.isHidden = false
+        currentTimeFullLineLayer.frame = CGRect(x: 0, y: y - 0.5, width: bounds.width, height: 1)
+        currentTimeTodayLineLayer.frame = CGRect(x: x + 3, y: y - 0.875, width: max(0, dayWidth - 3), height: 1.75)
+        currentTimeDotLayer.frame = CGRect(x: x, y: y - 3, width: 6, height: 6)
     }
 }

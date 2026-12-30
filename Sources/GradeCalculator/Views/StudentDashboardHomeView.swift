@@ -425,25 +425,38 @@ struct StudentDashboardHomeView: View {
                 emptyMessage: store.L("Không có lịch học hay hạn nộp nào trong hôm nay và ngày mai.", "Nothing scheduled for today or tomorrow.")
             )
 
-            agendaCard(
-                title: store.L("Phần còn lại của tuần", "Rest of This Week"),
-                icon: "calendar",
-                events: agenda.thisWeek,
-                emptyMessage: store.L("Không có sự kiện thêm nào trong 5 ngày tiếp theo.", "No additional events in the next 5 days.")
-            )
+            if !agenda.thisWeek.isEmpty {
+                agendaCard(
+                    title: store.L("Tuần này", "This Week"),
+                    subtitle: StudentDashboardEngine.thisWeekRangeBadge(referenceDate: referenceDate, language: store.language),
+                    icon: "calendar",
+                    events: agenda.thisWeek,
+                    emptyMessage: store.L("Không có sự kiện thêm nào đến hết tuần này.", "No additional events for the rest of this week.")
+                )
+            }
         }
     }
 
     private func agendaCard(
         title: String,
+        subtitle: String? = nil,
         icon: String,
         events: [AcademicEventWithCourse],
         emptyMessage: String
     ) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.spaceSM) {
             HStack {
-                Label(title, systemImage: icon)
-                    .font(.headline)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Label(title, systemImage: icon)
+                        .font(.headline)
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(.subheadline)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
                 Spacer()
                 Button(store.L("Xem lịch đầy đủ", "Full Schedule"), action: onOpenSchedule)
                     .buttonStyle(.link)

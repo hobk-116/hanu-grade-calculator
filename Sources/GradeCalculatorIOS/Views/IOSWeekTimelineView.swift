@@ -68,27 +68,35 @@ struct IOSWeekTimelineView<MenuContent: View>: View {
     }
 
     var body: some View {
-        IOSNativeTimelineContainer(
-            eventIndex: activeIndex,
-            indexKey: indexKey,
-            calendarEvents: calendarEvents,
-            visibleCount: visibleCount,
-            effectiveStartDay: effectiveStartDay,
-            selectedDay: selectedDay,
-            calendar: calendar,
-            language: store.language,
-            canAddEvent: store.data.totalCourseCount > 0,
-            scrollToNowTrigger: scrollToNowTrigger,
-            savedHourHeight: $savedHourHeight,
-            onSelectDay: onSelectDay,
-            onSelectEvent: onSelectEvent,
-            onTapEmptySlot: onTapEmptySlot,
-            onTapAllDaySlot: onTapAllDaySlot,
-            onSelectCalendarAllDayEvent: onSelectCalendarAllDayEvent,
-            onVisibleStartDayChanged: onVisibleStartDayChanged,
-            nativeContextMenuProvider: nativeContextMenuProvider,
-            contextMenuBuilder: contextMenuBuilder
-        )
+        GeometryReader { safeProxy in
+            let bottomObstruction = max(0, safeProxy.safeAreaInsets.bottom)
+            IOSNativeTimelineContainer(
+                eventIndex: activeIndex,
+                indexKey: indexKey,
+                calendarEvents: calendarEvents,
+                visibleCount: visibleCount,
+                effectiveStartDay: effectiveStartDay,
+                selectedDay: selectedDay,
+                calendar: calendar,
+                language: store.language,
+                canAddEvent: store.data.totalCourseCount > 0,
+                scrollToNowTrigger: scrollToNowTrigger,
+                bottomObstruction: bottomObstruction,
+                savedHourHeight: $savedHourHeight,
+                onSelectDay: onSelectDay,
+                onSelectEvent: onSelectEvent,
+                onTapEmptySlot: onTapEmptySlot,
+                onTapAllDaySlot: onTapAllDaySlot,
+                onSelectCalendarAllDayEvent: onSelectCalendarAllDayEvent,
+                onVisibleStartDayChanged: onVisibleStartDayChanged,
+                nativeContextMenuProvider: nativeContextMenuProvider,
+                contextMenuBuilder: contextMenuBuilder
+            )
+            .frame(width: safeProxy.size.width, height: safeProxy.size.height + bottomObstruction, alignment: .top)
+            .ignoresSafeArea(.container, edges: .bottom)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .ignoresSafeArea(.keyboard, edges: .bottom)
     }
 }
 

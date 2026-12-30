@@ -4,6 +4,24 @@ import GradeCalculatorCore
 
 @MainActor
 final class IOSNativeTimelineCardView: UIView, UIContextMenuInteractionDelegate {
+    private static var fontCache: [String: UIFont] = [:]
+    private static var symbolCache: [String: UIImage] = [:]
+
+    private static func font(size: CGFloat, weight: UIFont.Weight, monospaced: Bool = false) -> UIFont {
+        let key = "\(size):\(weight.rawValue):\(monospaced)"
+        if let font = fontCache[key] { return font }
+        let font = monospaced ? UIFont.monospacedDigitSystemFont(ofSize: size, weight: weight) : UIFont.systemFont(ofSize: size, weight: weight)
+        fontCache[key] = font
+        return font
+    }
+
+    private static func symbol(name: String, size: CGFloat) -> UIImage? {
+        let key = "\(name):\(size)"
+        if let image = symbolCache[key] { return image }
+        let image = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .semibold))
+        symbolCache[key] = image
+        return image
+    }
     private let tintView = UIView()
     private let accentBar = UIView()
     private let titleLabel = UILabel()
@@ -22,6 +40,26 @@ final class IOSNativeTimelineCardView: UIView, UIContextMenuInteractionDelegate 
 
     var onSelect: (() -> Void)?
     var contextMenuProvider: ((AcademicEventWithCourse) -> UIMenu)?
+
+    override var accessibilityLabel: String? {
+        get {
+            guard let item = currentBlock?.event else { return nil }
+            return "\(item.displayCourseTag), \(item.event.title)"
+        }
+        set { }
+    }
+
+    override var accessibilityValue: String? {
+        get {
+            guard let block = currentBlock else { return nil }
+            let item = block.event
+            let time = block.timeRangeText.isEmpty
+                ? ScheduleTimelineEngine.formattedClockTimeRange(for: item.event, calendar: currentCalendar)
+                : block.timeRangeText
+            return "\(time)\(item.effectiveRoom.isEmpty ? "" : ", \(item.effectiveRoom)"), \(item.event.localizedStatusLabel(language: currentLanguage))"
+        }
+        set { }
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -92,8 +130,6 @@ final class IOSNativeTimelineCardView: UIView, UIContextMenuInteractionDelegate 
         isPastDimmed = false
         onSelect = nil
         contextMenuProvider = nil
-        accessibilityLabel = nil
-        accessibilityValue = nil
         alpha = 1.0
     }
 
@@ -112,6 +148,8 @@ final class IOSNativeTimelineCardView: UIView, UIContextMenuInteractionDelegate 
         self.isPastDimmed = isPastDimmed
         self.onSelect = onSelect
         self.contextMenuProvider = contextMenuProvider
+        isHidden = false
+        isAccessibilityElement = true
 
         let item = block.event
         self.currentKindColor = Self.kindUIColor(for: item.event.kind)
@@ -123,13 +161,6 @@ final class IOSNativeTimelineCardView: UIView, UIContextMenuInteractionDelegate 
             hasAlias: hasAlias,
             style: .ios
         )
-
-        let timeText = block.timeRangeText.isEmpty
-            ? ScheduleTimelineEngine.formattedClockTimeRange(for: item.event, calendar: calendar)
-            : block.timeRangeText
-
-        accessibilityLabel = "\(item.displayCourseTag), \(item.event.title)"
-        accessibilityValue = "\(timeText)\(item.effectiveRoom.isEmpty ? "" : ", \(item.effectiveRoom)"), \(item.event.localizedStatusLabel(language: language))"
 
         applyThemeColors()
         applyContent()
@@ -154,7 +185,7 @@ final class IOSNativeTimelineCardView: UIView, UIContextMenuInteractionDelegate 
         setNeedsLayout()
     }
 
-    private static func kindUIColor(for kind: AcademicEventKind) -> UIColor {
+    static func kindUIColor(for kind: AcademicEventKind) -> UIColor {
         switch kind {
         case .lecture: return .systemBlue
         case .tutorial: return .systemTeal
@@ -195,21 +226,21 @@ final class IOSNativeTimelineCardView: UIView, UIContextMenuInteractionDelegate 
         switch m.titleMode {
         case .aliasOnly:
             attr.append(NSAttributedString(string: item.displayCourseTag, attributes: [
-                .font: UIFont.systemFont(ofSize: titleFontSize, weight: .bold),
+                .font: Self.font(size: titleFontSize, weight: .bold),
                 .foregroundColor: kindColor
             ]))
         case .aliasWithCompact:
             attr.append(NSAttributedString(string: item.displayCourseTag + " ", attributes: [
-                .font: UIFont.systemFont(ofSize: titleFontSize, weight: .bold),
+                .font: Self.font(size: titleFontSize, weight: .bold),
                 .foregroundColor: kindColor
             ]))
             attr.append(NSAttributedString(string: item.displayCompactTitle, attributes: [
-                .font: UIFont.systemFont(ofSize: titleFontSize, weight: .semibold),
+                .font: Self.font(size: titleFontSize, weight: .semibold),
                 .foregroundColor: UIColor.label
             ]))
         case .fullTitle:
             attr.append(NSAttributedString(string: item.event.title, attributes: [
-                .font: UIFont.systemFont(ofSize: titleFontSize, weight: .semibold),
+                .font: Self.font(size: titleFontSize, weight: .semibold),
                 .foregroundColor: UIColor.label
             ]))
         }
@@ -223,14 +254,13 @@ final class IOSNativeTimelineCardView: UIView, UIContextMenuInteractionDelegate 
             ? ScheduleTimelineEngine.formattedClockTimeRange(for: item.event, calendar: currentCalendar)
             : block.timeRangeText
         timeLabel.isHidden = !m.showTime
-        timeLabel.font = .monospacedDigitSystemFont(ofSize: metaFontSize, weight: .regular)
+        timeLabel.font = Self.font(size: metaFontSize, weight: .regular, monospaced: true)
         timeLabel.text = timeText
 
         let showIcon = m.showTime && block.isPointInTime
         timeIconView.isHidden = !showIcon
         if showIcon {
-            let symbolConfig = UIImage.SymbolConfiguration(pointSize: max(8, metaFontSize - 0.5), weight: .semibold)
-            timeIconView.image = UIImage(systemName: item.event.kind.sfSymbol, withConfiguration: symbolConfig)
+            timeIconView.image = Self.symbol(name: item.event.kind.sfSymbol, size: max(8, metaFontSize - 0.5))
             timeIconView.tintColor = kindColor
         }
 
@@ -238,14 +268,14 @@ final class IOSNativeTimelineCardView: UIView, UIContextMenuInteractionDelegate 
         inlineSeparator.isHidden = !showInlineRoom
         inlineRoomLabel.isHidden = !showInlineRoom
         if showInlineRoom {
-            inlineRoomLabel.font = .systemFont(ofSize: metaFontSize, weight: .regular)
+            inlineRoomLabel.font = Self.font(size: metaFontSize, weight: .regular)
             inlineRoomLabel.text = item.effectiveRoom
         }
 
         let showStandaloneRoom = m.showRoom && !m.inlineRoomWithTime && !item.effectiveRoom.isEmpty
         roomLabel.isHidden = !showStandaloneRoom
         if showStandaloneRoom {
-            roomLabel.font = .systemFont(ofSize: metaFontSize, weight: .regular)
+            roomLabel.font = Self.font(size: metaFontSize, weight: .regular)
             roomLabel.text = item.effectiveRoom
         }
     }

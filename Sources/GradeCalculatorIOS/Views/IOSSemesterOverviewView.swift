@@ -5,10 +5,12 @@ struct IOSSemesterOverviewView: View {
     @Bindable var store: GradeStore
     let semesterID: UUID
     let onOpenCourse: (UUID) -> Void
-    let onEditSemester: (Semester) -> Void
-    let onAddCourse: (Semester) -> Void
+    var onEditSemester: ((Semester) -> Void)? = nil
+    var onAddCourse: ((Semester) -> Void)? = nil
     var searchText: String = ""
     var isEmbeddedInHub: Bool = false
+    var header: AnyView? = nil
+    var scrollToTopTrigger: Int = 0
 
     @State private var filter: CourseFilter = .all
     @State private var sortOrder: CourseSortOrder = .defaultOrder
@@ -24,9 +26,28 @@ struct IOSSemesterOverviewView: View {
             if isEmbeddedInHub {
                 overviewContent
             } else {
-                overviewContent
-                    .navigationTitle(semester?.name ?? store.L("Tổng quan kỳ", "Semester Overview"))
-                    .navigationBarTitleDisplayMode(.large)
+                if let semester, onEditSemester != nil || onAddCourse != nil {
+                    overviewContent
+                        .navigationTitle(semester.name)
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            if let onEditSemester {
+                                ToolbarItem(placement: .topBarTrailing) {
+                                    Button(store.L("Sửa kỳ", "Edit Semester")) { onEditSemester(semester) }
+                                }
+                            }
+                            if let onAddCourse {
+                                ToolbarItem(placement: .topBarTrailing) {
+                                    Button { onAddCourse(semester) } label: { Image(systemName: "plus") }
+                                        .accessibilityLabel(store.L("Thêm lớp học", "Add Course"))
+                                }
+                            }
+                        }
+                } else {
+                    overviewContent
+                        .navigationTitle(semester?.name ?? store.L("Tổng quan kỳ", "Semester Overview"))
+                        .navigationBarTitleDisplayMode(.inline)
+                }
             }
         }
     }
@@ -41,21 +62,6 @@ struct IOSSemesterOverviewView: View {
                     systemImage: "folder",
                     description: Text(store.L("Kỳ học này có thể đã bị xóa hoặc cập nhật từ thiết bị khác.", "This semester may have been deleted or updated on another device."))
                 )
-            }
-        }
-        .toolbar {
-            if let semester {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button(store.L("Sửa kỳ", "Edit Semester")) {
-                        onEditSemester(semester)
-                    }
-                    Button {
-                        onAddCourse(semester)
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                    .accessibilityLabel(store.L("Thêm lớp học", "Add Course"))
-                }
             }
         }
         .sheet(item: $editingCourse) { course in
@@ -102,7 +108,13 @@ struct IOSSemesterOverviewView: View {
             }
 
         return ScrollView {
-            VStack(alignment: .leading, spacing: DesignTokens.spaceSM) {
+            VStack(spacing: 0) {
+                IOSScrollToTopAnchor(trigger: scrollToTopTrigger, expandLargeTitle: false)
+                    .frame(width: 0, height: 0)
+                VStack(alignment: .leading, spacing: DesignTokens.spaceSM) {
+                    if isEmbeddedInHub, let header {
+                        header
+                    }
                 if isEmbeddedInHub {
                     Text(semester.name)
                         .font(.title2.bold())
@@ -131,11 +143,13 @@ struct IOSSemesterOverviewView: View {
                     } description: {
                         Text(store.L("Thêm lớp học đầu tiên để bắt đầu tính điểm và GPA.", "Add your first course to start tracking grades and GPA."))
                     } actions: {
-                        Button(store.L("Thêm lớp học đầu tiên", "Add First Course")) {
-                            onAddCourse(semester)
+                        if let onAddCourse {
+                            Button(store.L("Thêm lớp học đầu tiên", "Add First Course")) {
+                                onAddCourse(semester)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .frame(minHeight: 44)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .frame(minHeight: 44)
                     }
                     .padding(.top, DesignTokens.spaceL)
                 } else if courses.isEmpty && !trimmedSearch.isEmpty {
@@ -169,12 +183,13 @@ struct IOSSemesterOverviewView: View {
                                 onDelete: { coursePendingDelete = course }
                             )
                         }
+                        }
                     }
                 }
+                .padding(.horizontal, DesignTokens.spaceM)
+                .padding(.top, DesignTokens.spaceS)
+                .padding(.bottom, DesignTokens.spaceM)
             }
-            .padding(.horizontal, DesignTokens.spaceM)
-            .padding(.top, DesignTokens.spaceS)
-            .padding(.bottom, DesignTokens.spaceM)
         }
         .background(Color(uiColor: .systemGroupedBackground))
     }
