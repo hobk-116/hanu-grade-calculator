@@ -38,7 +38,7 @@ Bản đồ ứng dụng: màn hình, phân vùng, nút bấm (trái sang phải
 - Chi tiết lớp / Giả lập What-If: Đặt lại, +EXP -> `Sources/GradeCalculatorIOS/Views/IOSWhatIfSection.swift`
 - Chi tiết lớp / Chuyên cần & Lịch học: tiến độ Lec và Tut theo từng loại buổi, Sinh buổi học (tự né ngày nghỉ lễ/Tết), menu Thêm sự kiện, Giả lập lịch chuyên cần, checklist, menu trạng thái/Dời sang tuần sau +1 tuần/Chỉnh sửa/Xóa -> `Sources/GradeCalculatorIOS/Views/IOSCourseAttendanceSection.swift`
 - Chi tiết lớp / Sổ tay: Mã ghi danh, Liên kết nhanh, Nhóm/Clan & Thành viên, Ghi chú -> `Sources/GradeCalculatorIOS/Views/IOSCourseNotebookSection.swift`
-- Tab Cài đặt (Settings): Ngôn ngữ, Hồ sơ sinh viên, Thời gian biểu Ca học HANU, Nhập dữ liệu từ Notion, Preset Mặc định, Preset Gamify, Đồng bộ đám mây (Đồng bộ ngay, Hiện/Quét mã QR, bật/tắt đèn pin và thử lại khi lỗi, 2FA, Đăng xuất), Nhập/Xuất `store.json`, Cập nhật (Nhận bản thử nghiệm (Beta)) -> `Sources/GradeCalculatorIOS/Views/IOSSettingsView.swift`, `Sources/GradeCalculatorIOS/Views/IOSProfileAndScheduleSettingsViews.swift`, `Sources/GradeCalculatorIOS/Views/IOSUpdateView.swift`, `Sources/GradeCalculatorIOS/Views/IOSQRScannerSheet.swift`, `Sources/GradeCalculatorIOS/Views/IOSDocumentPickerPresenter.swift`
+- Tab Cài đặt (Settings): Ngôn ngữ, Hồ sơ sinh viên, Thời gian biểu Ca học HANU, Nhập dữ liệu từ Notion, Preset Mặc định, Preset Gamify, Đồng bộ đám mây (Đồng bộ ngay, Hiện/Quét mã QR, bật/tắt đèn pin và thử lại khi lỗi, 2FA, Đăng xuất), Nhập/Xuất `store.json`, Cập nhật (Nhận bản thử nghiệm (Beta), Thêm nhanh nguồn IPA vào Feather/AltStore/SideStore, Sao chép link nguồn IPA) -> `Sources/GradeCalculatorIOS/Views/IOSSettingsView.swift`, `Sources/GradeCalculatorIOS/Views/IOSProfileAndScheduleSettingsViews.swift`, `Sources/GradeCalculatorIOS/Views/IOSUpdateView.swift`, `Sources/GradeCalculatorIOS/Views/IOSQRScannerSheet.swift`, `Sources/GradeCalculatorIOS/Views/IOSDocumentPickerPresenter.swift`
 - Sheets biểu mẫu (iOS): Kỳ học -> `Sources/GradeCalculatorIOS/Views/IOSSemesterFormSheet.swift`; Lớp học -> `Sources/GradeCalculatorIOS/Views/IOSCourseFormSheet.swift`; Chọn biểu tượng môn học (thanh lọc nguồn Tất cả / SF Giant / Hệ thống, tìm kiếm song ngữ) -> `Sources/GradeCalculatorIOS/Views/IOSCourseSymbolPickerSheet.swift`; Sự kiện & Sự kiện cả ngày / Nghỉ lễ (kèm đổi lịch hàng loạt) -> `Sources/GradeCalculatorIOS/Views/IOSEventFormSheet.swift`
 
 ## Core, Sync Worker & Tests
@@ -74,7 +74,7 @@ Bản đồ ứng dụng: màn hình, phân vùng, nút bấm (trái sang phải
 ## Build, đóng gói & kiểm tra
 
 - `Package.swift` khai báo `GradeCalculatorCore`, `GradeCalculatorSymbols` (tích hợp `SFGiant` và `SFGiantBaker`), ứng dụng macOS (`HANUStudentDashboard`), `GradeCalculatorTests` và `GradeCalculatorSymbolTests`; không khai báo target ứng dụng iOS.
-- Core tests: `swift test` | macOS bundle: `./scripts/build_app.sh` | iOS IPA: `scripts/build_ipa.sh` (dùng `GradeCalculatorIOS.xcodeproj`) | Delta & Release: `scripts/build_delta.sh`, `scripts/build_release_manifest.sh` | Worker tests: `npm test` trong `sync-worker/` | Kiểm tra bản đồ: `./scripts/check_app_map.sh`.
+- Core tests: `swift test` | macOS bundle: `./scripts/build_app.sh` | iOS IPA: `scripts/build_ipa.sh` (dùng `GradeCalculatorIOS.xcodeproj`) | Delta, Release & Nguồn IPA: `scripts/build_delta.sh`, `scripts/build_release_manifest.sh`, `scripts/update_ipa_source.py` | Worker tests: `npm test` trong `sync-worker/` | Kiểm tra bản đồ: `./scripts/check_app_map.sh`.
 
 ## Quy ước dùng chung
 

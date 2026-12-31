@@ -2,19 +2,20 @@
 
 Tài liệu này ghi nhận các thay đổi đáng chú ý của dự án theo quy ước phiên bản (Semantic Versioning). Các thay đổi mới chưa gắn số phiên bản luôn đặt trong mục `Chưa phát hành` ở trên cùng.
 
-## [Chưa phát hành]
+## [0.3.0-rc.1] - 2026-12-31
 
 ### Đã thêm
 
 - **Bộ 116 biểu tượng SF Giant đa nền tảng (macOS và iOS/iPadOS)**: Tích hợp 116 biểu tượng vector sắc nét cho điểm nhấn giao diện (Notion, Lịch tuần, Sự kiện nhiều ngày, Sổ tay, Hồ sơ sinh viên, Tiến độ, Lỗi đồng bộ, 4 chiều sắp xếp), tự động nhận diện logo liên kết trong Sổ tay (`GitHub`, `GitLab`, `Figma`, `Discord`, `Slack`, `YouTube`, `OpenAI`, `Claude`, `Notion`), bổ sung 92 biểu tượng môn học kèm thanh lọc nguồn (`Tất cả | SF Giant | Hệ thống`) trong Bộ chọn biểu tượng và nâng cấp luật gợi ý tự động theo mã môn và tên môn trọn bộ CTĐT FIT.HTTT cho các môn chưa chọn thủ công.
 - **Sắp xếp môn học Tên Z đến A (macOS và iOS/iPadOS)**: Bổ sung kiểu sắp xếp giảm dần theo tên trong menu sắp xếp ở Tổng quan kỳ kèm bộ 4 biểu tượng chiều sắp xếp.
+- **Nguồn IPA dùng chung (kênh Ổn định và Beta)**: Thiết lập 2 tệp nguồn chuẩn AltStore v2 mở rộng (`source.json` và `source-beta.json`) kèm khối `META`, `appPermissions` và biểu tượng ứng dụng tĩnh, tương thích LCSign (`sign.lc`), Feather, AltStore, SideStore, ESign, KSign, GBox, Scarlet và LiveContainer; tự động cập nhật trong quy trình đóng gói phát hành khi có `.ipa`, và bổ sung thao tác mở nhanh hoặc sao chép link nguồn trong **Cài đặt > Cập nhật** trên iOS/iPadOS.
 
 ### Đã thay đổi
 
 - **Điều hướng và tab Học kỳ gọn trên iPadOS**: Khóa thanh tab trên iPad đúng 4 tab chính (`Tổng quan | Lịch biểu | Học kỳ | Cài đặt`), loại bỏ mục học kỳ trùng lặp ở thanh bên để không sinh tab thứ 5, và mở thẳng bố cục 2 cột Master-Detail khi vào tab Học kỳ trên màn hình iPad rộng (ẩn nút chuyển chế độ thừa trong khi vẫn giữ chế độ 1 cột trên iPhone và iPad chia màn hình hẹp).
 
-- **Tăng tốc kiểm tra và thông báo cập nhật (macOS)**: Hiển thị ngay bản cập nhật đã lưu khi mở ứng dụng, giảm chu kỳ tự động kiểm tra với `ETag` (304 Not Modified), tự kiểm tra lại khi quay lại ứng dụng, khi máy tỉnh giấc và định kỳ mỗi 15 phút, đồng thời tải song song thông tin phát hành.
-- **Thẻ phiên bản mới trong Cài đặt Cập nhật (macOS)**: Cuộn trực tiếp cùng tab thay vì cuộn lồng nhau, giữ cụm nút tải/bỏ qua và trạng thái tiến trình ở phần trên ngay dưới thông tin phiên bản, và chỉ đặt liên kết **Mở trang Release** ở dưới cùng.
+- **Tăng tốc kiểm tra và thông báo cập nhật (macOS và iOS/iPadOS)**: Hiển thị ngay bản cập nhật đã lưu khi mở ứng dụng, giảm chu kỳ tự động kiểm tra với `ETag` (304 Not Modified), tự kiểm tra lại khi quay lại ứng dụng, khi đổi kênh Beta, khi máy tỉnh giấc (macOS) và định kỳ mỗi 15 phút khi đang mở, đồng thời tải song song thông tin phát hành.
+- **Thẻ phiên bản mới trong Cài đặt Cập nhật (macOS và iOS/iPadOS)**: Đưa cụm nút thao tác lên phần trên ngay dưới thông tin phiên bản và dung lượng gói trước phần ghi chú thay đổi; trên macOS cuộn trực tiếp cùng tab thay vì cuộn lồng nhau và chỉ đặt liên kết **Mở trang Release** ở dưới cùng.
 
 ## [0.3.0-beta.7] - 2026-12-30
 

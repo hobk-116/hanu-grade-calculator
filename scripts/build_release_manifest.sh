@@ -12,12 +12,17 @@ import os
 from pathlib import Path
 import plistlib
 import re
+import subprocess
+import sys
 from urllib.parse import quote
 import zipfile
 
 parser = argparse.ArgumentParser(description="Tạo tệp mô tả bản phát hành")
 parser.add_argument("--build-dir", type=Path, default=Path("build"))
 parser.add_argument("--output", type=Path, default=Path("build/update-manifest.json"))
+parser.add_argument("--ipa-source-stable", type=Path, default=Path("source.json"))
+parser.add_argument("--ipa-source-beta", type=Path, default=Path("source-beta.json"))
+parser.add_argument("--skip-ipa-source", action="store_true")
 args = parser.parse_args()
 with (args.build_dir / "HANU Student Dashboard.app/Contents/Info.plist").open("rb") as f:
     info = plistlib.load(f)
@@ -68,9 +73,10 @@ changelog = Path("CHANGELOG.md").read_text(encoding="utf-8")
 match = re.search(rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## |\Z)", changelog, re.MULTILINE | re.DOTALL)
 if not match:
     raise ValueError(f"Không tìm thấy phiên bản {version} trong CHANGELOG.md")
+published_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 manifest = {
     "schemaVersion": 1, "version": version, "build": build,
-    "publishedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "publishedAt": published_at,
     "releasePageURL": f"{base}/tag/v{quote(version, safe='')}", "notes": match.group(1).strip(),
     "macOS": {"fullArchive": artifact(mac_path), "deltas": deltas},
     "iOS": {"ipa": artifact(ios_path)},
@@ -78,4 +84,21 @@ manifest = {
 args.output.parent.mkdir(parents=True, exist_ok=True)
 args.output.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 print(f"Đã tạo tệp mô tả bản phát hành: {args.output}")
+if not args.skip_ipa_source:
+    if ios_path.is_file():
+        subprocess.run(
+            [
+                sys.executable,
+                str(Path("scripts/update_ipa_source.py")),
+                "--ipa", str(ios_path),
+                "--changelog", "CHANGELOG.md",
+                "--published-at", published_at,
+                "--version", version,
+                "--stable-output", str(args.ipa_source_stable),
+                "--beta-output", str(args.ipa_source_beta),
+            ],
+            check=True,
+        )
+    else:
+        print(f"Không có gói IPA cho phiên bản {version}; giữ nguyên nguồn IPA.")
 PY

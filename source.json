@@ -1,0 +1,104 @@
+{
+  "name": "HANU Student Dashboard",
+  "identifier": "com.local.hanustudentdashboard.source",
+  "subtitle": "Nguồn cài đặt và cập nhật chính thức của HANU Student Dashboard",
+  "description": "Nguồn IPA chính thức (chỉ chứa bản ổn định), tương thích AltStore, SideStore, Feather, LCSign (sign.lc), ESign, KSign, GBox, Scarlet và LiveContainer.",
+  "iconURL": "https://raw.githubusercontent.com/hobk-116/hanu-grade-calculator/main/Resources/source-icon.png",
+  "website": "https://github.com/hobk-116/hanu-grade-calculator",
+  "tintColor": "#007AFF",
+  "META": {
+    "repoName": "HANU Student Dashboard",
+    "repoIcon": "https://raw.githubusercontent.com/hobk-116/hanu-grade-calculator/main/Resources/source-icon.png"
+  },
+  "news": [],
+  "apps": [
+    {
+      "name": "Tính điểm (HANU Grade Calculator)",
+      "bundleIdentifier": "com.local.gradecalculator.ios",
+      "developerName": "hobk-116",
+      "subtitle": "Tính điểm, quy đổi GPA và quản lý học kỳ HANU (phiên bản 0.2.x)",
+      "localizedDescription": "Phiên bản 0.2.x cũ của ứng dụng tính điểm và quy đổi GPA hệ 4/hệ 10 cho sinh viên HANU. Các bản từ 0.3.0 trở đi đổi sang HANU Student Dashboard với định danh gói mới.",
+      "iconURL": "https://raw.githubusercontent.com/hobk-116/hanu-grade-calculator/main/Resources/source-icon.png",
+      "tintColor": "#007AFF",
+      "category": "education",
+      "screenshots": [],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSCameraUsageDescription": "Cấp quyền Camera để quét mã QR liên kết nhanh đồng bộ đám mây giữa các thiết bị."
+        }
+      },
+      "versions": [
+        {
+          "version": "0.2.3",
+          "buildVersion": "11",
+          "marketingVersion": "0.2.3",
+          "date": "2026-12-16T06:36:40Z",
+          "localizedDescription": "Đã thay đổi:\n\n- Tự động sắp xếp danh sách học kỳ theo thời gian (năm học, ngày bắt đầu và thứ tự kỳ học, không xếp theo chữ cái) và bổ sung bộ chọn khoảng năm học trên cả macOS và iOS.\n- Trên macOS, mặc định thu gọn tất cả các học kỳ ở thanh bên trừ học kỳ đang trong thời gian mở.\n- Hiển thị đồng thời `TC đã học` và `TC đã tích lũy` (tính các môn đạt từ `D+` trở lên) trong thẻ GPA tích lũy trên cả macOS và iOS.\n- Thiết kế lại giao diện Cài đặt theo chuẩn Apple Human Interface Guidelines: dùng `Form` phân nhóm chuẩn trên cả macOS và iOS cùng 2 lối vào chỉnh sửa Preset Mặc định và Preset Gamify kèm tóm tắt cấu hình hiện tại.",
+          "downloadURL": "https://github.com/hobk-116/hanu-grade-calculator/releases/download/v0.2.3/GradeCalculator-0.2.3-unsigned.ipa",
+          "size": 6558197,
+          "minOSVersion": "17.0"
+        },
+        {
+          "version": "0.2.2",
+          "buildVersion": "10",
+          "marketingVersion": "0.2.2",
+          "date": "2026-12-15T17:40:36Z",
+          "localizedDescription": "Đã thêm:\n\n- Hỗ trợ cơ chế học cải thiện/học lại khi tính GPA tích lũy: tự động loại bỏ các lần học thấp điểm hơn của môn học có cùng mã môn khỏi GPA tích lũy (vẫn giữ nguyên trong GPA học kỳ).\n- Bổ sung tùy chọn `Không tính vào GPA` trong biểu mẫu chỉnh sửa môn học trên cả macOS và iOS để loại trừ môn học khỏi cả GPA học kỳ và GPA tích lũy.",
+          "downloadURL": "https://github.com/hobk-116/hanu-grade-calculator/releases/download/v0.2.2/GradeCalculator-0.2.2-unsigned.ipa",
+          "size": 6536272,
+          "minOSVersion": "17.0"
+        },
+        {
+          "version": "0.2.1",
+          "buildVersion": "9",
+          "marketingVersion": "0.2.1",
+          "date": "2026-12-15T16:17:25Z",
+          "localizedDescription": "Đã thêm:\n\n- Hỗ trợ hiển thị định dạng Markdown (tiêu đề, danh sách gạch đầu dòng, chữ đậm và mã nội tuyến) cho phần ghi chú phát hành trong màn hình Cập nhật ứng dụng trên cả macOS và iPhone.\n- Khi cập nhật vượt qua nhiều phiên bản (từ bản patch, minor hoặc major cũ lên bản mới hơn), tổng hợp và phân biệt rõ changelog của từng phiên bản trung gian (`Patch` / `Minor` / `Major`) trong ô ghi chú cập nhật.\n\nĐã sửa:\n\n- Sửa lỗi ứng dụng macOS bị treo ở trạng thái `Đang cài đặt cập nhật…` khi nhấn khởi động lại từ hộp thoại cập nhật (đóng sheet và thoát tiến trình dứt khoát sau khi lưu dữ liệu).",
+          "downloadURL": "https://github.com/hobk-116/hanu-grade-calculator/releases/download/v0.2.1/GradeCalculator-0.2.1-unsigned.ipa",
+          "size": 6529610,
+          "minOSVersion": "17.0"
+        },
+        {
+          "version": "0.2.0",
+          "buildVersion": "8",
+          "marketingVersion": "0.2.0",
+          "date": "2026-12-15T16:04:49Z",
+          "localizedDescription": "Đã thêm:\n\n- Đồng bộ Đám mây Mã hóa Đầu cuối (E2EE) qua Cloudflare Workers + D1 trên cả macOS và iPhone: đăng nhập bằng Email và Mật khẩu, tùy chọn xác thực 2 lớp (2FA TOTP 6 số kèm 8 mã khôi phục dùng 1 lần) và quét/tạo mã QR liên kết nhanh thiết bị.\n- Tự động đẩy thay đổi sau 0,6 giây và tự kiểm tra cập nhật mỗi 4 giây khi đang mở ứng dụng (tự dừng khi ẩn ứng dụng), hỗ trợ gộp ba chiều tôn trọng thao tác xóa khi phát sinh xung đột và giữ nguyên mục di chuyển dữ liệu từ GitHub Secret Gist cũ.\n- Hỗ trợ song ngữ **Tiếng Việt** và **English** trên cả macOS và iOS: mặc định nhận diện theo ngôn ngữ hệ thống, cho phép chuyển đổi trực tiếp trong Cài đặt mà không thay đổi dữ liệu học kỳ/môn học, đồng thời tách riêng tên 6 bậc hạng Gamify theo từng ngôn ngữ.\n- Hỗ trợ chạy trên macOS 14 (Sonoma) trở lên song song với iOS 17 trở lên, kèm biểu tượng ứng dụng tương thích cả các bản macOS cũ hơn và mới hơn.\n- Hiển thị điểm chữ theo dải màu chuyển dần từ Đỏ (`F`, `D`) qua Vàng (`D+` đến `B`) đến Xanh (`B+` đến `A+`) cho các môn đã hoàn thành đủ đầu điểm trên cả macOS và iPhone (riêng Gamify giữ màu Rank).\n- Bổ sung nút đánh dấu hoàn tất bên trong chi tiết môn Gamify trên cả macOS và iPhone; tự động đánh dấu hoàn tất khi học kỳ kết thúc (không áp dụng cho môn đã đạt điểm A) nhưng vẫn cho phép chỉnh sửa XP.\n\nĐã thay đổi:\n\n- Tất cả các thẻ điểm (GPA học kỳ hệ 4, trung bình hệ 10 và GPA tích lũy) chỉ tính trên các môn học đã hoàn tất (nhập đủ đầu điểm đối với Mặc định/Custom hoặc đã đánh dấu hoàn tất đối với Gamify).\n- Với môn Gamify đạt điểm A nhưng chưa đánh dấu hoàn tất, hiển thị trạng thái màu vàng `Chưa hoàn tất` kèm pill điểm chữ/thang 4; đồng thời hiển thị pill điểm chữ/thang 4 cho mọi môn Gamify từ mốc qua môn (50 XP) trở lên.\n- Thống nhất một bộ khung cố định cho các thẻ môn học trong Tổng quan kỳ / Học kỳ này (căn dưới dòng dãy điểm thành phần thẳng hàng với số điểm tổng kết, đưa pill điểm chữ/hệ 4 xuống dòng dưới đường kẻ ngang, bỏ đóng mở ngoặc điểm chữ, thu gọn chiều dọc thẻ trên macOS) và thống nhất nhãn bộ lọc `Chưa nhập xong` giữa Mac và iPhone.\n- Bổ sung nút Hủy và đặt cặp nút Hủy/Xong gọn gàng cho cả Mặc định và Gamify trên iPhone (ẩn thanh tab dưới khi vào chi tiết môn để tránh đè nút).\n- Chuyển đổi vị trí đầu điểm trên iPhone sang kéo thả trực tiếp như trên macOS, bỏ nút mũi tên lên/xuống.\n- Cập nhật bảng màu mặc định của 6 bậc hạng Gamify theo bảng màu hiện tại (`#E0EEDF`, `#B59600`, `#FFDE00`, `#2CF5F7`, `#38F942`, `#EC3D30`).\n- Giữ nguyên giá trị người dùng nhập tại ô điểm (ví dụ `5,56` không bị sửa lại khi nhập), và thực hiện làm tròn 1 chữ số thập phân ở tầng tính toán khi nhân hệ số và cộng điểm tổng kết.\n- Gợi ý điểm cần đạt (qua môn, đạt A) tính dựa trên tổng kết sau khi làm tròn 1 chữ số thập phân và suy ra mức điểm gần nhất; tối ưu thuật toán tìm XP mục tiêu để phản hồi tức thì ngay cả với ngưỡng XP lớn.\n- Cập nhật các nút cộng trừ XP trực tiếp nhanh thành `-5`, `-1`, `+1`, `+2`, `+3`, `+5` trên cả macOS và iPhone.\n- Dùng dấu phẩy `,` (Tiếng Việt) hoặc dấu chấm `.` (English) theo ngôn ngữ hiển thị khi định dạng số điểm, đồng thời vẫn cho phép nhập cả `,` và `.`.\n- Cải thiện trợ năng và độ mượt giao diện: mở rộng vùng chạm tối thiểu `44×44pt` cho nút xóa trong chi tiết môn trên iPhone, bổ sung nhãn đọc VoiceOver cho các nút biểu tượng, chuyển dòng đóng/mở kỳ học trên iPhone sang nút bấm chuẩn và tiết chế cập nhật tiến độ khi tải bản cập nhật macOS.\n\nĐã sửa:\n\n- Chấm dứt hoàn toàn tình trạng macOS Keychain hiện hộp thoại hỏi mật khẩu sau mỗi lần đóng gói hoặc cập nhật bằng cách chuyển kho lưu bí mật trên macOS sang tệp cục bộ riêng quyền `0600` được mã hóa AES-256-GCM theo định danh phần cứng máy Mac (iOS vẫn dùng Apple Keychain).\n- Sửa thanh menu macOS hiển thị đúng theo ngôn ngữ đang chọn trong ứng dụng (`Tiếng Việt` / `English`) và bổ sung thư mục bản địa hóa khi đóng gói.\n- Sửa thanh bộ lọc trên macOS bị lệch sang trái so với lưới thẻ điểm và danh sách môn học.\n- Chuyển thao tác Keychain trên iOS và đọc/ghi đồng bộ sang luồng nền để tránh khựng giao diện lúc khởi động hay mở cài đặt; đồng thời lưu trữ và cập nhật token GitHub Gist an toàn hơn, không tự ý xóa token cũ khi lưu lỗi.\n- Chống ghi đè dữ liệu người dùng vừa chỉnh sửa khi đang đồng bộ GitHub Gist; chặn chuyển tiếp token Gist sang tên miền ngoài danh sách tin cậy.\n- Chống kiểm tra cập nhật tự động làm mất kết quả khi người dùng đang kiểm tra thủ công, dọn sạch thư mục tạm khi vá Delta thất bại và chỉ bỏ qua kiểm tra chữ ký nhà phát triển trên bản build cục bộ chưa ký.\n\nĐã gỡ bỏ:\n\n- Xóa hoàn toàn tính năng đồng bộ qua thư mục iCloud Drive trên cả phần lõi, macOS và iOS; dữ liệu mặc định lưu cục bộ và đồng bộ qua Đồng bộ Đám mây (E2EE) hoặc di chuyển từ GitHub Secret Gist.",
+          "downloadURL": "https://github.com/hobk-116/hanu-grade-calculator/releases/download/v0.2.0/GradeCalculator-0.2.0-unsigned.ipa",
+          "size": 6491455,
+          "minOSVersion": "17.0"
+        },
+        {
+          "version": "0.1.2",
+          "buildVersion": "7",
+          "marketingVersion": "0.1.2",
+          "date": "2026-12-14T17:54:58Z",
+          "localizedDescription": "Đã thêm:\n\n- Kiểm tra cập nhật tự động hoặc thủ công từ GitHub Releases: hỗ trợ cập nhật Delta tiết kiệm dung lượng trên macOS (có tự động chuyển sang gói đầy đủ khi cần, xác minh SHA-256 và hoán đổi nguyên tử) và mở trực tiếp trang phát hành trên iPhone.\n- Đặt ngày bắt đầu và ngày kết thúc cho từng kỳ học trên cả macOS và iOS để tự nhận diện học kỳ hiện tại.\n- Giao diện iPhone 3 tab mới (`Tổng quan`, `Học kỳ này`, `Cài đặt`), mặc định mở thẳng tab `Học kỳ này` khi khởi chạy ứng dụng mới (giữ nguyên tab đang xem khi chuyển đa nhiệm).\n- Bổ sung logo ứng dụng cho màn hình khởi động (Launch Screen) trên iPhone hỗ trợ cả chế độ Sáng và Tối.\n- Thêm nút đổi vị trí đầu điểm (lên/xuống), nút xóa đầu điểm trên iPhone và cặp nút Lưu/Hủy cho phần cài đặt Preset trên cả macOS lẫn iOS.\n- Thêm kịch bản đóng gói bản vá Delta (`scripts/build_delta.sh`) và tạo tệp mô tả bản phát hành (`scripts/build_release_manifest.sh`).\n\nĐã thay đổi:\n\n- Đổi tên hiển thị ứng dụng trên macOS và iOS thành **Tính điểm** (tạm giữ nguyên tên tệp đóng gói hiện tại).\n- Chuẩn hóa quy tắc làm tròn: mọi đầu điểm thành phần, điểm tổng kết môn và điểm quy đổi Gamify luôn làm tròn đến 1 chữ số thập phân (quy tắc nửa lên, ví dụ `4.95` thành `5.0` và tính Đạt) trước khi quy đổi điểm chữ và tính GPA.\n- Trên tab `Tổng quan` của iPhone, giữ thẻ kỳ học có thể bấm trực tiếp để đóng/mở danh sách lớp bên dưới, giữ nút `Tổng quan` ở từng kỳ và ấn giữ kỳ học để thêm, sửa, xóa hoặc đặt làm học kỳ này.\n- Trên màn hình Tổng quan kỳ / `Học kỳ này`, gộp năm học và khoảng thời gian thành một dòng gọn dưới tiêu đề, đồng thời đặt bộ lọc và sắp xếp trên cùng một hàng ngang gọn gàng.\n- Chuyển nút Đóng lên hàng tiêu đề riêng trong Cài đặt macOS để tránh bấm nhầm khi chuyển tab.\n\nĐã sửa:\n\n- Kiểm tra đường dẫn và symlink trước khi giải nén tệp cập nhật, bắt buộc kiểm tra SHA-256, xác thực tên miền chuyển hướng, so khớp số build khi cài đặt và chuẩn hóa khoảng ngày khi đọc dữ liệu hoặc đồng bộ.\n- Căn chỉnh thẳng hàng và khoảng cách đều giữa tiêu đề phụ, thẻ kỳ học, thanh lọc và nút sắp xếp trên iPhone.",
+          "downloadURL": "https://github.com/hobk-116/hanu-grade-calculator/releases/download/v0.1.2/GradeCalculator-0.1.2-unsigned.ipa",
+          "size": 6144307,
+          "minOSVersion": "17.0"
+        },
+        {
+          "version": "0.1.1",
+          "buildVersion": "6",
+          "marketingVersion": "0.1.1",
+          "date": "2026-12-14T16:12:10Z",
+          "localizedDescription": "Đã thêm:\n\n- Ứng dụng iPhone gốc viết bằng SwiftUI (tương thích iOS 17 trở lên), tái sử dụng toàn bộ phần lõi tính toán và dữ liệu của bản macOS.\n- Đầy đủ màn hình iOS cho danh sách kỳ học, tổng quan kỳ học (GPA hệ 4, trung bình hệ 10, lọc và sắp xếp), chi tiết môn học cho cả 3 chế độ (Mặc định, Gamify hỗ trợ 1 chữ số thập phân và bảng Rank, Custom), thử kịch bản điểm, chỉnh sửa lớp lí thuyết/thực hành và cài đặt Preset.\n- Đồng bộ tự động hai chiều giữa Mac và iPhone qua GitHub Secret Gist (lưu token trong Keychain, tự tìm hoặc tạo Secret Gist khi nhập token, tự gộp an toàn kèm sao lưu khi hai máy cùng sửa, hoạt động trên mọi chứng chỉ ký `.ipa`).\n- Đồng bộ qua thư mục dùng chung trên iCloud Drive (mặc định `iCloud Drive/Grade Calculator` trên macOS, giữ nguyên dữ liệu cục bộ gốc tại `~/Library/Application Support/GradeCalculator/store.json`) cùng tùy chọn nhập/xuất tệp `store.json` thủ công trên iPhone.\n- Kịch bản đóng gói ứng dụng macOS (`.app` và `.zip`), xuất `.ipa` chưa ký gắn sẵn số phiên bản và bộ kiểm thử tự động cho phần đồng bộ.\n\nĐã sửa:\n\n- Chuyển trình chọn tệp trên iOS sang mở toàn màn hình trực tiếp bằng UIKit và dùng chế độ sao chép tệp khi nhập/xuất `store.json`.\n- Chuyển các tác vụ đọc và nạp dữ liệu iCloud Drive sang luồng nền để tránh đứng giao diện, đồng thời chặn ghi đè khi tệp trên iCloud mới chỉ có bản giữ chỗ chưa tải xong về máy.",
+          "downloadURL": "https://github.com/hobk-116/hanu-grade-calculator/releases/download/v0.1.1/GradeCalculator-0.1.1-unsigned.ipa",
+          "size": 5716354,
+          "minOSVersion": "17.0"
+        }
+      ],
+      "version": "0.2.3",
+      "versionDate": "2026-12-16T06:36:40Z",
+      "versionDescription": "Đã thay đổi:\n\n- Tự động sắp xếp danh sách học kỳ theo thời gian (năm học, ngày bắt đầu và thứ tự kỳ học, không xếp theo chữ cái) và bổ sung bộ chọn khoảng năm học trên cả macOS và iOS.\n- Trên macOS, mặc định thu gọn tất cả các học kỳ ở thanh bên trừ học kỳ đang trong thời gian mở.\n- Hiển thị đồng thời `TC đã học` và `TC đã tích lũy` (tính các môn đạt từ `D+` trở lên) trong thẻ GPA tích lũy trên cả macOS và iOS.\n- Thiết kế lại giao diện Cài đặt theo chuẩn Apple Human Interface Guidelines: dùng `Form` phân nhóm chuẩn trên cả macOS và iOS cùng 2 lối vào chỉnh sửa Preset Mặc định và Preset Gamify kèm tóm tắt cấu hình hiện tại.",
+      "downloadURL": "https://github.com/hobk-116/hanu-grade-calculator/releases/download/v0.2.3/GradeCalculator-0.2.3-unsigned.ipa",
+      "size": 6558197,
+      "beta": false
+    }
+  ],
+  "featuredApps": [
+    "com.local.gradecalculator.ios"
+  ]
+}

@@ -68,11 +68,11 @@ Chạy toàn bộ kiểm thử phần lõi và logic đồng bộ:
 swift test
 ```
 
-Dùng cùng phiên bản phát hành và số build với cấu hình iOS trong Xcode. Phiên bản phải có mục tương ứng trong `CHANGELOG.md`. Ví dụ cho bản `0.3.0-beta.7`
+Dùng cùng phiên bản phát hành và số build với cấu hình iOS trong Xcode. Phiên bản phải có mục tương ứng trong `CHANGELOG.md`. Ví dụ cho bản `0.3.0-rc.1`
 
 ```bash
-export RELEASE_VERSION=0.3.0-beta.7
-VERSION=0.3.0 BUILD_NUMBER=18 ./scripts/build_app.sh
+export RELEASE_VERSION=0.3.0-rc.1
+VERSION=0.3.0 BUILD_NUMBER=19 ./scripts/build_app.sh
 ```
 
 Nếu phát hành cho iOS, đóng gói tệp chưa ký theo phiên bản cấu hình trong Xcode.
@@ -89,6 +89,8 @@ Trong cùng phiên terminal, tạo manifest từ Info.plist của ứng dụng m
 ./scripts/build_release_manifest.sh
 ```
 
+Khi thư mục `build/` có tệp `.ipa`, lệnh `./scripts/build_release_manifest.sh` cũng tự động cập nhật nguồn IPA dùng chung tương ứng (`source.json` và `source-beta.json` cho bản ổn định, hoặc chỉ `source-beta.json` cho bản thử nghiệm Beta).
+
 ## Nâng cấp từ bản Tính điểm (`0.2.x`) sang HANU Student Dashboard (`0.3.0`)
 
 - **macOS**: Do đổi tên gói ứng dụng và định danh gói sang `HANU Student Dashboard`, người dùng bản `0.2.x` cài trực tiếp tệp `HANUStudentDashboard-0.3.0-macOS.zip` một lần. Ở lần mở đầu tiên, ứng dụng tự sao chép dữ liệu cục bộ từ `~/Library/Application Support/GradeCalculator/store.json` sang `~/Library/Application Support/HANUStudentDashboard/store.json` (giữ nguyên bản cũ làm dự phòng) và yêu cầu đăng nhập lại Đồng bộ Đám mây.
@@ -96,9 +98,24 @@ Trong cùng phiên terminal, tạo manifest từ Info.plist của ứng dụng m
 
 ## Ký và cài đặt tệp `.ipa` lên iPhone
 
+### Cài đặt và cập nhật qua nguồn IPA (LCSign, Feather, AltStore, SideStore, ESign...)
+
+Bạn có thể thêm nguồn ứng dụng dùng chung (chuẩn AltStore v2 mở rộng kèm `META` và `appPermissions`) để tự nhận các bản phát hành `.ipa` mới nhất trên iPhone/iPad:
+
+- **Kênh ổn định (Stable)**: `https://raw.githubusercontent.com/hobk-116/hanu-grade-calculator/main/source.json`
+- **Kênh thử nghiệm (Beta)**: `https://raw.githubusercontent.com/hobk-116/hanu-grade-calculator/main/source-beta.json`
+
+Cách dùng nhanh theo từng công cụ:
+
+- **LCSign (`https://www.sign.lc/`)**: sao chép link nguồn để dán vào mục nguồn ứng dụng trong LCSign, hoặc tải tệp `.ipa` từ trang phát hành rồi mở/chia sẻ sang LCSign để ký và cài đặt.
+- **Feather, AltStore, SideStore**: có thể thêm nhanh 1 chạm từ **Cài đặt > Cập nhật** ngay trong ứng dụng iOS (tự khớp với công tắc **Nhận bản thử nghiệm (Beta)**), hoặc dán link trực tiếp vào mục Sources của ứng dụng.
+- **ESign, KSign, GBox, Scarlet, LiveContainer**: dán trực tiếp link nguồn JSON vào mục Nguồn / Repo trong ứng dụng.
+
+### Ký thủ công tệp `.ipa`
+
 Tệp xuất ra tại `build/HANUStudentDashboard-<phiên-bản>-unsigned.ipa` chưa ký mã để bạn tự ký bằng chứng chỉ sẵn có:
 
-1. Ký trực tiếp bằng công cụ trên iPhone hoặc máy tính như Feather, ESign, Sideloadly, SideStore hoặc AltStore bằng cách nạp tệp `build/HANUStudentDashboard-<phiên-bản>-unsigned.ipa`, chọn chứng chỉ `.p12` cùng `.mobileprovision` (hoặc tài khoản Apple ID) rồi cài đặt.
+1. Ký trực tiếp bằng công cụ trên iPhone hoặc máy tính như LCSign (`https://www.sign.lc/`), Feather, ESign, KSign, Sideloadly, SideStore hoặc AltStore bằng cách nạp tệp `build/HANUStudentDashboard-<phiên-bản>-unsigned.ipa`, chọn chứng chỉ `.p12` cùng `.mobileprovision` (hoặc tài khoản Apple ID) rồi cài đặt.
 2. Ký bằng Xcode: mở `GradeCalculatorIOS.xcodeproj`, chọn target `GradeCalculatorIOS`, vào mục Signing & Capabilities để chọn Team của bạn, cắm iPhone rồi nhấn Run.
 3. Ký bằng dòng lệnh trên Mac (khi đã nhập chứng chỉ vào Keychain và có tệp `embedded.mobileprovision`): giải nén `.ipa`, chép hồ sơ vào `Payload/HANU Student Dashboard.app/embedded.mobileprovision`, chạy `codesign -f -s "<Tên chứng chỉ>" --entitlements entitlements.plist "Payload/HANU Student Dashboard.app"` rồi nén lại thư mục `Payload` thành tệp `.ipa` đã ký.
 

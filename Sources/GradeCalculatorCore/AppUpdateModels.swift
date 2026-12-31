@@ -1,5 +1,14 @@
 import Foundation
 
+public enum IPASourceClient: String, CaseIterable, Sendable, Identifiable {
+    case feather = "Feather"
+    case altStore = "AltStore"
+    case sideStore = "SideStore"
+
+    public var id: String { rawValue }
+    public var displayName: String { rawValue }
+}
+
 public enum AppReleaseConfig {
     public static let owner = "hobk-116"
     public static let repo = "hanu-grade-calculator"
@@ -9,6 +18,32 @@ public enum AppReleaseConfig {
     public static let releasesPageURL = URL(string: "https://github.com/hobk-116/hanu-grade-calculator/releases")!
     public static let latestReleaseAPIURL = URL(string: "https://api.github.com/repos/hobk-116/hanu-grade-calculator/releases/latest")!
     public static let releasesAPIURL = URL(string: "https://api.github.com/repos/hobk-116/hanu-grade-calculator/releases?per_page=30")!
+    public static let ipaStableSourceURL = URL(string: "https://raw.githubusercontent.com/hobk-116/hanu-grade-calculator/main/source.json")!
+    public static let ipaBetaSourceURL = URL(string: "https://raw.githubusercontent.com/hobk-116/hanu-grade-calculator/main/source-beta.json")!
+
+    public static func ipaSourceURL(includeBeta: Bool) -> URL {
+        includeBeta ? ipaBetaSourceURL : ipaStableSourceURL
+    }
+
+    public static func ipaSourceDeepLinkURL(for client: IPASourceClient, includeBeta: Bool) -> URL {
+        let source = ipaSourceURL(includeBeta: includeBeta).absoluteString
+        switch client {
+        case .feather:
+            return URL(string: "feather://source/\(source)")!
+        case .altStore:
+            var components = URLComponents()
+            components.scheme = "altstore"
+            components.host = "source"
+            components.queryItems = [URLQueryItem(name: "url", value: source)]
+            return components.url!
+        case .sideStore:
+            var components = URLComponents()
+            components.scheme = "sidestore"
+            components.host = "source"
+            components.queryItems = [URLQueryItem(name: "url", value: source)]
+            return components.url!
+        }
+    }
 }
 
 public struct AppVersion: Sendable, Equatable, Comparable, Codable, Hashable {

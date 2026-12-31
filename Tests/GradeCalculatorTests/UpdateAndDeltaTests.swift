@@ -26,6 +26,19 @@ import Testing
     #expect(UpdateCrypto.sha256Hex(of: Data("abc".utf8)) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
 }
 
+@Test func ipaSourceURLsAndDeepLinksRespectChannelAndMainBranch() throws {
+    let stableSource = "https://raw.githubusercontent.com/hobk-116/hanu-grade-calculator/main/source.json"
+    let betaSource = "https://raw.githubusercontent.com/hobk-116/hanu-grade-calculator/main/source-beta.json"
+    #expect(AppReleaseConfig.ipaSourceURL(includeBeta: false).absoluteString == stableSource)
+    #expect(AppReleaseConfig.ipaSourceURL(includeBeta: true).absoluteString == betaSource)
+    #expect(AppReleaseConfig.ipaSourceDeepLinkURL(for: .feather, includeBeta: false).absoluteString == "feather://source/\(stableSource)")
+    #expect(AppReleaseConfig.ipaSourceDeepLinkURL(for: .feather, includeBeta: true).absoluteString == "feather://source/\(betaSource)")
+    #expect(AppReleaseConfig.ipaSourceDeepLinkURL(for: .altStore, includeBeta: false).absoluteString == "altstore://source?url=\(stableSource)")
+    #expect(AppReleaseConfig.ipaSourceDeepLinkURL(for: .altStore, includeBeta: true).absoluteString == "altstore://source?url=\(betaSource)")
+    #expect(AppReleaseConfig.ipaSourceDeepLinkURL(for: .sideStore, includeBeta: false).absoluteString == "sidestore://source?url=\(stableSource)")
+    #expect(AppReleaseConfig.ipaSourceDeepLinkURL(for: .sideStore, includeBeta: true).absoluteString == "sidestore://source?url=\(betaSource)")
+}
+
 @Test func preparedUpdateIdentityRequiresReleaseBuildAndChannel() throws {
     let beta = try #require(AppVersion(parsing: "0.3.0-beta.2", build: 12))
     let identity = PreparedUpdateIdentity(version: beta, includeBetaUpdates: true)

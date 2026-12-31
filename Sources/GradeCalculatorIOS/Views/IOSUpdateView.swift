@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import GradeCalculatorCore
 
 struct IOSUpdateSettingsForm: View {
@@ -6,6 +7,9 @@ struct IOSUpdateSettingsForm: View {
     var language: AppLanguage = AppLocalization.currentLanguage
     var isEmbedded: Bool = false
     @Environment(\.openURL) private var openURL
+    @State private var ipaSourceStatusMessage: String?
+    @State private var ipaSourceCopied = false
+    @State private var feedbackResetTask: Task<Void, Never>?
 
     var body: some View {
         if isEmbedded {
@@ -23,7 +27,14 @@ struct IOSUpdateSettingsForm: View {
                 LabeledContent(language.pick("Phiên bản hiện tại", "Current Version"), value: updateChecker.currentVersion.displayString)
                     .monospacedDigit()
                 Toggle(language.pick("Tự động kiểm tra cập nhật", "Automatically check for updates"), isOn: $updateChecker.autoCheckEnabled)
-                Toggle(language.pick("Nhận bản thử nghiệm (Beta)", "Include beta updates"), isOn: $updateChecker.includeBetaUpdates)
+                Toggle(language.pick("Nhận bản thử nghiệm (Beta)", "Include beta updates"), isOn: Binding(
+                    get: { updateChecker.includeBetaUpdates },
+                    set: { enabled in
+                        guard enabled != updateChecker.includeBetaUpdates else { return }
+                        updateChecker.includeBetaUpdates = enabled
+                        Task { await updateChecker.checkForUpdates(manual: true) }
+                    }
+                ))
                 if let date = updateChecker.lastCheckedAt {
                     LabeledContent(language.pick("Kiểm tra gần nhất", "Last Checked")) {
                         Text(date.formatted(Date.FormatStyle(date: .numeric, time: .shortened).locale(language.locale))).monospacedDigit()
@@ -41,21 +52,35 @@ struct IOSUpdateSettingsForm: View {
             }
             if case .updateAvailable(let release) = updateChecker.state {
                 Section(language.pick("Bản cập nhật", "Update Available")) {
-                    Text(release.title)
-                    Text(release.version.displayString).monospacedDigit()
-                    if let date = release.publishedAt {
-                        Text(date.formatted(Date.FormatStyle(date: .numeric, time: .omitted).locale(language.locale))).monospacedDigit()
-                    }
-                    if !release.changelogEntries.isEmpty || !release.notes.isEmpty {
-                        changelogContentView(for: release)
-                    }
-                    if let ipa = release.iosIPA {
-                        Text("\(ipa.filename) (\(ByteCountFormatter.string(fromByteCount: ipa.size, countStyle: .file)))")
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(release.title)
+                            .font(.headline)
+                        Text(release.version.displayString)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
                             .monospacedDigit()
+                        if let date = release.publishedAt {
+                            Text(language.pick(
+                                "Phát hành: \(date.formatted(Date.FormatStyle(date: .numeric, time: .omitted).locale(language.locale)))",
+                                "Released: \(date.formatted(Date.FormatStyle(date: .numeric, time: .omitted).locale(language.locale)))"
+                            ))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                        }
+                        if let ipa = release.iosIPA {
+                            Text("\(ipa.filename) (\(ByteCountFormatter.string(fromByteCount: ipa.size, countStyle: .file)))")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
                     }
                     Button(language.pick("Mở trang Release trên GitHub", "Open GitHub Release Page")) { openURL(release.releasePageURL) }
                         .buttonStyle(.borderedProminent)
                     Button(language.pick("Bỏ qua bản này", "Skip This Version")) { updateChecker.skipVersion(release.version.releaseString) }
+                    if !release.changelogEntries.isEmpty || !release.notes.isEmpty {
+                        changelogContentView(for: release)
+                    }
                 }
             } else {
                 if case .failed(let message) = updateChecker.state {
@@ -67,13 +92,80 @@ struct IOSUpdateSettingsForm: View {
             }
             Section {
                 Link(language.pick("Mở trang Releases trên GitHub", "Open GitHub Releases Page"), destination: AppReleaseConfig.releasesPageURL)
+
+                Menu {
+                    ForEach(IPASourceClient.allCases) { client in
+                        Button(client.displayName) {
+                            let sourceURL = AppReleaseConfig.ipaSourceURL(includeBeta: updateChecker.includeBetaUpdates)
+                            let deepLink = AppReleaseConfig.ipaSourceDeepLinkURL(for: client, includeBeta: updateChecker.includeBetaUpdates)
+                            openURL(deepLink) { accepted in
+                                guard !accepted else { return }
+                                UIPasteboard.general.string = sourceURL.absoluteString
+                                ipaSourceCopied = false
+                                ipaSourceStatusMessage = language.pick(
+                                    "Không mở được \(client.displayName). Đã sao chép link nguồn để dán thủ công.",
+                                    "Could not open \(client.displayName). Source link copied to paste manually."
+                                )
+                                scheduleIPASourceFeedbackReset()
+                            }
+                        }
+                    }
+                } label: {
+                    Label(
+                        updateChecker.includeBetaUpdates
+                            ? language.pick("Thêm nhanh nguồn Beta vào…", "Quick Add Beta Source to…")
+                            : language.pick("Thêm nhanh nguồn IPA vào…", "Quick Add IPA Source to…"),
+                        systemImage: "plus.app"
+                    )
+                }
+
+                Button {
+                    let sourceURL = AppReleaseConfig.ipaSourceURL(includeBeta: updateChecker.includeBetaUpdates)
+                    UIPasteboard.general.string = sourceURL.absoluteString
+                    ipaSourceStatusMessage = nil
+                    ipaSourceCopied = true
+                    scheduleIPASourceFeedbackReset(duration: .seconds(2.5))
+                } label: {
+                    Label(
+                        ipaSourceCopied
+                            ? language.pick("Đã sao chép link nguồn", "Source Link Copied")
+                            : (updateChecker.includeBetaUpdates
+                                ? language.pick("Sao chép link nguồn IPA (Beta)", "Copy IPA Source Link (Beta)")
+                                : language.pick("Sao chép link nguồn IPA", "Copy IPA Source Link")),
+                        systemImage: ipaSourceCopied ? "checkmark" : "doc.on.doc"
+                    )
+                }
+
+                if let ipaSourceStatusMessage {
+                    Text(ipaSourceStatusMessage)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            } header: {
+                Text(language.pick("Liên kết & Nguồn cài đặt", "Links & Install Sources"))
             } footer: {
                 let deviceName = IOSDeviceCopy.deviceLabel(for: language)
                 Text(language.pick(
-                    "Trên \(deviceName), tải tệp .ipa từ trang Release rồi ký và cài bằng Feather, ESign, Sideloadly, SideStore, AltStore hoặc Xcode để giữ dữ liệu.",
-                    "On \(deviceName), download the .ipa from the Release page and sign/install it with Feather, ESign, Sideloadly, SideStore, AltStore, or Xcode to preserve your data."
+                    "Trên \(deviceName), thêm hoặc dán link nguồn IPA (tự chọn đúng kênh Ổn định hoặc Beta) vào LCSign (sign.lc), Feather, AltStore, SideStore, ESign, KSign, GBox, Scarlet hoặc LiveContainer để tự nhận bản cập nhật .ipa mới nhất mà vẫn giữ dữ liệu.",
+                    "On \(deviceName), add or paste the IPA source link (matching Stable or Beta) into LCSign (sign.lc), Feather, AltStore, SideStore, ESign, KSign, GBox, Scarlet, or LiveContainer to receive the latest .ipa updates while preserving your data."
                 ))
             }
+            .onChange(of: updateChecker.includeBetaUpdates) { _, _ in
+                feedbackResetTask?.cancel()
+                feedbackResetTask = nil
+                ipaSourceCopied = false
+                ipaSourceStatusMessage = nil
+            }
+    }
+
+    private func scheduleIPASourceFeedbackReset(duration: Duration = .seconds(3)) {
+        feedbackResetTask?.cancel()
+        feedbackResetTask = Task { @MainActor in
+            try? await Task.sleep(for: duration)
+            guard !Task.isCancelled else { return }
+            ipaSourceCopied = false
+            ipaSourceStatusMessage = nil
+        }
     }
 
     @ViewBuilder

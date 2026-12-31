@@ -107,8 +107,11 @@ struct GradeCalculatorIOSApp: App {
         WindowGroup {
             IOSRootTabView(store: store, updateChecker: updateChecker, commandBridge: commandBridge)
                 .onChange(of: scenePhase) { _, newPhase in
-                    store.setForegroundSyncActive(newPhase == .active)
-                    if newPhase == .active {
+                    let isActive = newPhase == .active
+                    store.setForegroundSyncActive(isActive)
+                    updateChecker.setPeriodicAutoCheckActive(isActive)
+                    if isActive {
+                        Task { await updateChecker.checkForUpdates(manual: false) }
                         Task {
                             if store.isCloudSyncConfigured {
                                 _ = await store.syncWithCloudNow(silentIfUnchanged: true)
@@ -120,7 +123,8 @@ struct GradeCalculatorIOSApp: App {
                 }
                 .onAppear {
                     AppSymbols.register()
-                    Task { await updateChecker.checkForUpdates(manual: false) }
+                    updateChecker.setPeriodicAutoCheckActive(scenePhase == .active)
+                    Task { await updateChecker.checkForUpdates(manual: false, minInterval: 60) }
                     Task {
                         await store.refreshCloudSyncStatus()
                         store.setForegroundSyncActive(scenePhase == .active)
