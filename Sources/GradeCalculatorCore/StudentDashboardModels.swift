@@ -540,7 +540,7 @@ public enum CourseResourceCategory: String, Codable, CaseIterable, Identifiable,
 
     public var sfSymbol: String {
         switch self {
-        case .lms: return "graduationcap"
+        case .lms: return "globe.and.book"
         case .drive: return "externaldrive.badge.icloud"
         case .slides: return "rectangle.stack"
         case .syllabus: return "doc.text"
@@ -666,6 +666,42 @@ public struct CourseResourceLink: Identifiable, Codable, Equatable, Sendable {
         self.urlString = urlString
         self.category = category
         self.updatedAt = updatedAt
+    }
+
+    public static func detectedBrandSymbol(for urlString: String) -> String? {
+        let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let normalized = trimmed.contains("://") ? trimmed : "https://\(trimmed)"
+        guard let host = URLComponents(string: normalized)?.host?.lowercased(), !host.isEmpty else {
+            return nil
+        }
+
+        let rules: [(domains: [String], symbol: String)] = [
+            (["github.com"], "logo.github"),
+            (["gitlab.com"], "logo.gitlab"),
+            (["figma.com"], "logo.figma"),
+            (["discord.gg", "discord.com"], "logo.discord"),
+            (["slack.com"], "logo.slack"),
+            (["youtube.com", "youtu.be"], "logo.youtube"),
+            (["chatgpt.com", "openai.com"], "logo.openai"),
+            (["claude.ai"], "logo.claude"),
+            (["notion.so", "notion.site"], "logo.notion")
+        ]
+
+        for rule in rules {
+            if rule.domains.contains(where: { host == $0 || host.hasSuffix(".\($0)") }) {
+                return rule.symbol
+            }
+        }
+        return nil
+    }
+
+    public static func resolvedSymbolName(for urlString: String, category: CourseResourceCategory) -> String {
+        detectedBrandSymbol(for: urlString) ?? category.sfSymbol
+    }
+
+    public var resolvedSymbolName: String {
+        Self.resolvedSymbolName(for: urlString, category: category)
     }
 
     private enum CodingKeys: String, CodingKey {

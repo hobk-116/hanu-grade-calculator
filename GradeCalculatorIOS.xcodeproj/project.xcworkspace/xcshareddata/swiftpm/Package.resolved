@@ -1,0 +1,15 @@
+{
+  "originHash" : "30cec150643ba8d132f203b8c1e97716586b41adfbb22ef833c2e60f3b80bddd",
+  "pins" : [
+    {
+      "identity" : "sf-giant",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/edwardsanchez/sf-giant",
+      "state" : {
+        "revision" : "68fa7a4a6c5ba198fe669b0dfb02ee5b95540858",
+        "version" : "1.2.0"
+      }
+    }
+  ],
+  "version" : 3
+}

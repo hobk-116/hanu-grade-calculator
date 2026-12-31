@@ -235,6 +235,7 @@ import Testing
         #expect(names(.all, .scoreDesc) == ["Z", "A", "B"])
         #expect(names(.all, .scoreAsc) == ["B", "A", "Z"])
         #expect(names(.all, .nameAsc) == ["A", "B", "Z"])
+        #expect(names(.all, .nameDesc) == ["Z", "B", "A"])
         #expect(names(.incomplete, .defaultOrder) == ["B"])
         #expect(names(.needsAttention, .defaultOrder) == ["A"])
         #expect(names(.gradeA, .defaultOrder) == ["Z"])

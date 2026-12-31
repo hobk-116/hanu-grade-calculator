@@ -1,5 +1,6 @@
 import SwiftUI
 import GradeCalculatorCore
+import GradeCalculatorSymbols
 
 struct IOSCourseFormSheet: View {
     @Environment(\.dismiss) private var dismiss
@@ -96,9 +97,9 @@ struct IOSCourseFormSheet: View {
                             Text(AppLocalization.pick("Biểu tượng", "Symbol"))
                                 .foregroundStyle(.primary)
                             Spacer()
-                            let activeSymbol = symbolName ?? CourseSymbolCatalog.suggestedSymbol(for: name)
+                            let activeSymbol = symbolName ?? CourseSymbolCatalog.suggestedSymbol(for: name, courseCode: code)
                             HStack(spacing: 6) {
-                                Image(systemName: activeSymbol)
+                                AppSymbolImage(activeSymbol)
                                     .foregroundStyle(Color.accentColor)
                                 Text(symbolName == nil
                                      ? AppLocalization.pick("Tự động", "Auto")
@@ -411,6 +412,7 @@ struct IOSCourseFormSheet: View {
             .sheet(isPresented: $showSymbolPicker) {
                 IOSCourseSymbolPickerSheet(
                     courseName: name,
+                    courseCode: code,
                     language: AppLocalization.currentLanguage,
                     selectedSymbolName: $symbolName
                 )

@@ -69,6 +69,8 @@ public struct GitHubReleaseHTTPClient: UpdateRemoteClient {
     private func request(_ url: URL, etag: String? = nil, accept: String = "application/vnd.github+json") async throws -> (Data, HTTPURLResponse) {
         guard UpdateSecurityPolicy.isAllowedDownloadURL(url) else { throw UpdateCheckError.disallowedURL }
         var request = URLRequest(url: url)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.timeoutInterval = 15
         request.setValue(accept, forHTTPHeaderField: "Accept")
         request.setValue("HANUStudentDashboard/\(AppVersion.current().shortString)", forHTTPHeaderField: "User-Agent")
         if let etag { request.setValue(etag, forHTTPHeaderField: "If-None-Match") }
@@ -137,6 +139,15 @@ public struct GitHubReleaseHTTPClient: UpdateRemoteClient {
         return .fetched(info, etag: manifestLoaded ? responseETag : nil)
     }
 
+    private func fetchOptionalData(from url: URL?, accept: String = "application/vnd.github+json") async -> Data? {
+        guard let url,
+              let (data, response) = try? await request(url, accept: accept),
+              response.statusCode == 200 else {
+            return nil
+        }
+        return data
+    }
+
     private func buildReleaseInfo(
         from release: Release,
         cachedReleaseList: [Release]?,
@@ -161,8 +172,19 @@ public struct GitHubReleaseHTTPClient: UpdateRemoteClient {
                                      notes: release.body ?? "", releasePageURL: release.html_url, publishedAt: release.published_at,
                                      macFullArchive: full, macDeltas: deltas, iosIPA: ipa)
         var manifestLoaded = !release.assets.contains { $0.name == "update-manifest.json" }
-        if let asset = assets.first(where: { $0.name == "update-manifest.json" }),
-           let (manifestData, _) = try? await request(asset.browser_download_url, accept: "application/json, */*"),
+        let currentVersion = AppVersion.current()
+        let manifestURL = assets.first(where: { $0.name == "update-manifest.json" })?.browser_download_url
+        let preloadChangelogURL: URL? = (cachedReleaseList == nil && version.isNewerRelease(than: currentVersion))
+            ? AppReleaseConfig.releasesAPIURL
+            : nil
+
+        async let manifestDataTask = fetchOptionalData(from: manifestURL, accept: "application/json, */*")
+        async let changelogListDataTask = fetchOptionalData(from: preloadChangelogURL)
+
+        let manifestData = await manifestDataTask
+        let preloadedListData = await changelogListDataTask
+
+        if let manifestData,
            let manifest = try? decoder.decode(UpdateManifest.self, from: manifestData),
            manifest.schemaVersion == 1,
            let manifestVersion = AppVersion(parsing: manifest.version, build: manifest.build),
@@ -188,13 +210,18 @@ public struct GitHubReleaseHTTPClient: UpdateRemoteClient {
                 info.macDeltas[index].sha256 = assets.first { $0.name == info.macDeltas[index].filename }?.hash
             }
         }
-        let currentVersion = AppVersion.current()
         if info.version.isNewerRelease(than: currentVersion) {
             var releaseList = cachedReleaseList
-            if releaseList == nil,
-               let (listData, listResponse) = try? await request(AppReleaseConfig.releasesAPIURL),
-               listResponse.statusCode == 200 {
-                releaseList = try? decoder.decode([Release].self, from: listData)
+            if releaseList == nil {
+                let listData: Data?
+                if let preloadedListData {
+                    listData = preloadedListData
+                } else {
+                    listData = await fetchOptionalData(from: AppReleaseConfig.releasesAPIURL)
+                }
+                if let listData {
+                    releaseList = try? decoder.decode([Release].self, from: listData)
+                }
             }
             let rawReleases: [ReleaseChangelogBuilder.RawRelease] = (releaseList ?? []).compactMap { item in
                 guard let v = AppVersion(parsing: item.tag_name) else { return nil }
@@ -223,19 +250,36 @@ public enum UpdateCheckState: Equatable, Sendable {
 }
 @MainActor @Observable public final class AppUpdateChecker {
     public let currentVersion: AppVersion
+    public let autoCheckInterval: TimeInterval
+    public let periodicCheckInterval: TimeInterval
     public private(set) var state: UpdateCheckState = .idle
-    public var autoCheckEnabled: Bool { didSet { defaults.set(autoCheckEnabled, forKey: key("autoCheckEnabled")) } }
+    public var autoCheckEnabled: Bool {
+        didSet {
+            defaults.set(autoCheckEnabled, forKey: key("autoCheckEnabled"))
+            if isPeriodicCheckActive {
+                if autoCheckEnabled {
+                    startPeriodicCheckLoopIfNeeded()
+                } else {
+                    periodicCheckTask?.cancel()
+                    periodicCheckTask = nil
+                }
+            }
+        }
+    }
     public var includeBetaUpdates: Bool {
         didSet {
             defaults.set(includeBetaUpdates, forKey: key("includeBetaUpdates"))
             if oldValue != includeBetaUpdates {
                 checkGeneration += 1
                 manualInFlight = false
+                autoInFlight = false
+                rateLimitBackoffUntil = nil
                 state = .idle
                 lastCheckedAt = nil
                 defaults.removeObject(forKey: key("lastCheckedAt"))
                 defaults.removeObject(forKey: key("etag"))
                 defaults.removeObject(forKey: key("cachedReleaseData"))
+                defaults.removeObject(forKey: key("cachedForVersion"))
             }
         }
     }
@@ -254,41 +298,115 @@ public enum UpdateCheckState: Equatable, Sendable {
     private let now: () -> Date
     private var checkGeneration = 0
     private var manualInFlight = false
+    private var autoInFlight = false
+    private var rateLimitBackoffUntil: Date?
+    private var periodicCheckTask: Task<Void, Never>?
+    private var isPeriodicCheckActive = false
     private func key(_ name: String) -> String { "\(prefix).\(name)" }
-    public init(userDefaults: UserDefaults = .standard, prefix: String = "HANUStudentDashboard.updates",
-                client: any UpdateRemoteClient = GitHubReleaseHTTPClient(), currentVersion: AppVersion = .current(),
-                now: @escaping () -> Date = Date.init) {
-        self.defaults = userDefaults; self.prefix = prefix; self.client = client; self.currentVersion = currentVersion; self.now = now
+    public init(
+        userDefaults: UserDefaults = .standard,
+        prefix: String = "HANUStudentDashboard.updates",
+        client: any UpdateRemoteClient = GitHubReleaseHTTPClient(),
+        currentVersion: AppVersion = .current(),
+        now: @escaping () -> Date = Date.init,
+        autoCheckInterval: TimeInterval = 300,
+        periodicCheckInterval: TimeInterval = 900
+    ) {
+        self.defaults = userDefaults
+        self.prefix = prefix
+        self.client = client
+        self.currentVersion = currentVersion
+        self.now = now
+        self.autoCheckInterval = autoCheckInterval
+        self.periodicCheckInterval = periodicCheckInterval
         self.autoCheckEnabled = userDefaults.object(forKey: "\(prefix).autoCheckEnabled") as? Bool ?? true
         self.includeBetaUpdates = userDefaults.object(forKey: "\(prefix).includeBetaUpdates") as? Bool ?? currentVersion.isPrerelease
         self.skippedVersion = userDefaults.string(forKey: "\(prefix).skippedVersion")
         self.lastCheckedAt = userDefaults.object(forKey: "\(prefix).lastCheckedAt") as? Date
+        if let data = userDefaults.data(forKey: "\(prefix).cachedReleaseData"),
+           let cached = try? JSONDecoder().decode(ReleaseUpdateInfo.self, from: data) {
+            if cached.version.isNewerRelease(than: currentVersion) {
+                self.state = .updateAvailable(cached)
+            } else if let checkedAt = self.lastCheckedAt,
+                      userDefaults.string(forKey: "\(prefix).cachedForVersion") == currentVersion.displayString {
+                self.state = .upToDate(checkedAt)
+            }
+        }
     }
-    public func checkForUpdates(manual: Bool) async {
+
+    public func setPeriodicAutoCheckActive(_ active: Bool) {
+        isPeriodicCheckActive = active
+        if active && autoCheckEnabled {
+            startPeriodicCheckLoopIfNeeded()
+        } else {
+            periodicCheckTask?.cancel()
+            periodicCheckTask = nil
+        }
+    }
+
+    private func startPeriodicCheckLoopIfNeeded() {
+        guard periodicCheckTask == nil, isPeriodicCheckActive, autoCheckEnabled, periodicCheckInterval > 0 else { return }
+        let interval = periodicCheckInterval
+        periodicCheckTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(interval))
+                guard !Task.isCancelled, let self, self.isPeriodicCheckActive, self.autoCheckEnabled else { break }
+                await self.checkForUpdates(manual: false)
+            }
+            if !Task.isCancelled {
+                self?.periodicCheckTask = nil
+            }
+        }
+    }
+
+    public func checkForUpdates(manual: Bool, minInterval: TimeInterval? = nil) async {
         if manualInFlight { return }
-        if !manual && (!autoCheckEnabled || lastCheckedAt.map({ now().timeIntervalSince($0) < 21_600 }) == true) { return }
+        let cachedVersionMatches = defaults.string(forKey: key("cachedForVersion")) == currentVersion.displayString
+        if !manual {
+            if autoInFlight || !autoCheckEnabled { return }
+            if let backoffUntil = rateLimitBackoffUntil, now() < backoffUntil { return }
+            let effectiveInterval = minInterval ?? autoCheckInterval
+            if cachedVersionMatches, let lastCheckedAt, now().timeIntervalSince(lastCheckedAt) < effectiveInterval {
+                return
+            }
+        }
         checkGeneration += 1
         let generation = checkGeneration
         let previous = state
-        if manual { manualInFlight = true; state = .checking }
-        defer { if manual && generation == checkGeneration { manualInFlight = false } }
+        if manual {
+            manualInFlight = true
+            autoInFlight = false
+            state = .checking
+        } else {
+            autoInFlight = true
+        }
+        defer {
+            if generation == checkGeneration {
+                if manual { manualInFlight = false }
+                else { autoInFlight = false }
+            }
+        }
         do {
+            let etagToSend = cachedVersionMatches ? defaults.string(forKey: key("etag")) : nil
             var result = try await client.fetchLatestRelease(
-                etag: defaults.string(forKey: key("etag")),
+                etag: etagToSend,
                 includePrereleases: includeBetaUpdates
             )
             guard generation == checkGeneration else { return }
             if case .notModified = result {
-                if let data = defaults.data(forKey: key("cachedReleaseData")),
+                if cachedVersionMatches,
+                   let data = defaults.data(forKey: key("cachedReleaseData")),
                    let release = try? JSONDecoder().decode(ReleaseUpdateInfo.self, from: data) {
-                    result = .fetched(release, etag: defaults.string(forKey: key("etag")))
+                    result = .fetched(release, etag: etagToSend)
                 } else {
                     result = try await client.fetchLatestRelease(etag: nil, includePrereleases: includeBetaUpdates)
                 }
             }
             guard generation == checkGeneration else { return }
             guard case .fetched(let release, let etag) = result else { throw UpdateCheckError.invalidResponse }
+            rateLimitBackoffUntil = nil
             defaults.set(try JSONEncoder().encode(release), forKey: key("cachedReleaseData"))
+            defaults.set(currentVersion.displayString, forKey: key("cachedForVersion"))
             defaults.set(etag, forKey: key("etag"))
             let checked = now()
             lastCheckedAt = checked
@@ -296,6 +414,9 @@ public enum UpdateCheckState: Equatable, Sendable {
             state = release.version.isNewerRelease(than: currentVersion) ? .updateAvailable(release) : .upToDate(checked)
         } catch {
             guard generation == checkGeneration else { return }
+            if case UpdateCheckError.rateLimited = error {
+                rateLimitBackoffUntil = now().addingTimeInterval(900)
+            }
             if manual { state = .failed(error.localizedDescription) }
             else if case .failed = previous { state = .idle }
             else if case .checking = previous { state = .idle }

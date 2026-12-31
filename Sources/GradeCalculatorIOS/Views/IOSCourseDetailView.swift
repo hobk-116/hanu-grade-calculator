@@ -1,11 +1,13 @@
 import SwiftUI
 import UIKit
 import GradeCalculatorCore
+import GradeCalculatorSymbols
 
 private struct IOSCourseMetadataItem: Identifiable {
     var id: String { label }
     let label: String
     let value: String
+    var icon: String? = nil
 }
 
 private enum IOSCourseDetailTab: String, CaseIterable, Identifiable {
@@ -25,8 +27,10 @@ private enum IOSCourseDetailTab: String, CaseIterable, Identifiable {
 struct IOSCourseDetailView: View {
     @Bindable var store: GradeStore
     let courseID: UUID
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @ScaledMetric(relativeTo: .largeTitle) private var heroScoreSize: CGFloat = 40
 
+    @State private var containerWidth: CGFloat = 0
     @State private var selectedTab: IOSCourseDetailTab = .gradesAndSchedule
     @State private var showEditCourseSheet = false
     @State private var showSymbolPicker = false
@@ -90,10 +94,14 @@ struct IOSCourseDetailView: View {
                 }
             }
         }
-        .sheet(isPresented: $showSymbolPicker) {
+        .sheet(isPresented: Binding(
+            get: { showSymbolPicker && horizontalSizeClass != .regular },
+            set: { if !$0 { showSymbolPicker = false } }
+        )) {
             if let course {
                 IOSCourseSymbolPickerSheet(
                     courseName: course.name,
+                    courseCode: course.code,
                     language: store.language,
                     selectedSymbolName: Binding(
                         get: { store.course(for: course.id)?.symbolName },
@@ -102,72 +110,126 @@ struct IOSCourseDetailView: View {
                 )
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { containerWidth = $0 }
         .sensoryFeedback(.impact(weight: .light), trigger: xpFeedbackCount)
     }
 
     private func detailContent(_ course: Course) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: DesignTokens.spaceM) {
-                courseHeaderBar(course)
+        let isRegular = horizontalSizeClass == .regular
+        let useInlineTabHeader = isRegular && containerWidth >= 700
+        let useTwoColumnDetail = isRegular && containerWidth >= 940
+        let useTwoColumnNotebook = isRegular && containerWidth >= 860
 
-                Picker(store.L("Phân khu", "Section"), selection: $selectedTab) {
-                    ForEach(IOSCourseDetailTab.allCases) { tab in
-                        Text(tab.localizedTitle(for: store.language)).tag(tab)
+        return ScrollView {
+            VStack(alignment: .leading, spacing: DesignTokens.spaceM) {
+                if useInlineTabHeader {
+                    HStack(alignment: .center, spacing: DesignTokens.spaceM) {
+                        courseHeaderBar(course)
+                        sectionPicker
+                            .frame(width: 240)
                     }
+                } else {
+                    courseHeaderBar(course)
+                    sectionPicker
                 }
-                .pickerStyle(.segmented)
 
                 switch selectedTab {
                 case .gradesAndSchedule:
-                    scoreSummaryCard(course)
+                    if useTwoColumnDetail {
+                        HStack(alignment: .top, spacing: DesignTokens.spaceM) {
+                            VStack(alignment: .leading, spacing: DesignTokens.spaceM) {
+                                scoreSummaryCard(course)
+                                gradeComponentsSection(course)
+                                IOSWhatIfSection(
+                                    store: store,
+                                    course: course,
+                                    showWhatIf: $showWhatIf,
+                                    simulatedScores: $simulatedScores,
+                                    simulatedExtraXP: $simulatedExtraXP
+                                )
+                            }
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
 
-                    if course.mode == .gamify {
-                        IOSGamifySection(
-                            store: store,
-                            course: course,
-                            isEditingGamify: $isEditingGamify,
-                            gamifyBackup: $gamifyBackup,
-                            newGamifyTitle: $newGamifyTitle,
-                            newGamifyXP: $newGamifyXP,
-                            xpFeedbackCount: $xpFeedbackCount,
-                            onDismissKeyboard: dismissKeyboard
-                        )
+                            IOSCourseAttendanceSection(
+                                store: store,
+                                course: course,
+                                semester: semester
+                            )
+                            .frame(width: min(440, max(360, containerWidth * 0.40)), alignment: .topLeading)
+                        }
                     } else {
-                        IOSWeightedComponentsSection(
-                            store: store,
-                            course: course,
-                            isEditingComponents: $isEditingComponents,
-                            editingBackup: $editingBackup,
-                            draggingComponentID: $draggingComponentID,
-                            fieldErrors: $fieldErrors,
-                            onUpdateFieldError: updateFieldError,
-                            onDismissKeyboard: dismissKeyboard
-                        )
+                        VStack(alignment: .leading, spacing: DesignTokens.spaceM) {
+                            scoreSummaryCard(course)
+                            gradeComponentsSection(course)
+                            IOSWhatIfSection(
+                                store: store,
+                                course: course,
+                                showWhatIf: $showWhatIf,
+                                simulatedScores: $simulatedScores,
+                                simulatedExtraXP: $simulatedExtraXP
+                            )
+                            IOSCourseAttendanceSection(
+                                store: store,
+                                course: course,
+                                semester: semester
+                            )
+                        }
+                        .frame(maxWidth: isRegular ? 780 : .infinity, alignment: .leading)
+                        .frame(maxWidth: .infinity, alignment: .center)
                     }
 
-                    IOSWhatIfSection(
-                        store: store,
-                        course: course,
-                        showWhatIf: $showWhatIf,
-                        simulatedScores: $simulatedScores,
-                        simulatedExtraXP: $simulatedExtraXP
-                    )
-
-                    IOSCourseAttendanceSection(
-                        store: store,
-                        course: course,
-                        semester: semester
-                    )
-
                 case .notebook:
-                    IOSCourseNotebookSection(store: store, course: course)
+                    IOSCourseNotebookSection(
+                        store: store,
+                        course: course,
+                        isWideLayout: useTwoColumnNotebook
+                    )
+                    .frame(maxWidth: useTwoColumnNotebook ? .infinity : (isRegular ? 860 : .infinity), alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .center)
                 }
             }
-            .padding(DesignTokens.spaceM)
+            .padding(isRegular ? DesignTokens.spaceL : DesignTokens.spaceM)
             .padding(.bottom, DesignTokens.spaceL)
+            .iosReadableFrame(maxWidth: isRegular ? 1120 : .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Color(uiColor: .systemGroupedBackground))
+    }
+
+    private var sectionPicker: some View {
+        Picker(store.L("Phân khu", "Section"), selection: $selectedTab) {
+            ForEach(IOSCourseDetailTab.allCases) { tab in
+                Text(tab.localizedTitle(for: store.language)).tag(tab)
+            }
+        }
+        .pickerStyle(.segmented)
+    }
+
+    @ViewBuilder
+    private func gradeComponentsSection(_ course: Course) -> some View {
+        if course.mode == .gamify {
+            IOSGamifySection(
+                store: store,
+                course: course,
+                isEditingGamify: $isEditingGamify,
+                gamifyBackup: $gamifyBackup,
+                newGamifyTitle: $newGamifyTitle,
+                newGamifyXP: $newGamifyXP,
+                xpFeedbackCount: $xpFeedbackCount,
+                onDismissKeyboard: dismissKeyboard
+            )
+        } else {
+            IOSWeightedComponentsSection(
+                store: store,
+                course: course,
+                isEditingComponents: $isEditingComponents,
+                editingBackup: $editingBackup,
+                draggingComponentID: $draggingComponentID,
+                fieldErrors: $fieldErrors,
+                onUpdateFieldError: updateFieldError,
+                onDismissKeyboard: dismissKeyboard
+            )
+        }
     }
 
     // MARK: - Thẻ tổng kết điểm
@@ -177,7 +239,7 @@ struct IOSCourseDetailView: View {
             Button {
                 showSymbolPicker = true
             } label: {
-                Image(systemName: course.resolvedSymbolName)
+                AppSymbolImage(course.resolvedSymbolName)
                     .font(.body.weight(.semibold))
                     .foregroundStyle(Color.accentColor)
                     .frame(width: 34, height: 34)
@@ -193,7 +255,23 @@ struct IOSCourseDetailView: View {
                     }
             }
             .buttonStyle(.plain)
+            .iosHoverHighlight(cornerRadius: 9)
             .accessibilityLabel(store.L("Đổi biểu tượng môn học", "Change course symbol"))
+            .popover(isPresented: Binding(
+                get: { showSymbolPicker && horizontalSizeClass == .regular },
+                set: { if !$0 { showSymbolPicker = false } }
+            )) {
+                IOSCourseSymbolPickerSheet(
+                    courseName: course.name,
+                    courseCode: course.code,
+                    language: store.language,
+                    selectedSymbolName: Binding(
+                        get: { store.course(for: course.id)?.symbolName },
+                        set: { store.updateCourseSymbol(courseID: course.id, symbolName: $0) }
+                    )
+                )
+                .frame(width: 380, height: 480)
+            }
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(course.name)
@@ -269,6 +347,11 @@ struct IOSCourseDetailView: View {
                 VStack(alignment: .leading, spacing: DesignTokens.spaceXS) {
                     ForEach(meta) { item in
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            if let icon = item.icon {
+                                AppSymbolImage(icon)
+                                    .font(.caption2)
+                                    .foregroundStyle(Color.accentColor)
+                            }
                             Text(item.label)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -336,7 +419,7 @@ struct IOSCourseDetailView: View {
         }
         if course.hasLecture {
             let summary = GradeFormatter.formatClassSummary(lecturer: course.lectureLecturer, room: course.lectureRoom) ?? store.L("Chưa xếp", "Unassigned")
-            items.append(IOSCourseMetadataItem(label: store.L("Lí thuyết:", "Lecture:"), value: summary))
+            items.append(IOSCourseMetadataItem(label: store.L("Lí thuyết:", "Lecture:"), value: summary, icon: "person.and.board"))
         }
         if course.hasPractice {
             let summary = GradeFormatter.formatClassSummary(lecturer: course.practiceLecturer, room: course.practiceRoom) ?? store.L("Chưa xếp", "Unassigned")

@@ -1,5 +1,6 @@
 import SwiftUI
 import GradeCalculatorCore
+import GradeCalculatorSymbols
 
 struct SemesterDashboardView: View {
     @Bindable var store: GradeStore
@@ -127,7 +128,8 @@ struct SemesterDashboardView: View {
                 value: store.L("\(gpaSummary.completedCourseCount) / \(gpaSummary.totalCourseCount) môn", "\(gpaSummary.completedCourseCount) / \(gpaSummary.totalCourseCount) courses"),
                 subtitle: gpaSummary.totalCredits > 0
                     ? store.L("\(gpaSummary.totalCredits) tín chỉ", "\(gpaSummary.totalCredits) credits")
-                    : store.L("Chưa nhập tín chỉ", "No credits entered")
+                    : store.L("Chưa nhập tín chỉ", "No credits entered"),
+                symbol: "bars.progress"
             )
 
             if store.data.semesters.count > 1 {
@@ -142,9 +144,12 @@ struct SemesterDashboardView: View {
         }
     }
 
-    private func metricTile(title: String, value: String, subtitle: String) -> some View {
+    private func metricTile(title: String, value: String, subtitle: String, symbol: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.spaceXS) {
-            Text(title)
+            HStack(spacing: 4) {
+                if let symbol { AppSymbolImage(symbol).accessibilityHidden(true) }
+                Text(title)
+            }
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.secondary)
             Text(value)
@@ -209,7 +214,7 @@ struct SemesterDashboardView: View {
                 .foregroundStyle(.secondary)
             Picker(store.L("Sắp xếp", "Sort"), selection: $sortOrder) {
                 ForEach(CourseSortOrder.allCases) { item in
-                    Text(item.localizedTitle(for: store.language)).tag(item)
+                    AppSymbolLabel(item.localizedTitle(for: store.language), symbol: item.sfSymbol).tag(item)
                 }
             }
             .labelsHidden()

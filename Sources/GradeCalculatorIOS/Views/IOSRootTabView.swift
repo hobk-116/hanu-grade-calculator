@@ -54,13 +54,19 @@ struct IOSScrollToTopAnchor: UIViewRepresentable {
 struct IOSRootTabView: View {
     let store: GradeStore
     let updateChecker: AppUpdateChecker
+    var commandBridge: IOSAppCommandBridge? = nil
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("HANUStudentDashboard.ios.pinnedCurrentSemesterID") private var pinnedID = ""
     @State private var referenceDate = Date()
-    @State private var selectedTab = 0
-    @State private var tabReselectCounts: [Int: Int] = [:]
+    @State private var selectedTab: IOSRootDestination = .dashboard
+    @State private var tabReselectCounts: [IOSRootDestination: Int] = [:]
+    @State private var newEventTrigger = 0
+    @State private var scheduleNewEventTrigger = 0
+    @State private var newCourseTrigger = 0
+    @State private var jumpToTodayTrigger = 0
+    @State private var focusSearchTrigger = 0
 
-    private var tabSelectionBinding: Binding<Int> {
+    private var tabSelectionBinding: Binding<IOSRootDestination> {
         Binding(
             get: { selectedTab },
             set: { newValue in
@@ -97,8 +103,14 @@ struct IOSRootTabView: View {
         }
         .onAppear {
             clearStalePin()
+            wireCommands()
         }
-        .onChange(of: store.data.semesters.map(\.id)) { _, _ in clearStalePin() }
+        .onChange(of: selectedTab) { _, _ in
+            wireCommands()
+        }
+        .onChange(of: store.data.semesters.map(\.id)) { _, _ in
+            clearStalePin()
+        }
     }
 
     @ViewBuilder
@@ -113,58 +125,81 @@ struct IOSRootTabView: View {
 
     @ViewBuilder
     private var tabContent: some View {
-            if #available(iOS 18.0, *) {
-              TabView(selection: tabSelectionBinding) {
-                Tab(store.L("Tổng quan", "Dashboard"), systemImage: "rectangle.grid.2x2", value: 0) {
+        if #available(iOS 18.0, *) {
+            TabView(selection: tabSelectionBinding) {
+                Tab(store.L("Tổng quan", "Dashboard"), systemImage: "rectangle.grid.2x2", value: IOSRootDestination.dashboard) {
                     dashboard
                 }
                 .badge(needsAttentionCount)
-                Tab(store.L("Lịch biểu", "Schedule"), systemImage: "calendar", value: 1) {
-                    IOSScheduleView(store: store, onOpenSettingsTab: { selectedTab = 3 }, reselectTrigger: tabReselectCounts[1, default: 0])
+                Tab(store.L("Lịch biểu", "Schedule"), systemImage: "calendar", value: IOSRootDestination.schedule) {
+                    schedule
                 }
-                Tab(store.L("Học kỳ", "Semesters"), systemImage: "graduationcap", value: 2) {
+                Tab(store.L("Học kỳ", "Semesters"), systemImage: "graduationcap", value: IOSRootDestination.semesters) {
                     semesters
                 }
-                Tab(store.L("Cài đặt", "Settings"), systemImage: "gearshape", value: 3) {
+                Tab(store.L("Cài đặt", "Settings"), systemImage: "gearshape", value: IOSRootDestination.settings) {
                     settings
                 }
-              }
-            } else {
+            }
+        } else {
             TabView(selection: tabSelectionBinding) {
-            dashboard
-            .tabItem { Label(store.L("Tổng quan", "Dashboard"), systemImage: "rectangle.grid.2x2") }
-            .badge(needsAttentionCount)
-            .tag(0)
+                dashboard
+                    .tabItem { Label(store.L("Tổng quan", "Dashboard"), systemImage: "rectangle.grid.2x2") }
+                    .badge(needsAttentionCount)
+                    .tag(IOSRootDestination.dashboard)
 
-            IOSScheduleView(store: store, onOpenSettingsTab: { selectedTab = 3 }, reselectTrigger: tabReselectCounts[1, default: 0])
-                .tabItem { Label(store.L("Lịch biểu", "Schedule"), systemImage: "calendar") }
-                .tag(1)
+                schedule
+                    .tabItem { Label(store.L("Lịch biểu", "Schedule"), systemImage: "calendar") }
+                    .tag(IOSRootDestination.schedule)
 
-            semesters
-            .tabItem { Label(store.L("Học kỳ", "Semesters"), systemImage: "graduationcap") }
-            .tag(2)
+                semesters
+                    .tabItem { Label(store.L("Học kỳ", "Semesters"), systemImage: "graduationcap") }
+                    .tag(IOSRootDestination.semesters)
 
-            settings
-            .tabItem { Label(store.L("Cài đặt", "Settings"), systemImage: "gearshape") }
-            .tag(3)
+                settings
+                    .tabItem { Label(store.L("Cài đặt", "Settings"), systemImage: "gearshape") }
+                    .tag(IOSRootDestination.settings)
             }
-            }
+        }
     }
 
     private var dashboard: some View {
         IOSStudentDashboardView(store: store, updateChecker: updateChecker,
             pinnedSemesterID: pinnedSemesterID.wrappedValue, referenceDate: referenceDate,
-            onOpenScheduleTab: { selectedTab = 1 }, onOpenSemestersTab: { selectedTab = 2 },
-            onOpenSettingsTab: { selectedTab = 3 }, reselectTrigger: tabReselectCounts[0, default: 0])
+            onOpenScheduleTab: { selectedTab = .schedule }, onOpenSemestersTab: { selectedTab = .semesters },
+            onOpenSettingsTab: { selectedTab = .settings }, reselectTrigger: tabReselectCounts[.dashboard, default: 0], newEventTrigger: newEventTrigger)
+    }
+
+    private var schedule: some View {
+        IOSScheduleView(store: store, onOpenSettingsTab: { selectedTab = .settings },
+                        reselectTrigger: tabReselectCounts[.schedule, default: 0],
+                        newEventTrigger: scheduleNewEventTrigger, jumpToTodayTrigger: jumpToTodayTrigger)
     }
 
     private var semesters: some View {
         IOSSemestersHubView(store: store, updateChecker: updateChecker, pinnedSemesterID: pinnedSemesterID,
-            referenceDate: referenceDate, onSelectSettingsTab: { selectedTab = 3 }, reselectTrigger: tabReselectCounts[2, default: 0])
+            referenceDate: referenceDate, onSelectSettingsTab: { selectedTab = .settings }, reselectTrigger: tabReselectCounts[.semesters, default: 0],
+            newCourseTrigger: newCourseTrigger, focusSearchTrigger: focusSearchTrigger)
     }
 
     private var settings: some View {
-        IOSSettingsView(store: store, updateChecker: updateChecker, reselectTrigger: tabReselectCounts[3, default: 0])
+        IOSSettingsView(store: store, updateChecker: updateChecker, reselectTrigger: tabReselectCounts[.settings, default: 0])
+    }
+
+    private func wireCommands() {
+        commandBridge?.selectDestination = { destination in tabSelectionBinding.wrappedValue = destination }
+        commandBridge?.triggerNewAction = {
+            switch selectedTab {
+            case .dashboard: newEventTrigger += 1
+            case .schedule: scheduleNewEventTrigger += 1
+            case .semesters: newCourseTrigger += 1
+            case .settings: break
+            }
+        }
+        commandBridge?.triggerJumpToToday = { if selectedTab == .schedule { jumpToTodayTrigger += 1 } }
+        commandBridge?.triggerFocusSearch = { if selectedTab == .semesters { focusSearchTrigger += 1 } }
+        commandBridge?.canJumpToToday = { selectedTab == .schedule }
+        commandBridge?.canFocusSearch = { selectedTab == .semesters }
     }
 
     private func clearStalePin() {

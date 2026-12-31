@@ -1,5 +1,6 @@
 import SwiftUI
 import GradeCalculatorCore
+import GradeCalculatorSymbols
 
 struct IOSSemesterOverviewView: View {
     @Bindable var store: GradeStore
@@ -12,10 +13,20 @@ struct IOSSemesterOverviewView: View {
     var header: AnyView? = nil
     var scrollToTopTrigger: Int = 0
 
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var containerWidth: CGFloat = 0
     @State private var filter: CourseFilter = .all
     @State private var sortOrder: CourseSortOrder = .defaultOrder
     @State private var editingCourse: Course?
     @State private var coursePendingDelete: Course?
+
+    private var isWideLayout: Bool {
+        horizontalSizeClass == .regular && containerWidth >= 640
+    }
+
+    private var useFourColumnMetrics: Bool {
+        horizontalSizeClass == .regular && containerWidth >= 760
+    }
 
     private var semester: Semester? {
         store.semester(for: semesterID)
@@ -107,98 +118,145 @@ struct IOSSemesterOverviewView: View {
                 }
             }
 
+        let isWide = isWideLayout
+        let courseColumnsCount = containerWidth >= 1040 ? 3 : 2
+        let courseGridColumns = Array(repeating: GridItem(.flexible(), spacing: DesignTokens.spaceSM), count: courseColumnsCount)
+
         return ScrollView {
             VStack(spacing: 0) {
                 IOSScrollToTopAnchor(trigger: scrollToTopTrigger, expandLargeTitle: false)
                     .frame(width: 0, height: 0)
                 VStack(alignment: .leading, spacing: DesignTokens.spaceSM) {
-                    if isEmbeddedInHub, let header {
-                        header
-                    }
-                if isEmbeddedInHub {
-                    Text(semester.name)
-                        .font(.title2.bold())
-                        .monospacedDigit()
-                }
-                let subtitleParts = [
-                    semester.academicYear.isEmpty ? nil : store.L("Năm học \(semester.academicYear)", "Academic year \(semester.academicYear)"),
-                    semester.formattedDateRange(for: store.language)
-                ].compactMap { $0 }
-                if !subtitleParts.isEmpty {
-                    SeparatedMetaLine(parts: subtitleParts, color: .accentColor)
-                        .font(.subheadline)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                }
-
-                metricsGrid(gpa: gpaSummary, cumulative: cumulative)
-
-                if !semester.courses.isEmpty {
-                    filterAndSortSection
-                }
-
-                if semester.courses.isEmpty {
-                    ContentUnavailableView {
-                        Label(store.L("Kỳ học chưa có lớp nào", "No Courses in This Semester"), systemImage: "books.vertical")
-                    } description: {
-                        Text(store.L("Thêm lớp học đầu tiên để bắt đầu tính điểm và GPA.", "Add your first course to start tracking grades and GPA."))
-                    } actions: {
-                        if let onAddCourse {
-                            Button(store.L("Thêm lớp học đầu tiên", "Add First Course")) {
-                                onAddCourse(semester)
+                    if isWide {
+                        HStack(alignment: .center, spacing: DesignTokens.spaceM) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                if isEmbeddedInHub {
+                                    Text(semester.name)
+                                        .font(.title2.bold())
+                                        .monospacedDigit()
+                                }
+                                let subtitleParts = [
+                                    semester.academicYear.isEmpty ? nil : store.L("Năm học \(semester.academicYear)", "Academic year \(semester.academicYear)"),
+                                    semester.formattedDateRange(for: store.language)
+                                ].compactMap { $0 }
+                                if !subtitleParts.isEmpty {
+                                    SeparatedMetaLine(parts: subtitleParts, color: .accentColor)
+                                        .font(.subheadline)
+                                        .monospacedDigit()
+                                        .foregroundStyle(.secondary)
+                                }
                             }
-                            .buttonStyle(.borderedProminent)
-                            .frame(minHeight: 44)
+
+                            Spacer(minLength: DesignTokens.spaceS)
+
+                            if isEmbeddedInHub, let header {
+                                header
+                                    .fixedSize(horizontal: true, vertical: false)
+                            }
+                        }
+                    } else {
+                        if isEmbeddedInHub, let header {
+                            header
+                        }
+                        if isEmbeddedInHub {
+                            Text(semester.name)
+                                .font(.title2.bold())
+                                .monospacedDigit()
+                        }
+                        let subtitleParts = [
+                            semester.academicYear.isEmpty ? nil : store.L("Năm học \(semester.academicYear)", "Academic year \(semester.academicYear)"),
+                            semester.formattedDateRange(for: store.language)
+                        ].compactMap { $0 }
+                        if !subtitleParts.isEmpty {
+                            SeparatedMetaLine(parts: subtitleParts, color: .accentColor)
+                                .font(.subheadline)
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
                         }
                     }
-                    .padding(.top, DesignTokens.spaceL)
-                } else if courses.isEmpty && !trimmedSearch.isEmpty {
-                    ContentUnavailableView.search(text: trimmedSearch)
+
+                    metricsGrid(gpa: gpaSummary, cumulative: cumulative, fourColumns: useFourColumnMetrics)
+
+                    if !semester.courses.isEmpty {
+                        filterAndSortSection
+                    }
+
+                    if semester.courses.isEmpty {
+                        ContentUnavailableView {
+                            Label(store.L("Kỳ học chưa có lớp nào", "No Courses in This Semester"), systemImage: "books.vertical")
+                        } description: {
+                            Text(store.L("Thêm lớp học đầu tiên để bắt đầu tính điểm và GPA.", "Add your first course to start tracking grades and GPA."))
+                        } actions: {
+                            if let onAddCourse {
+                                Button(store.L("Thêm lớp học đầu tiên", "Add First Course")) {
+                                    onAddCourse(semester)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .frame(minHeight: 44)
+                            }
+                        }
+                        .padding(.top, DesignTokens.spaceL)
+                    } else if courses.isEmpty && !trimmedSearch.isEmpty {
+                        ContentUnavailableView.search(text: trimmedSearch)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, DesignTokens.spaceXL)
+                    } else if courses.isEmpty {
+                        VStack(spacing: 10) {
+                            Text(store.L(
+                                "Không có môn học khớp bộ lọc \"\(filter.localizedTitle(for: store.language))\"",
+                                "No courses match \"\(filter.localizedTitle(for: store.language))\""
+                            ))
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.secondary)
+                            Button(store.L("Hiển thị tất cả", "Show All")) {
+                                filter = .all
+                            }
+                            .buttonStyle(.bordered)
+                        }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, DesignTokens.spaceXL)
-                } else if courses.isEmpty {
-                    VStack(spacing: 10) {
-                        Text(store.L(
-                            "Không có môn học khớp bộ lọc \"\(filter.localizedTitle(for: store.language))\"",
-                            "No courses match \"\(filter.localizedTitle(for: store.language))\""
-                        ))
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.secondary)
-                        Button(store.L("Hiển thị tất cả", "Show All")) {
-                            filter = .all
+                    } else if isWide {
+                        LazyVGrid(columns: courseGridColumns, alignment: .leading, spacing: DesignTokens.spaceSM) {
+                            ForEach(courses) { course in
+                                IOSCourseOverviewCard(
+                                    store: store,
+                                    course: course,
+                                    onOpen: { onOpenCourse(course.id) },
+                                    onEdit: { editingCourse = course },
+                                    onDuplicate: { _ = store.duplicateCourse(id: course.id) },
+                                    onDelete: { coursePendingDelete = course }
+                                )
+                                .frame(maxHeight: .infinity, alignment: .topLeading)
+                                .iosHoverHighlight(cornerRadius: DesignTokens.radiusL)
+                            }
                         }
-                        .buttonStyle(.bordered)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, DesignTokens.spaceXL)
-                } else {
-                    LazyVStack(spacing: DesignTokens.spaceSM) {
-                        ForEach(courses) { course in
-                            IOSCourseOverviewCard(
-                                store: store,
-                                course: course,
-                                onOpen: { onOpenCourse(course.id) },
-                                onEdit: { editingCourse = course },
-                                onDuplicate: { _ = store.duplicateCourse(id: course.id) },
-                                onDelete: { coursePendingDelete = course }
-                            )
-                        }
+                    } else {
+                        LazyVStack(spacing: DesignTokens.spaceSM) {
+                            ForEach(courses) { course in
+                                IOSCourseOverviewCard(
+                                    store: store,
+                                    course: course,
+                                    onOpen: { onOpenCourse(course.id) },
+                                    onEdit: { editingCourse = course },
+                                    onDuplicate: { _ = store.duplicateCourse(id: course.id) },
+                                    onDelete: { coursePendingDelete = course }
+                                )
+                            }
                         }
                     }
                 }
-                .padding(.horizontal, DesignTokens.spaceM)
+                .padding(.horizontal, isWide ? DesignTokens.spaceL : DesignTokens.spaceM)
                 .padding(.top, DesignTokens.spaceS)
                 .padding(.bottom, DesignTokens.spaceM)
+                .iosReadableFrame(maxWidth: isWide ? 1120 : .infinity)
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { containerWidth = $0 }
         .background(Color(uiColor: .systemGroupedBackground))
     }
 
-    private func metricsGrid(gpa: GPASummary, cumulative: GPASummary) -> some View {
-        let columns = [
-            GridItem(.flexible(), spacing: 10),
-            GridItem(.flexible(), spacing: 10)
-        ]
+    private func metricsGrid(gpa: GPASummary, cumulative: GPASummary, fourColumns: Bool) -> some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: fourColumns ? 4 : 2)
         return LazyVGrid(columns: columns, spacing: 10) {
             metricTile(
                 title: store.L("GPA học kỳ (Hệ 4)", "Semester GPA (4.0)"),
@@ -221,7 +279,8 @@ struct IOSSemesterOverviewView: View {
             metricTile(
                 title: store.L("Tiến độ", "Progress"),
                 value: store.L("\(gpa.completedCourseCount)/\(gpa.totalCourseCount) môn", "\(gpa.completedCourseCount)/\(gpa.totalCourseCount) courses"),
-                subtitle: gpa.totalCredits > 0 ? store.L("\(gpa.totalCredits) tín chỉ", "\(gpa.totalCredits) credits") : store.L("Chưa nhập tín chỉ", "No credits entered")
+                subtitle: gpa.totalCredits > 0 ? store.L("\(gpa.totalCredits) tín chỉ", "\(gpa.totalCredits) credits") : store.L("Chưa nhập tín chỉ", "No credits entered"),
+                icon: "bars.progress"
             )
 
                 metricTile(
@@ -232,12 +291,19 @@ struct IOSSemesterOverviewView: View {
         }
     }
 
-    private func metricTile(title: String, value: String, subtitle: String) -> some View {
+    private func metricTile(title: String, value: String, subtitle: String, icon: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.spaceXS) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+            HStack(spacing: 4) {
+                if let icon {
+                    AppSymbolImage(icon)
+                        .font(.caption2)
+                        .foregroundStyle(Color.accentColor)
+                }
+                Text(title)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
             Text(value)
                 .font(.title3.weight(.bold))
                 .monospacedDigit()
@@ -275,14 +341,15 @@ struct IOSSemesterOverviewView: View {
             Menu {
                 Picker(store.L("Sắp xếp", "Sort"), selection: $sortOrder) {
                     ForEach(CourseSortOrder.allCases) { item in
-                        Text(item.localizedTitle(for: store.language)).tag(item)
+                        AppSymbolLabel(item.localizedTitle(for: store.language), symbol: item.sfSymbol)
+                            .tag(item)
                     }
                 }
             } label: {
                 HStack(spacing: DesignTokens.spaceXS) {
                     Text(sortOrder.localizedTitle(for: store.language))
                         .font(.subheadline.weight(.medium))
-                    Image(systemName: "arrow.up.arrow.down")
+                    AppSymbolImage(sortOrder.sfSymbol)
                         .font(.caption)
                 }
                 .frame(minHeight: 44)

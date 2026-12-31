@@ -1,5 +1,6 @@
 import SwiftUI
 import GradeCalculatorCore
+import GradeCalculatorSymbols
 
 struct IOSCourseListRow: View {
     let store: GradeStore
@@ -7,7 +8,7 @@ struct IOSCourseListRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: DesignTokens.spaceSM) {
-            Image(systemName: course.resolvedSymbolName)
+            AppSymbolImage(course.resolvedSymbolName)
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(Color.accentColor)
                 .frame(width: 20, alignment: .center)

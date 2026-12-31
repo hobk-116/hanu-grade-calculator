@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 import GradeCalculatorCore
+import GradeCalculatorSymbols
 
 struct MacStudentProfileSettingsView: View {
     @Bindable var store: GradeStore
@@ -245,7 +246,7 @@ struct MacNotionImportSettingsView: View {
                 Button {
                     pickNotionFiles()
                 } label: {
-                    Label(store.L("Chọn tệp hoặc thư mục Notion…", "Choose Notion Files or Folder…"), systemImage: "folder.badge.plus")
+                    AppSymbolLabel(store.L("Chọn tệp hoặc thư mục Notion…", "Choose Notion Files or Folder…"), symbol: "logo.notion")
                 }
                 .buttonStyle(.borderedProminent)
             }

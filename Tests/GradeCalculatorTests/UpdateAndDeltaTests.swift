@@ -509,4 +509,272 @@ private final class ReleaseURLProtocol: URLProtocol, @unchecked Sendable {
     )
     #expect(entries.map(\.version.releaseString) == ["0.3.0-beta.3", "0.3.0-beta.2"])
 }
+
+@Test @MainActor func cachedUpdateRestoresOnLaunchAndRefreshesAfterUpgrade() async throws {
+    final class TrackingClient: UpdateRemoteClient, @unchecked Sendable {
+        var etags: [String?] = []
+        let result: RemoteReleaseFetchResult
+        init(result: RemoteReleaseFetchResult) { self.result = result }
+        func fetchLatestRelease(etag: String?) async throws -> RemoteReleaseFetchResult {
+            etags.append(etag)
+            return result
+        }
+    }
+
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    let v012 = try #require(AppVersion(parsing: "0.1.2", build: 6))
+    let v013 = try #require(AppVersion(parsing: "0.1.3", build: 7))
+    let release013 = ReleaseUpdateInfo(
+        version: v013,
+        tagName: "v0.1.3",
+        title: "0.1.3",
+        notes: "New",
+        releasePageURL: AppReleaseConfig.releasesPageURL
+    )
+    let client1 = TrackingClient(result: .fetched(release013, etag: "etag-013"))
+    let checker1 = AppUpdateChecker(userDefaults: defaults, client: client1, currentVersion: v012, now: { Date(timeIntervalSince1970: 1_000) })
+    await checker1.checkForUpdates(manual: true)
+    #expect(checker1.availableRelease == release013)
+
+    let checker2 = AppUpdateChecker(userDefaults: defaults, client: client1, currentVersion: v012, now: { Date(timeIntervalSince1970: 1_005) })
+    #expect(checker2.state == .updateAvailable(release013))
+    #expect(checker2.hasUnignoredUpdate)
+
+    let client3 = TrackingClient(result: .fetched(release013, etag: "etag-013"))
+    let checker3 = AppUpdateChecker(userDefaults: defaults, client: client3, currentVersion: v013, now: { Date(timeIntervalSince1970: 1_010) })
+    #expect(checker3.availableRelease == nil)
+    #expect(checker3.state == .idle)
+    await checker3.checkForUpdates(manual: false)
+    #expect(client3.etags == [nil])
+    #expect(checker3.state == .upToDate(Date(timeIntervalSince1970: 1_010)))
+}
+
+@Test @MainActor func autoCheckCooldownMinIntervalAndConcurrentDeduplication() async throws {
+    actor PausedAutoCheckClient: UpdateRemoteClient {
+        let release: ReleaseUpdateInfo
+        private(set) var calls = 0
+        private var startContinuation: CheckedContinuation<Void, Never>?
+        private var releaseContinuation: CheckedContinuation<Void, Never>?
+
+        init(release: ReleaseUpdateInfo) { self.release = release }
+
+        func waitUntilStarted() async {
+            if releaseContinuation != nil { return }
+            await withCheckedContinuation { startContinuation = $0 }
+        }
+
+        func complete() {
+            releaseContinuation?.resume()
+            releaseContinuation = nil
+        }
+
+        func fetchLatestRelease(etag: String?) async throws -> RemoteReleaseFetchResult {
+            calls += 1
+            startContinuation?.resume()
+            startContinuation = nil
+            await withCheckedContinuation { releaseContinuation = $0 }
+            return .fetched(release, etag: "etag-\(calls)")
+        }
+    }
+
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    var currentTime = Date(timeIntervalSince1970: 10_000)
+    let v012 = try #require(AppVersion(parsing: "0.1.2"))
+    let v013 = try #require(AppVersion(parsing: "0.1.3"))
+    let release = ReleaseUpdateInfo(version: v013, tagName: "v0.1.3", title: "0.1.3", notes: "", releasePageURL: AppReleaseConfig.releasesPageURL)
+    let client = PausedAutoCheckClient(release: release)
+    let checker = AppUpdateChecker(
+        userDefaults: defaults,
+        client: client,
+        currentVersion: v012,
+        now: { currentTime },
+        autoCheckInterval: 300
+    )
+
+    let firstTask = Task { await checker.checkForUpdates(manual: false) }
+    await client.waitUntilStarted()
+    await checker.checkForUpdates(manual: false)
+    #expect(await client.calls == 1)
+    await client.complete()
+    await firstTask.value
+
+    currentTime = Date(timeIntervalSince1970: 10_299)
+    await checker.checkForUpdates(manual: false)
+    #expect(await client.calls == 1)
+
+    currentTime = Date(timeIntervalSince1970: 10_300)
+    let secondTask = Task { await checker.checkForUpdates(manual: false) }
+    await client.waitUntilStarted()
+    await client.complete()
+    await secondTask.value
+    #expect(await client.calls == 2)
+
+    currentTime = Date(timeIntervalSince1970: 10_360)
+    let thirdTask = Task { await checker.checkForUpdates(manual: false, minInterval: 60) }
+    await client.waitUntilStarted()
+    await client.complete()
+    await thirdTask.value
+    #expect(await client.calls == 3)
+}
+
+@Test @MainActor func rateLimitedAutoCheckBacksOffWhileManualStillRuns() async throws {
+    actor CountingFailingClient: UpdateRemoteClient {
+        private(set) var calls = 0
+        var shouldFail = true
+        func setShouldFail(_ value: Bool) { shouldFail = value }
+        func fetchLatestRelease(etag: String?) async throws -> RemoteReleaseFetchResult {
+            calls += 1
+            if shouldFail { throw UpdateCheckError.rateLimited }
+            return .fetched(
+                ReleaseUpdateInfo(version: AppVersion(major: 0, minor: 1, patch: 3), tagName: "v0.1.3", title: "0.1.3", notes: "", releasePageURL: AppReleaseConfig.releasesPageURL),
+                etag: "ok"
+            )
+        }
+    }
+
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    var currentTime = Date(timeIntervalSince1970: 20_000)
+    let client = CountingFailingClient()
+    let checker = AppUpdateChecker(
+        userDefaults: defaults,
+        client: client,
+        currentVersion: try #require(AppVersion(parsing: "0.1.2")),
+        now: { currentTime },
+        autoCheckInterval: 300
+    )
+
+    await checker.checkForUpdates(manual: false)
+    #expect(await client.calls == 1)
+
+    currentTime = Date(timeIntervalSince1970: 20_600)
+    await checker.checkForUpdates(manual: false)
+    #expect(await client.calls == 1)
+
+    await checker.checkForUpdates(manual: true)
+    #expect(await client.calls == 2)
+    guard case .failed = checker.state else {
+        Issue.record("Kiểm tra thủ công khi rate-limit phải báo lỗi.")
+        return
+    }
+
+    await client.setShouldFail(false)
+    currentTime = Date(timeIntervalSince1970: 20_600 + 900)
+    await checker.checkForUpdates(manual: false)
+    #expect(await client.calls == 3)
+    #expect(checker.hasUnignoredUpdate)
+}
+
+private final class ParallelReleaseURLProtocol: URLProtocol, @unchecked Sendable {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var responses: [String: Data] = [:]
+    nonisolated(unsafe) private static var capturedCachePolicies: [URLRequest.CachePolicy] = []
+    nonisolated(unsafe) private static var capturedTimeouts: [TimeInterval] = []
+
+    static func configure(_ map: [String: Data]) {
+        lock.lock()
+        defer { lock.unlock() }
+        responses = map
+        capturedCachePolicies = []
+        capturedTimeouts = []
+    }
+
+    static func recordedRequests() -> ([URLRequest.CachePolicy], [TimeInterval]) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (capturedCachePolicies, capturedTimeouts)
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        guard let url = request.url,
+              let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["ETag": "parallel-etag"]) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        Self.lock.lock()
+        Self.capturedCachePolicies.append(request.cachePolicy)
+        Self.capturedTimeouts.append(request.timeoutInterval)
+        let data = Self.responses[url.absoluteString]
+        Self.lock.unlock()
+        guard let data else {
+            client?.urlProtocol(self, didFailWithError: URLError(.fileDoesNotExist))
+            return
+        }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+@Test func stableReleaseLoadsManifestAndChangelogInParallel() async throws {
+    let base = "https://github.com/hobk-116/hanu-grade-calculator/releases/download/v99.0.0/"
+    let full = "HANUStudentDashboard-99.0.0-macOS.zip"
+    let manifestURL = base + "update-manifest.json"
+    let digest = String(repeating: "b", count: 64)
+    let latestRelease: [String: Any] = [
+        "tag_name": "v99.0.0",
+        "name": "99.0.0",
+        "body": "Latest body",
+        "html_url": AppReleaseConfig.releasesPageURL.absoluteString,
+        "draft": false,
+        "prerelease": false,
+        "assets": [
+            ["name": full, "browser_download_url": base + full, "size": 456, "digest": "sha256:" + digest],
+            ["name": "update-manifest.json", "browser_download_url": manifestURL, "size": 100]
+        ]
+    ]
+    let olderRelease: [String: Any] = [
+        "tag_name": "v98.0.0",
+        "name": "98.0.0",
+        "body": "Older body",
+        "html_url": AppReleaseConfig.releasesPageURL.absoluteString,
+        "draft": false,
+        "prerelease": false,
+        "assets": []
+    ]
+    let manifest: [String: Any] = [
+        "schemaVersion": 1,
+        "version": "99.0.0",
+        "build": 999,
+        "releasePageURL": AppReleaseConfig.releasesPageURL.absoluteString,
+        "notes": "Manifest notes",
+        "macOS": ["fullArchive": ["filename": full, "url": base + full, "size": 456], "deltas": []]
+    ]
+
+    ParallelReleaseURLProtocol.configure([
+        AppReleaseConfig.latestReleaseAPIURL.absoluteString: try JSONSerialization.data(withJSONObject: latestRelease),
+        manifestURL: try JSONSerialization.data(withJSONObject: manifest),
+        AppReleaseConfig.releasesAPIURL.absoluteString: try JSONSerialization.data(withJSONObject: [latestRelease, olderRelease])
+    ])
+
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [ParallelReleaseURLProtocol.self]
+    let session = URLSession(configuration: configuration)
+    defer { session.invalidateAndCancel() }
+
+    let client = GitHubReleaseHTTPClient(session: session)
+    guard case let .fetched(info, etag) = try await client.fetchLatestRelease(etag: nil, includePrereleases: false) else {
+        Issue.record("Không lấy được bản phát hành song song")
+        return
+    }
+    #expect(etag == "parallel-etag")
+    #expect(info.version.build == 999)
+    #expect(info.notes == "Manifest notes")
+    #expect(info.changelogEntries.map(\.version.shortString) == ["99.0.0", "98.0.0"])
+    let (policies, timeouts) = ParallelReleaseURLProtocol.recordedRequests()
+    #expect(policies.count == 3)
+    #expect(policies.allSatisfy { $0 == .reloadIgnoringLocalCacheData })
+    #expect(timeouts.allSatisfy { $0 == 15 })
+}
 }

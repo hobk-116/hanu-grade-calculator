@@ -1,18 +1,21 @@
 import SwiftUI
 import GradeCalculatorCore
+import GradeCalculatorSymbols
 
 struct IOSCourseSymbolPickerSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let courseName: String
+    var courseCode: String = ""
     let language: AppLanguage
     @Binding var selectedSymbolName: String?
     var onCommit: ((String?) -> Void)? = nil
 
     @State private var searchText = ""
+    @State private var sourceFilter: CourseSymbolSource = .all
 
     private var suggestedSymbol: String {
-        CourseSymbolCatalog.suggestedSymbol(for: courseName)
+        CourseSymbolCatalog.suggestedSymbol(for: courseName, courseCode: courseCode)
     }
 
     private var activeSymbol: String {
@@ -38,7 +41,7 @@ struct IOSCourseSymbolPickerSheet: View {
             List {
                 Section {
                     HStack(spacing: DesignTokens.spaceSM) {
-                        Image(systemName: activeSymbol)
+                        AppSymbolImage(activeSymbol)
                             .font(.title2.weight(.semibold))
                             .foregroundStyle(Color.accentColor)
                             .frame(width: 44, height: 44)
@@ -69,22 +72,40 @@ struct IOSCourseSymbolPickerSheet: View {
                         }
                     }
                     .padding(.vertical, 2)
+
+                    Picker(language.pick("Nguồn biểu tượng", "Symbol Source"), selection: $sourceFilter) {
+                        ForEach(CourseSymbolSource.allCases) { source in
+                            Text(source.localizedTitle(for: language)).tag(source)
+                        }
+                    }
+                    .pickerStyle(.segmented)
                 }
 
                 if trimmedSearch.isEmpty {
                     ForEach(CourseSymbolCategory.allCases) { category in
-                        Section(category.localizedTitle(for: language)) {
-                            symbolGrid(options: CourseSymbolCatalog.options(in: category))
-                                .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
+                        let categoryOptions = CourseSymbolCatalog.options(in: category, source: sourceFilter)
+                        if !categoryOptions.isEmpty {
+                            Section(category.localizedTitle(for: language)) {
+                                symbolGrid(options: categoryOptions)
+                                    .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
+                            }
                         }
                     }
                 } else {
-                    let matches = CourseSymbolCatalog.filteredOptions(query: trimmedSearch)
+                    let matches = CourseSymbolCatalog.filteredOptions(query: trimmedSearch, source: sourceFilter)
                     Section(language.pick("Kết quả", "Results")) {
                         if matches.isEmpty {
-                            Text(language.pick("Không tìm thấy biểu tượng phù hợp.", "No matching symbols found."))
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(language.pick("Không tìm thấy biểu tượng phù hợp.", "No matching symbols found."))
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                if sourceFilter != .all {
+                                    Button(language.pick("Chuyển sang Tất cả nguồn", "Show All Sources")) {
+                                        sourceFilter = .all
+                                    }
+                                    .font(.subheadline.weight(.medium))
+                                }
+                            }
                         } else {
                             symbolGrid(options: matches)
                                 .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
@@ -118,7 +139,7 @@ struct IOSCourseSymbolPickerSheet: View {
                 Button {
                     applySelection(option.symbolName)
                 } label: {
-                    Image(systemName: option.symbolName)
+                    AppSymbolImage(option.symbolName)
                         .font(.title3.weight(.medium))
                         .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
                         .frame(maxWidth: .infinity)

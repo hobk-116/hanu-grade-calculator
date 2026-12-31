@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import GradeCalculatorCore
+import GradeCalculatorSymbols
 
 private enum IOSScheduleMode: String, CaseIterable, Identifiable {
     case week
@@ -73,10 +74,14 @@ struct IOSScheduleView: View {
     @Bindable var store: GradeStore
     var onOpenSettingsTab: () -> Void = {}
     var reselectTrigger: Int = 0
+    var newEventTrigger: Int = 0
+    var jumpToTodayTrigger: Int = 0
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @AppStorage("schedule.weekLayoutStyle") private var weekLayoutStyleRaw: String = ScheduleWeekLayoutStyle.timeline.rawValue
     @AppStorage("schedule.iosTimelineSpan") private var iosTimelineSpan: Int = 3
+    @AppStorage("schedule.ipadTimelineSpan") private var ipadTimelineSpan: Int = 7
+    @State private var containerWidth: CGFloat = 0
 
     @State private var navigationPath: [IOSRoute] = []
     @State private var mode: IOSScheduleMode = .week
@@ -109,6 +114,10 @@ struct IOSScheduleView: View {
     }
 
     private var calendar: Calendar { StudentDashboardEngine.hanuCalendar }
+    private var effectiveTimelineSpan: Int {
+        guard horizontalSizeClass == .regular else { return iosTimelineSpan <= 1 ? 1 : 3 }
+        return containerWidth < 680 ? 3 : ([3, 5, 7].contains(ipadTimelineSpan) ? ipadTimelineSpan : 7)
+    }
 
     private func jumpToToday() {
         if mode == .list {
@@ -210,6 +219,11 @@ struct IOSScheduleView: View {
         let activeSnapshot: IOSScheduleDerivedSnapshot? = isTimelineMode ? nil : snapshot
         NavigationStack(path: $navigationPath) {
             VStack(alignment: .leading, spacing: 0) {
+                if horizontalSizeClass == .regular && containerWidth >= 700 {
+                    ipadControlsHeader(eventCount: events.count, snapshot: activeSnapshot)
+                        .padding(.horizontal, DesignTokens.spaceM)
+                        .padding(.bottom, DesignTokens.spaceS)
+                } else {
                 VStack(alignment: .leading, spacing: DesignTokens.spaceS) {
                     scheduleControlsHeader
                         .padding(.horizontal, DesignTokens.spaceM)
@@ -219,6 +233,7 @@ struct IOSScheduleView: View {
                         .padding(.horizontal, DesignTokens.spaceM)
                 }
                 .padding(.bottom, DesignTokens.spaceS)
+                }
 
                 if mode != .week || isTimelineMode {
                     Divider()
@@ -230,6 +245,7 @@ struct IOSScheduleView: View {
                         selectedDay: selectedDay,
                         regularWeekStart: regularWeekStart,
                         spanDays: iosTimelineSpan,
+                        ipadSpanDays: ipadTimelineSpan,
                         events: events,
                         calendarEvents: store.data.calendarEvents,
                         dataRevision: store.mutationGeneration,
@@ -287,6 +303,11 @@ struct IOSScheduleView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(Color(uiColor: .systemGroupedBackground))
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { containerWidth = $0 }
+            .onChange(of: newEventTrigger) { _, _ in
+                if store.data.totalCourseCount > 0 { newEventDraft = IOSNewEventDraftTarget(initialDate: selectedDay) }
+            }
+            .onChange(of: jumpToTodayTrigger) { _, _ in jumpToToday() }
             .onChange(of: reselectTrigger) { _, _ in
                 if !navigationPath.isEmpty {
                     navigationPath.removeAll()
@@ -334,6 +355,12 @@ struct IOSScheduleView: View {
                         Label(store.L("Bảng Ca học", "Shift Table"), systemImage: "clock")
                             .labelStyle(.iconOnly)
                     }
+                    .popover(isPresented: Binding(get: { horizontalSizeClass == .regular && showShiftSheet }, set: { showShiftSheet = $0 })) {
+                        NavigationStack {
+                            IOSShiftReferenceSheet(tracks: store.data.shiftSchedules, language: store.language)
+                        }
+                        .frame(width: 420, height: 520)
+                    }
 
                     Menu {
                         Button {
@@ -350,7 +377,7 @@ struct IOSScheduleView: View {
                                 initialIsHoliday: false
                             )
                         } label: {
-                            Label(store.L("Sự kiện cả ngày / Nghỉ lễ", "All-day Event / Holiday"), systemImage: "calendar.badge.clock")
+                            AppSymbolLabel(store.L("Sự kiện cả ngày / Nghỉ lễ", "All-day Event / Holiday"), symbol: "calendar.range")
                         }
                     } label: {
                         Label(store.L("Thêm sự kiện", "Add Event"), systemImage: "plus")
@@ -380,7 +407,7 @@ struct IOSScheduleView: View {
                     }
                 )
             }
-            .sheet(isPresented: $showShiftSheet) {
+            .sheet(isPresented: Binding(get: { horizontalSizeClass != .regular && showShiftSheet }, set: { showShiftSheet = $0 })) {
                 NavigationStack {
                     IOSShiftReferenceSheet(tracks: store.data.shiftSchedules, language: store.language)
                 }
@@ -471,6 +498,7 @@ struct IOSScheduleView: View {
                             .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
+                    .iosHoverHighlight(cornerRadius: 18)
                     .frame(minHeight: 36)
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
@@ -491,6 +519,46 @@ struct IOSScheduleView: View {
             .pickerStyle(.segmented)
 
             filterChipsRow
+        }
+    }
+
+    private func ipadControlsHeader(eventCount: Int, snapshot: IOSScheduleDerivedSnapshot?) -> some View {
+        VStack(alignment: .leading, spacing: DesignTokens.spaceXS) {
+            if containerWidth >= 920 {
+                HStack(spacing: DesignTokens.spaceS) {
+                    Picker(store.L("Chế độ xem", "View Mode"), selection: $mode) {
+                        ForEach(IOSScheduleMode.allCases) { item in
+                            Text(item.localizedTitle(for: store.language)).tag(item)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .fixedSize()
+
+                    unifiedModeNavigationBar(eventCount: eventCount, snapshot: snapshot)
+
+                    if containerWidth >= 1180 {
+                        filterChipsRow
+                    }
+                }
+                if containerWidth < 1180 {
+                    filterChipsRow
+                }
+            } else {
+                HStack(spacing: DesignTokens.spaceS) {
+                    Picker(store.L("Chế độ xem", "View Mode"), selection: $mode) {
+                        ForEach(IOSScheduleMode.allCases) { item in
+                            Text(item.localizedTitle(for: store.language)).tag(item)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .fixedSize()
+
+                    Spacer(minLength: 4)
+
+                    unifiedModeNavigationBar(eventCount: eventCount, snapshot: snapshot)
+                }
+                filterChipsRow
+            }
         }
     }
 
@@ -538,11 +606,15 @@ struct IOSScheduleView: View {
 
             Spacer(minLength: 4)
 
-            if (mode == .week && weekLayoutStyle != .timeline) || mode == .month {
+            if (mode == .week && (weekLayoutStyle != .timeline || (horizontalSizeClass == .regular && containerWidth >= 700))) || mode == .month {
                 HStack(spacing: 2) {
                     Button {
                         if mode == .week {
-                            if let prev = calendar.date(byAdding: .weekOfYear, value: -1, to: anchorDate) {
+                            if weekLayoutStyle == .timeline {
+                                if let prev = calendar.date(byAdding: .day, value: -effectiveTimelineSpan, to: effectiveTimelineSpan == 7 ? regularWeekStart : selectedDay) {
+                                    applyVisibleStartDay(prev)
+                                }
+                            } else if let prev = calendar.date(byAdding: .weekOfYear, value: -1, to: anchorDate) {
                                 anchorDate = prev
                                 selectedDay = selectedDate(in: prev, component: .weekOfYear)
                             }
@@ -561,7 +633,11 @@ struct IOSScheduleView: View {
 
                     Button {
                         if mode == .week {
-                            if let next = calendar.date(byAdding: .weekOfYear, value: 1, to: anchorDate) {
+                            if weekLayoutStyle == .timeline {
+                                if let next = calendar.date(byAdding: .day, value: effectiveTimelineSpan, to: effectiveTimelineSpan == 7 ? regularWeekStart : selectedDay) {
+                                    applyVisibleStartDay(next)
+                                }
+                            } else if let next = calendar.date(byAdding: .weekOfYear, value: 1, to: anchorDate) {
                                 anchorDate = next
                                 selectedDay = selectedDate(in: next, component: .weekOfYear)
                             }
@@ -617,11 +693,36 @@ struct IOSScheduleView: View {
                 .fixedSize()
                 .accessibilityLabel(store.L("Đổi số ngày hiển thị", "Toggle day span"))
             }
+            if mode == .week && weekLayoutStyle == .timeline && horizontalSizeClass == .regular && containerWidth >= 680 {
+                Menu {
+                    ForEach([3, 5, 7], id: \.self) { count in
+                        Button {
+                            ipadTimelineSpan = count
+                        } label: {
+                            if ipadTimelineSpan == count {
+                                Label("\(count) " + store.L("ngày", "days"), systemImage: "checkmark")
+                            } else {
+                                Text("\(count) " + store.L("ngày", "days"))
+                            }
+                        }
+                    }
+                } label: {
+                    Text("\(effectiveTimelineSpan)" + store.L("N", "D"))
+                        .font(.caption.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.primary)
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 28)
+                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .accessibilityLabel(store.L("Đổi số ngày hiển thị", "Toggle day span"))
+            }
 
             if mode == .week {
                 Picker(store.L("Kiểu xem tuần", "Week Layout"), selection: styleBinding) {
                     ForEach(ScheduleWeekLayoutStyle.allCases) { style in
-                        Image(systemName: style.sfSymbol)
+                        AppSymbols.inlineImage(named: style == .timeline ? "calendar.weekly" : style.sfSymbol)
                             .accessibilityLabel(style.localizedTitle(for: store.language))
                             .tag(style)
                     }
@@ -687,12 +788,12 @@ struct IOSScheduleView: View {
 
     private func applyVisibleStartDay(_ newStart: Date) {
         let normalized = calendar.startOfDay(for: newStart)
-        let currentStart = horizontalSizeClass == .regular
+        let currentStart = effectiveTimelineSpan == 7
             ? calendar.startOfDay(for: regularWeekStart)
             : calendar.startOfDay(for: selectedDay)
         let delta = calendar.dateComponents([.day], from: currentStart, to: normalized).day ?? 0
         guard delta != 0 else { return }
-        if horizontalSizeClass == .regular {
+        if effectiveTimelineSpan == 7 {
             regularWeekStart = normalized
             anchorDate = normalized
             if let nextSelected = calendar.date(byAdding: .day, value: delta, to: selectedDay) {
@@ -713,9 +814,48 @@ struct IOSScheduleView: View {
     private func weekContent(eventsByDay: [Date: [AcademicEventWithCourse]]) -> some View {
         let days = weekDays
         let dayEvents = eventsByDay[calendar.startOfDay(for: selectedDay)] ?? []
-        return VStack(alignment: .leading, spacing: DesignTokens.spaceM) {
+        return Group {
+        if horizontalSizeClass == .regular && containerWidth >= 760 {
+            let count = containerWidth < 1060 ? 2 : (containerWidth < 1280 ? 3 : 4)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: count), alignment: .leading, spacing: DesignTokens.spaceM) {
+                ForEach(days, id: \.self) { day in
+                    VStack(alignment: .leading, spacing: DesignTokens.spaceS) {
+                        HStack {
+                            Text(day.formatted(Date.FormatStyle().weekday(.abbreviated).day().month().locale(store.language.locale)))
+                                .font(.headline).monospacedDigit()
+                                .foregroundStyle(calendar.isDateInToday(day) ? Color.accentColor : Color.primary)
+                            Spacer()
+                            Button { newEventDraft = IOSNewEventDraftTarget(initialDate: day) } label: {
+                                Label(store.L("Thêm sự kiện", "Add Event"), systemImage: "plus").labelStyle(.iconOnly)
+                            }
+                            .disabled(store.data.totalCourseCount == 0)
+                        }
+                        let dayAllDay = allDayEvents(on: day)
+                        let dayEvents = eventsByDay[calendar.startOfDay(for: day)] ?? []
+                        ForEach(dayAllDay) { event in
+                            Text(event.title).font(.caption).lineLimit(1)
+                                .foregroundStyle(Color(hex: event.colorHex))
+                        }
+                        if dayAllDay.isEmpty && dayEvents.isEmpty {
+                            Text(store.L("Không có sự kiện", "No events"))
+                                .font(.caption)
+                                .foregroundStyle(.tertiary)
+                                .padding(.vertical, 2)
+                        } else {
+                            ForEach(dayEvents) { item in scheduleCardRow(item) }
+                        }
+                    }
+                    .padding(DesignTokens.spaceSM)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: DesignTokens.radiusL))
+                }
+            }
+        } else {
+        VStack(alignment: .leading, spacing: DesignTokens.spaceM) {
             weekDayStrip(days: days, eventsByDay: eventsByDay)
             dayEventsSection(day: selectedDay, events: dayEvents)
+        }
+        }
         }
     }
 
@@ -736,9 +876,27 @@ struct IOSScheduleView: View {
 
     private func monthContent(eventsByDay: [Date: [AcademicEventWithCourse]]) -> some View {
         let dayEvents = eventsByDay[calendar.startOfDay(for: selectedDay)] ?? []
+        return Group {
+            if horizontalSizeClass == .regular && containerWidth >= 760 {
+                HStack(alignment: .top, spacing: DesignTokens.spaceM) {
+                    monthGrid(eventsByDay: eventsByDay)
+                        .frame(maxWidth: .infinity)
+                    dayEventsSection(day: selectedDay, events: dayEvents, showAddButton: true)
+                        .frame(width: 340)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: DesignTokens.spaceM) {
+                    monthGrid(eventsByDay: eventsByDay)
+                    dayEventsSection(day: selectedDay, events: dayEvents)
+                }
+            }
+        }
+    }
+
+    private func monthGrid(eventsByDay: [Date: [AcademicEventWithCourse]]) -> some View {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 7)
 
-        return VStack(alignment: .leading, spacing: DesignTokens.spaceM) {
+        return Group {
             LazyVGrid(columns: columns, spacing: 6) {
                 ForEach(ScheduleWeekday.allCases) { day in
                     Text(day.shortTitle(for: store.language))
@@ -752,14 +910,49 @@ struct IOSScheduleView: View {
                         let holidayItem = calItems.first(where: \.isHoliday)
                         let isSelected = calendar.isDate(day, inSameDayAs: selectedDay)
                         let isToday = calendar.isDateInToday(day)
+                        let isWideMonth = horizontalSizeClass == .regular && containerWidth >= 760
                         Button {
                             selectedDay = day
                         } label: {
-                            VStack(spacing: 3) {
+                            VStack(alignment: isWideMonth ? .leading : .center, spacing: 3) {
                                 Text("\(calendar.component(.day, from: day))")
                                     .font(.callout.weight(isSelected || isToday ? .bold : .regular))
                                     .monospacedDigit()
                                     .foregroundStyle(isSelected ? .white : (isToday ? Color.accentColor : .primary))
+                                if isWideMonth {
+                                    if let firstCal = calItems.first {
+                                        Text(firstCal.title)
+                                            .font(.caption2.weight(.semibold))
+                                            .lineLimit(1)
+                                            .padding(.horizontal, 4)
+                                            .padding(.vertical, 1)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .background(
+                                                isSelected ? Color.white.opacity(0.22) : Color(hex: firstCal.colorHex).opacity(0.18),
+                                                in: RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                            )
+                                            .foregroundStyle(isSelected ? Color.white : Color(hex: firstCal.colorHex))
+                                    }
+                                    let visibleEventLimit = calItems.isEmpty ? 2 : 1
+                                    ForEach(items.prefix(visibleEventLimit)) { item in
+                                        HStack(spacing: 3) {
+                                            RoundedRectangle(cornerRadius: 1)
+                                                .fill(isSelected ? Color.white : DashboardUI.color(for: item.event.kind))
+                                                .frame(width: 3, height: 10)
+                                            Text(item.displayCourseTag + " " + item.displayCompactTitle)
+                                                .lineLimit(1)
+                                        }
+                                        .font(.caption2)
+                                        .foregroundStyle(isSelected ? Color.white : Color.primary)
+                                    }
+                                    let overflow = max(0, calItems.count - 1) + max(0, items.count - visibleEventLimit)
+                                    if overflow > 0 {
+                                        Text("+\(overflow)")
+                                            .font(.caption2.weight(.medium))
+                                            .monospacedDigit()
+                                            .foregroundStyle(isSelected ? Color.white.opacity(0.9) : Color.secondary)
+                                    }
+                                } else {
                                 if let firstCal = calItems.first {
                                     Capsule()
                                         .fill(isSelected ? Color.white.opacity(0.9) : Color(hex: firstCal.colorHex))
@@ -773,8 +966,10 @@ struct IOSScheduleView: View {
                                             .frame(width: 5, height: 5)
                                     }
                                 }
+                                }
                             }
-                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .padding(isWideMonth ? 6 : 0)
+                            .frame(maxWidth: .infinity, minHeight: isWideMonth ? 82 : 44, alignment: isWideMonth ? .topLeading : .center)
                             .background(
                                 isSelected
                                     ? Color.accentColor
@@ -783,6 +978,7 @@ struct IOSScheduleView: View {
                             )
                         }
                         .buttonStyle(.plain)
+                        .iosHoverHighlight(cornerRadius: DesignTokens.radiusS)
                         .accessibilityLabel(day.formatted(Date.FormatStyle(date: .complete, time: .omitted).locale(store.language.locale)))
                         .accessibilityValue(store.L("\(items.count + calItems.count) sự kiện", "\(items.count + calItems.count) events"))
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -791,8 +987,6 @@ struct IOSScheduleView: View {
                     }
                 }
             }
-
-            dayEventsSection(day: selectedDay, events: dayEvents)
         }
     }
 
@@ -835,7 +1029,7 @@ struct IOSScheduleView: View {
                         }
                     }
                     .padding(DesignTokens.spaceM)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .iosReadableFrame(maxWidth: horizontalSizeClass == .regular ? 860 : .infinity)
                 }
                 .task(id: ListAutoScrollKey(filter: eventFilter, semesterID: selectedSemesterID, hasDays: !snapshot.groupedDays.isEmpty)) {
                     await Task.yield()
@@ -852,12 +1046,24 @@ struct IOSScheduleView: View {
         }
     }
 
-    private func dayEventsSection(day: Date, events: [AcademicEventWithCourse]) -> some View {
+    private func dayEventsSection(day: Date, events: [AcademicEventWithCourse], showAddButton: Bool = false) -> some View {
         let dayAllDayItems = allDayEvents(on: day)
         return VStack(alignment: .leading, spacing: DesignTokens.spaceS) {
-            Text(DashboardUI.formattedShortDate(day, language: store.language))
-                .font(.headline)
-                .monospacedDigit()
+            HStack(alignment: .center, spacing: DesignTokens.spaceS) {
+                Text(DashboardUI.formattedShortDate(day, language: store.language))
+                    .font(.headline)
+                    .monospacedDigit()
+                Spacer()
+                if showAddButton {
+                    Button {
+                        newEventDraft = IOSNewEventDraftTarget(initialDate: day)
+                    } label: {
+                        Label(store.L("Thêm sự kiện", "Add Event"), systemImage: "plus")
+                            .font(.subheadline.weight(.medium))
+                    }
+                    .disabled(store.data.totalCourseCount == 0)
+                }
+            }
 
             if !dayAllDayItems.isEmpty {
                 ForEach(dayAllDayItems) { calEvent in
@@ -870,7 +1076,7 @@ struct IOSScheduleView: View {
                         )
                     } label: {
                         HStack(spacing: 8) {
-                            Image(systemName: calEvent.isHoliday ? "calendar.badge.clock" : "calendar")
+                            AppSymbolImage(calEvent.isHoliday ? "calendar.range" : "calendar")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(tint)
                             VStack(alignment: .leading, spacing: 2) {
@@ -1003,6 +1209,7 @@ struct IOSScheduleView: View {
                 }
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
         .padding(DesignTokens.spaceSM)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: DesignTokens.radiusL))
     }

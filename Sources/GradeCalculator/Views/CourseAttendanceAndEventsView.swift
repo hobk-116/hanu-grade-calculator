@@ -1,5 +1,6 @@
 import SwiftUI
 import GradeCalculatorCore
+import GradeCalculatorSymbols
 
 struct CourseAttendanceAndEventsView: View {
     @Bindable var store: GradeStore
@@ -118,7 +119,7 @@ struct CourseAttendanceAndEventsView: View {
         return VStack(alignment: .leading, spacing: DesignTokens.spaceSM) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Label(store.L("Chuyên cần & Lịch học", "Attendance & Schedule"), systemImage: "calendar.badge.checkmark")
+                    AppSymbolLabel(store.L("Chuyên cần & Lịch học", "Attendance & Schedule"), symbol: "chart.gantt")
                         .font(.headline)
                     Text(store.L(
                         "Độc lập hoàn toàn với điểm số, chỉ dùng để theo dõi điều kiện dự thi.",
@@ -141,7 +142,8 @@ struct CourseAttendanceAndEventsView: View {
             MacBalancedMetricGrid {
                 statBox(
                     label: store.L("Tiến độ buổi học", "Session Progress"),
-                    value: summary.attendanceProgressText
+                    value: summary.attendanceProgressText,
+                    symbol: "person.and.board"
                 )
                 statBox(
                     label: store.L("Chuyên cần đã qua", "Attendance Rate"),
@@ -204,9 +206,12 @@ struct CourseAttendanceAndEventsView: View {
         .macSurfaceCard()
     }
 
-    private func statBox(label: String, value: String) -> some View {
+    private func statBox(label: String, value: String, symbol: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(label)
+            HStack(spacing: 4) {
+                if let symbol { AppSymbolImage(symbol).accessibilityHidden(true) }
+                Text(label)
+            }
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Text(value)

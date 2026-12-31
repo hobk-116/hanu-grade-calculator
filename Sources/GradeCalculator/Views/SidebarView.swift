@@ -1,5 +1,6 @@
 import SwiftUI
 import GradeCalculatorCore
+import GradeCalculatorSymbols
 
 private enum SidebarSelection: Hashable {
     case dashboard
@@ -68,7 +69,7 @@ struct SidebarView: View {
                 Section {
                     Button(action: onEditProfile) {
                         HStack(spacing: DesignTokens.spaceS) {
-                            Image(systemName: "person.crop.circle.fill")
+                            AppSymbolImage("doc.person")
                                 .font(.title2)
                                 .foregroundStyle(Color.accentColor)
                             VStack(alignment: .leading, spacing: 1) {
@@ -319,7 +320,7 @@ struct SidebarView: View {
     }
 
     private func semesterHeaderRow(_ semester: Semester) -> some View {
-        let isDashboardActive = store.selectedCourseID == nil && store.selectedSemesterID == semester.id
+        let isDashboardActive = store.activeSection == .curriculum && store.selectedCourseID == nil && store.selectedSemesterID == semester.id
         let isDropTarget = dropTargetSemesterID == semester.id
         let isCollapsed = !expandedSemesterIDs.contains(semester.id) && trimmedSearch.isEmpty
 
@@ -407,15 +408,15 @@ private struct SidebarCourseRow: View {
     let course: Course
 
     private var isSelected: Bool {
-        store.selectedCourseID == course.id
+        store.activeSection == .curriculum && store.selectedCourseID == course.id
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: course.resolvedSymbolName)
+                AppSymbolImage(course.resolvedSymbolName)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(isSelected ? Color.primary : Color.secondary)
                     .frame(width: 15, alignment: .center)
                     .accessibilityHidden(true)
 

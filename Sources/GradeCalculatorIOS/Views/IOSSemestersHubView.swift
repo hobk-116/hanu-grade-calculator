@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import GradeCalculatorCore
 
 private enum IOSSemestersHubMode: String, CaseIterable, Identifiable {
@@ -22,9 +23,15 @@ struct IOSSemestersHubView: View {
     let referenceDate: Date
     let onSelectSettingsTab: () -> Void
     var reselectTrigger: Int = 0
+    var newCourseTrigger: Int = 0
+    var focusSearchTrigger: Int = 0
 
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var containerWidth: CGFloat = 0
     @State private var hubMode: IOSSemestersHubMode = .current
     @State private var searchText = ""
+    @State private var isSearchPresented = false
+    @State private var selectedAllModeSemesterID: UUID? = nil
     @State private var navigationPath: [IOSRoute] = []
     @State private var editingSemester: Semester?
     @State private var deletingSemester: Semester?
@@ -32,10 +39,20 @@ struct IOSSemestersHubView: View {
     @State private var creatingSemester = false
     @State private var scrollToTopTrigger = 0
 
+    private var isWideMasterDetail: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad
+            && horizontalSizeClass == .regular
+            && containerWidth >= 780
+    }
+
+    private var effectiveMode: IOSSemestersHubMode {
+        isWideMasterDetail ? .all : hubMode
+    }
+
     var body: some View {
         NavigationStack(path: $navigationPath) {
             Group {
-                if hubMode == .current {
+                if effectiveMode == .current {
                     IOSCurrentSemesterView(
                         store: store,
                         pinnedSemesterID: $pinnedSemesterID,
@@ -56,16 +73,19 @@ struct IOSSemestersHubView: View {
                         onSelectSettingsTab: onSelectSettingsTab,
                         navigationPath: $navigationPath,
                         searchText: searchText,
-                        header: AnyView(modePicker),
-                        scrollToTopTrigger: scrollToTopTrigger
+                        header: isWideMasterDetail ? nil : AnyView(modePicker),
+                        scrollToTopTrigger: scrollToTopTrigger,
+                        isMasterDetailLayout: isWideMasterDetail && !store.data.semesters.isEmpty,
+                        selectedSemesterID: $selectedAllModeSemesterID
                     )
                 }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { containerWidth = $0 }
             .navigationTitle(store.L("Học kỳ", "Semesters"))
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .automatic), prompt: store.L("Tìm môn học hoặc mã môn", "Search courses or codes"))
+            .searchable(text: $searchText, isPresented: $isSearchPresented, placement: .navigationBarDrawer(displayMode: .automatic), prompt: store.L("Tìm môn học hoặc mã môn", "Search courses or codes"))
             .toolbar {
-                if hubMode == .current {
+                if effectiveMode == .current {
                     ToolbarItem(placement: .topBarLeading) { semesterSelector }
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
@@ -73,7 +93,7 @@ struct IOSSemestersHubView: View {
                         Button { store.undo() } label: { Image(systemName: "arrow.uturn.backward") }
                             .accessibilityLabel(store.L("Hoàn tác", "Undo"))
                     }
-                    if hubMode == .current {
+                    if effectiveMode == .current {
                         Button { addCourseToCurrentSemester() } label: { Image(systemName: "plus") }
                             .accessibilityLabel(currentSemester == nil ? store.L("Tạo kỳ học mới", "Create New Semester") : store.L("Thêm lớp học", "Add Course"))
                     } else {
@@ -104,7 +124,8 @@ struct IOSSemestersHubView: View {
             }
             .sheet(isPresented: $creatingSemester) {
                 IOSSemesterFormSheet(semester: nil) { name, year, start, end in
-                    store.addSemester(name: name, academicYear: year, startDate: start, endDate: end)
+                    let created = store.addSemester(name: name, academicYear: year, startDate: start, endDate: end)
+                    selectedAllModeSemesterID = created.id
                 }
             }
             .sheet(item: $editingSemester) { item in
@@ -134,6 +155,22 @@ struct IOSSemestersHubView: View {
                 if !navigationPath.isEmpty { navigationPath.removeAll() }
                 else { scrollToTopTrigger += 1 }
             }
+            .onChange(of: newCourseTrigger) { _, _ in
+                if effectiveMode == .current {
+                    addCourseToCurrentSemester()
+                } else {
+                    addCourseInAllSemesters()
+                }
+            }
+            .onChange(of: focusSearchTrigger) { _, _ in
+                if !navigationPath.isEmpty { navigationPath.removeAll() }
+                isSearchPresented = true
+            }
+            .onChange(of: store.data.semesters.map(\.id)) { _, ids in
+                if let selectedAllModeSemesterID, !ids.contains(selectedAllModeSemesterID) {
+                    self.selectedAllModeSemesterID = currentSemester?.id ?? ids.first
+                }
+            }
         }
     }
 
@@ -144,6 +181,7 @@ struct IOSSemestersHubView: View {
             }
         }
         .pickerStyle(.segmented)
+        .frame(maxWidth: horizontalSizeClass == .regular ? 300 : .infinity)
     }
 
     private var semesterSelector: some View {
@@ -181,8 +219,14 @@ struct IOSSemestersHubView: View {
         store.currentSemester(referenceDate: referenceDate, preferredID: pinnedSemesterID)
     }
 
+    private var targetSemesterForNewCourse: Semester? {
+        selectedAllModeSemesterID.flatMap { store.semester(for: $0) }
+            ?? currentSemester
+            ?? store.data.semesters.first
+    }
+
     private func addCourseInAllSemesters() {
-        guard let semester = store.data.semesters.first else {
+        guard let semester = targetSemesterForNewCourse else {
             creatingSemester = true
             return
         }
@@ -190,7 +234,7 @@ struct IOSSemestersHubView: View {
     }
 
     private func addCourseToCurrentSemester() {
-        guard let semester = store.currentSemester(referenceDate: referenceDate, preferredID: pinnedSemesterID) else {
+        guard let semester = currentSemester else {
             creatingSemester = true
             return
         }

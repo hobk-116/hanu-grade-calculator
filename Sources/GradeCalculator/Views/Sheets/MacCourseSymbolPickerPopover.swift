@@ -1,18 +1,21 @@
 import SwiftUI
 import GradeCalculatorCore
+import GradeCalculatorSymbols
 
 struct MacCourseSymbolPickerPopover: View {
     @Environment(\.dismiss) private var dismiss
 
     let courseName: String
+    var courseCode: String = ""
     let language: AppLanguage
     @Binding var selectedSymbolName: String?
     var onCommit: ((String?) -> Void)? = nil
 
     @State private var searchText = ""
+    @State private var sourceFilter: CourseSymbolSource = .all
 
     private var suggestedSymbol: String {
-        CourseSymbolCatalog.suggestedSymbol(for: courseName)
+        CourseSymbolCatalog.suggestedSymbol(for: courseName, courseCode: courseCode)
     }
 
     private var activeSymbol: String {
@@ -34,7 +37,7 @@ struct MacCourseSymbolPickerPopover: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Image(systemName: activeSymbol)
+                AppSymbolImage(activeSymbol)
                     .font(.headline)
                     .foregroundStyle(Color.accentColor)
                     .frame(width: 28, height: 28)
@@ -67,25 +70,41 @@ struct MacCourseSymbolPickerPopover: View {
             )
             .textFieldStyle(.roundedBorder)
 
+            Picker(language.pick("Nguồn biểu tượng", "Symbol source"), selection: $sourceFilter) {
+                ForEach(CourseSymbolSource.allCases) { source in
+                    Text(source.localizedTitle(for: language)).tag(source)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if trimmedSearch.isEmpty {
                         ForEach(CourseSymbolCategory.allCases) { category in
+                            let options = CourseSymbolCatalog.options(in: category, source: sourceFilter)
+                            if !options.isEmpty {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(category.localizedTitle(for: language))
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.secondary)
-                                symbolGrid(options: CourseSymbolCatalog.options(in: category))
+                                symbolGrid(options: options)
+                            }
                             }
                         }
                     } else {
-                        let matches = CourseSymbolCatalog.filteredOptions(query: trimmedSearch)
+                        let matches = CourseSymbolCatalog.filteredOptions(query: trimmedSearch, source: sourceFilter)
                         if matches.isEmpty {
                             Text(language.pick("Không tìm thấy biểu tượng phù hợp.", "No matching symbols found."))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity, alignment: .center)
                                 .padding(.vertical, 24)
+                            if sourceFilter != .all {
+                                Button(language.pick("Tìm trong tất cả", "Search all symbols")) {
+                                    sourceFilter = .all
+                                }
+                            }
                         } else {
                             symbolGrid(options: matches)
                         }
@@ -105,7 +124,7 @@ struct MacCourseSymbolPickerPopover: View {
                 Button {
                     applySelection(option.symbolName)
                 } label: {
-                    Image(systemName: option.symbolName)
+                    AppSymbolImage(option.symbolName)
                         .font(.body)
                         .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
                         .frame(maxWidth: .infinity)

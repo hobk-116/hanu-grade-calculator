@@ -14,6 +14,7 @@ struct IOSWeekTimelineView<MenuContent: View>: View {
     let selectedDay: Date
     let regularWeekStart: Date
     let spanDays: Int
+    var ipadSpanDays: Int = 7
     let events: [AcademicEventWithCourse]
     let calendarEvents: [CalendarAllDayEvent]
     let dataRevision: UInt64
@@ -33,20 +34,6 @@ struct IOSWeekTimelineView<MenuContent: View>: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @AppStorage("schedule.iosTimelineHourHeight") private var savedHourHeight: Double = 58
     @State private var indexCache = IOSTimelineIndexCacheBox()
-
-    private var visibleCount: Int {
-        if horizontalSizeClass == .regular {
-            return 7
-        }
-        return spanDays <= 1 ? 1 : 3
-    }
-
-    private var effectiveStartDay: Date {
-        if horizontalSizeClass == .regular {
-            return calendar.startOfDay(for: regularWeekStart)
-        }
-        return calendar.startOfDay(for: selectedDay)
-    }
 
     private var indexKey: IOSTimelineIndexKey {
         IOSTimelineIndexKey(
@@ -70,11 +57,15 @@ struct IOSWeekTimelineView<MenuContent: View>: View {
     var body: some View {
         GeometryReader { safeProxy in
             let bottomObstruction = max(0, safeProxy.safeAreaInsets.bottom)
+            let effectiveVisibleCount = horizontalSizeClass == .regular
+                ? (safeProxy.size.width < 680 ? 3 : ([3, 5, 7].contains(ipadSpanDays) ? ipadSpanDays : 7))
+                : (spanDays <= 1 ? 1 : 3)
+            let effectiveStartDay = calendar.startOfDay(for: effectiveVisibleCount == 7 ? regularWeekStart : selectedDay)
             IOSNativeTimelineContainer(
                 eventIndex: activeIndex,
                 indexKey: indexKey,
                 calendarEvents: calendarEvents,
-                visibleCount: visibleCount,
+                visibleCount: effectiveVisibleCount,
                 effectiveStartDay: effectiveStartDay,
                 selectedDay: selectedDay,
                 calendar: calendar,

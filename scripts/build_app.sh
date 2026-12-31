@@ -17,20 +17,32 @@ ICON_SOURCE="$ROOT_DIR/Resources/AppIcon.icon"
 
 cd "$ROOT_DIR"
 MACOS_SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version)"
-swift build -c release \
-    -Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker "$MACOS_SDK_VERSION"
+swift build --build-system swiftbuild -c release \
+    -Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker "$MACOS_SDK_VERSION" \
+    -Xlinker -rpath -Xlinker @executable_path/../Frameworks
 
-BIN_PATH="$(swift build -c release --show-bin-path)/${EXECUTABLE_NAME}"
+BIN_DIR="$(swift build --build-system swiftbuild -c release --show-bin-path)"
+BIN_PATH="${BIN_DIR}/${EXECUTABLE_NAME}"
 if [[ ! -f "$BIN_PATH" ]]; then
     echo "Không tìm thấy binary tại $BIN_PATH" >&2
     exit 1
 fi
 
 rm -rf "$BUNDLE_DIR"
-mkdir -p "$BUNDLE_DIR/Contents/MacOS" "$BUNDLE_DIR/Contents/Resources/vi.lproj" "$BUNDLE_DIR/Contents/Resources/en.lproj"
+mkdir -p "$BUNDLE_DIR/Contents/MacOS" "$BUNDLE_DIR/Contents/Frameworks" "$BUNDLE_DIR/Contents/Resources/vi.lproj" "$BUNDLE_DIR/Contents/Resources/en.lproj"
 
 cp "$BIN_PATH" "$BUNDLE_DIR/Contents/MacOS/$EXECUTABLE_NAME"
 chmod +x "$BUNDLE_DIR/Contents/MacOS/$EXECUTABLE_NAME"
+
+while IFS= read -r fw; do
+    rm -rf "$BUNDLE_DIR/Contents/Frameworks/$(basename "$fw")"
+    cp -R "$fw" "$BUNDLE_DIR/Contents/Frameworks/"
+done < <(find "$BIN_DIR" -maxdepth 3 -name "*.framework" -print)
+
+while IFS= read -r bnd; do
+    rm -rf "$BUNDLE_DIR/Contents/Resources/$(basename "$bnd")"
+    cp -R "$bnd" "$BUNDLE_DIR/Contents/Resources/"
+done < <(find "$BIN_DIR" -maxdepth 3 -name "*.bundle" -print)
 
 ICON_KEYS=""
 if [[ -d "$ICON_SOURCE" ]]; then
@@ -90,6 +102,9 @@ if [[ -z "$SIGN_IDENTITY" ]]; then
 fi
 
 if [[ -n "$SIGN_IDENTITY" ]]; then
+    while IFS= read -r fw; do
+        codesign --force --sign "$SIGN_IDENTITY" "$fw"
+    done < <(find "$BUNDLE_DIR/Contents/Frameworks" -maxdepth 1 -name "*.framework" -print)
     codesign --force --deep --sign "$SIGN_IDENTITY" "$BUNDLE_DIR"
     echo "Đã ký ứng dụng bằng chứng chỉ: $SIGN_IDENTITY"
 fi

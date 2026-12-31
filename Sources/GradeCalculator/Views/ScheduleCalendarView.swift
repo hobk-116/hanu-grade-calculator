@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import GradeCalculatorCore
+import GradeCalculatorSymbols
 
 private enum ScheduleDisplayMode: String, CaseIterable, Identifiable {
     case week
@@ -776,7 +777,10 @@ struct ScheduleCalendarView: View {
                 selection: $displayMode,
                 itemAccessibilityLabel: { $0.localizedTitle(for: store.language) }
             ) { mode, isSelected in
-                Text(mode.localizedTitle(for: store.language))
+                HStack(spacing: 4) {
+                    if mode == .week { AppSymbolImage("calendar.weekly").accessibilityHidden(true) }
+                    Text(mode.localizedTitle(for: store.language))
+                }
                     .font(.callout.weight(isSelected ? .medium : .regular))
                     .padding(.horizontal, 9)
                     .padding(.vertical, 3)
@@ -839,7 +843,7 @@ struct ScheduleCalendarView: View {
                         initialEndDate: targetDay
                     )
                 } label: {
-                    Label(store.L("Sự kiện cả ngày / Nghỉ lễ", "All-Day Event / Holiday"), systemImage: "calendar.badge.clock")
+                    AppSymbolLabel(store.L("Sự kiện cả ngày / Nghỉ lễ", "All-Day Event / Holiday"), symbol: "calendar.range")
                 }
             } label: {
                 if compactAddButton {
@@ -1223,7 +1227,7 @@ struct ScheduleCalendarView: View {
                                     } label: {
                                         HStack(spacing: 3) {
                                             if calEvent.isHoliday {
-                                                Image(systemName: "calendar.badge.clock")
+                                                AppSymbolImage("calendar.range")
                                                     .font(.system(size: 8.5, weight: .semibold))
                                                     .foregroundStyle(tint)
                                             }

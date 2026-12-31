@@ -1,11 +1,12 @@
 import SwiftUI
 import GradeCalculatorCore
+import GradeCalculatorSymbols
 
 func macCloudSymbol(_ state: CloudSyncVisualState) -> String {
     switch state {
     case .offlineClean: "icloud.slash"
     case .offlinePending: "icloud.slash.fill"
-    case .attention: "exclamationmark.icloud.fill"
+    case .attention: "link.broken"
     case .synced: "icloud.fill"
     case .disabled: "icloud"
     default: "icloud.and.arrow.up"
@@ -101,17 +102,18 @@ struct MainSplitView: View {
                 .navigationSubtitle(detailSubtitle)
         }
         .macOSWindowToolbarBackground()
+        .onAppear { AppSymbols.register() }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 if store.cloudSyncState.showsToolbarIndicator {
                     Button { showCloudSyncPopover = true } label: {
-                        Label(macCloudTitle(store), systemImage: macCloudSymbol(store.cloudSyncState))
+                        AppSymbolLabel(macCloudTitle(store), symbol: macCloudSymbol(store.cloudSyncState))
                             .foregroundStyle(macCloudColor(store.cloudSyncState))
                     }
                     .help(macCloudTitle(store))
                     .popover(isPresented: $showCloudSyncPopover, arrowEdge: .bottom) {
                         VStack(alignment: .leading, spacing: 12) {
-                            Label(macCloudTitle(store), systemImage: macCloudSymbol(store.cloudSyncState))
+                            AppSymbolLabel(macCloudTitle(store), symbol: macCloudSymbol(store.cloudSyncState))
                                 .font(.headline)
                                 .foregroundStyle(macCloudColor(store.cloudSyncState))
                             Text(macCloudDescription(store))

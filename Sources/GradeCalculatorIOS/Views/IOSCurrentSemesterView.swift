@@ -45,8 +45,10 @@ struct IOSCurrentSemesterView: View {
                                     .buttonStyle(.borderedProminent)
                                     .frame(minHeight: 44)
                             }
-                            .frame(maxWidth: .infinity, minHeight: 280)
+                            .frame(maxWidth: 520, minHeight: 280)
+                            .frame(maxWidth: .infinity)
                         }
+                        .padding(DesignTokens.spaceM)
                     }
                 }
             }

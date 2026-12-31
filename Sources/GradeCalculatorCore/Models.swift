@@ -297,7 +297,7 @@ public struct Course: Identifiable, Codable, Equatable, Sendable {
         if let trimmed = symbolName?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty {
             return trimmed
         }
-        return CourseSymbolCatalog.suggestedSymbol(for: name)
+        return CourseSymbolCatalog.suggestedSymbol(for: name, courseCode: code)
     }
 
     public var hasAttendanceTracking: Bool {

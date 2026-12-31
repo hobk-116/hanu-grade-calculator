@@ -1,5 +1,6 @@
 import SwiftUI
 import GradeCalculatorCore
+import GradeCalculatorSymbols
 
 enum MacSettingsSection: String, CaseIterable, Identifiable, Hashable {
     case generalAndProfile
@@ -14,9 +15,9 @@ enum MacSettingsSection: String, CaseIterable, Identifiable, Hashable {
 
     var systemImage: String {
         switch self {
-        case .generalAndProfile: return "person.crop.circle"
+        case .generalAndProfile: return "doc.person"
         case .shiftSchedule: return "clock.badge.checkmark"
-        case .notionImport: return "square.and.arrow.down.on.square"
+        case .notionImport: return "logo.notion"
         case .standardPreset: return "slider.horizontal.3"
         case .gamifyPreset: return "trophy"
         case .sync: return "icloud"
@@ -156,13 +157,13 @@ struct PresetSettingsView: View {
     }
 
     private func sidebarItem(_ section: MacSettingsSection) -> some View {
-        Label(section.title(for: store.language), systemImage: section.systemImage)
+        AppSymbolLabel(section.title(for: store.language), symbol: section.systemImage)
             .tag(section)
     }
 
     private var detailHeader: some View {
         HStack {
-            Label(selectedSection.title(for: store.language), systemImage: selectedSection.systemImage)
+            AppSymbolLabel(selectedSection.title(for: store.language), symbol: selectedSection.systemImage)
                 .font(.headline)
 
             Spacer()

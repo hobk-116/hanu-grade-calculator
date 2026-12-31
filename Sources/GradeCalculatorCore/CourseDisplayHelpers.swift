@@ -24,7 +24,18 @@ public enum CourseSortOrder: String, CaseIterable, Identifiable, Sendable {
     case scoreDesc = "Điểm cao đến thấp"
     case scoreAsc = "Điểm thấp đến cao"
     case nameAsc = "Tên A đến Z"
+    case nameDesc = "Tên Z đến A"
     public var id: String { rawValue }
+
+    public var sfSymbol: String {
+        switch self {
+        case .defaultOrder: return "arrow.up.arrow.down"
+        case .scoreDesc: return "9.1.arrow.trianglehead.down"
+        case .scoreAsc: return "1.9.arrow.trianglehead.down"
+        case .nameAsc: return "a.z.arrow.trianglehead.down"
+        case .nameDesc: return "z.a.arrow.trianglehead.down"
+        }
+    }
 
     public func localizedTitle(for language: AppLanguage = AppLocalization.currentLanguage) -> String {
         switch self {
@@ -32,6 +43,7 @@ public enum CourseSortOrder: String, CaseIterable, Identifiable, Sendable {
         case .scoreDesc: return language.pick("Điểm cao đến thấp", "Score: High to Low")
         case .scoreAsc: return language.pick("Điểm thấp đến cao", "Score: Low to High")
         case .nameAsc: return language.pick("Tên A đến Z", "Name: A to Z")
+        case .nameDesc: return language.pick("Tên Z đến A", "Name: Z to A")
         }
     }
 }
@@ -157,6 +169,7 @@ public extension GradeStore {
         case .scoreDesc: return courses.sorted { score($0) > score($1) }
         case .scoreAsc: return courses.sorted { score($0) < score($1) }
         case .nameAsc: return courses.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        case .nameDesc: return courses.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedDescending }
         }
     }
 
@@ -244,17 +257,43 @@ public enum CourseSymbolCategory: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+public enum CourseSymbolSource: String, CaseIterable, Identifiable, Sendable {
+    case all
+    case sfGiant
+    case system
+
+    public var id: String { rawValue }
+
+    public func localizedTitle(for language: AppLanguage = AppLocalization.currentLanguage) -> String {
+        switch self {
+        case .all: return language.pick("Tất cả", "All")
+        case .sfGiant: return "SF Giant"
+        case .system: return language.pick("Hệ thống", "System")
+        }
+    }
+}
+
 public struct CourseSymbolOption: Identifiable, Equatable, Sendable {
     public let symbolName: String
     public let category: CourseSymbolCategory
     public let keywords: [String]
+    public let isSFGiant: Bool
 
     public var id: String { symbolName }
 
-    public init(symbolName: String, category: CourseSymbolCategory, keywords: [String]) {
+    public init(symbolName: String, category: CourseSymbolCategory, keywords: [String], isSFGiant: Bool = false) {
         self.symbolName = symbolName
         self.category = category
         self.keywords = keywords
+        self.isSFGiant = isSFGiant
+    }
+
+    public func matchesSource(_ source: CourseSymbolSource) -> Bool {
+        switch source {
+        case .all: return true
+        case .sfGiant: return isSFGiant
+        case .system: return !isSFGiant
+        }
     }
 }
 
@@ -262,7 +301,49 @@ public enum CourseSymbolCatalog: Sendable {
     public static let defaultSymbol = "book.closed"
 
     public static let options: [CourseSymbolOption] = [
-        // CNTT & Kỹ thuật
+        // CNTT & Kỹ thuật (SF Giant)
+        CourseSymbolOption(symbolName: "circuitboard", category: .tech, keywords: ["embedded", "hardware", "nhúng", "mạch", "61fit2esy"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "network.nodes", category: .tech, keywords: ["network", "mạng", "graph", "node", "61fit2cne"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "hexagon.connections", category: .tech, keywords: ["distributed", "microservice", "phân tán"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "square.3.hierarchy", category: .tech, keywords: ["system design", "thiết kế hệ thống", "architecture", "61fit3isd"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "circle.2.hierarchy", category: .tech, keywords: ["database", "er", "cơ sở dữ liệu", "61fit3dbs"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "folder.3.hierarchy", category: .tech, keywords: ["enterprise", "erp", "hệ thống thông tin doanh nghiệp"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "branch", category: .tech, keywords: ["git", "programming 2", "workflow", "lập trình 2", "61fit2pr2"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "point.3.branch.split", category: .tech, keywords: ["algorithm", "branching", "thuật toán", "dsa"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "binary", category: .tech, keywords: ["principles of computer", "nguyên lý máy tính", "nhị phân", "61fit2pco"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "brackets", category: .tech, keywords: ["programming", "syntax", "code", "lập trình", "61fit2pr1"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "gpu", category: .tech, keywords: ["graphics", "đồ họa máy tính", "gpu", "61fit3cgr"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "cube.hologram", category: .tech, keywords: ["3d", "ar", "vr", "đồ họa"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "ai.brain", category: .tech, keywords: ["ai", "trí tuệ nhân tạo", "machine learning"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "brain.half.circuit", category: .tech, keywords: ["ai", "cognitive", "hci", "nhận thức"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "cpu.and.hierarchy", category: .tech, keywords: ["operating system", "hệ điều hành", "process", "61fit2pop"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "brickwall.flame", category: .tech, keywords: ["firewall", "network security", "an ninh mạng", "61fit3nse"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "key.and.binary", category: .tech, keywords: ["cryptography", "security", "mật mã", "bảo mật"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "webhook", category: .tech, keywords: ["web", "api", "lập trình web", "61fit3wpr"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "list.tree", category: .tech, keywords: ["tree", "dsa", "cấu trúc dữ liệu", "dom", "61fit2dsa"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "artboard", category: .tech, keywords: ["ui", "ux", "hci", "giao diện"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "blueprint", category: .tech, keywords: ["system analysis and design", "phân tích thiết kế hệ thống", "sad", "61fit3sad"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "doc.2.tree", category: .tech, keywords: ["requirement", "req", "phân tích yêu cầu", "61fit3req"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "coffeebeans", category: .tech, keywords: ["java", "jsd", "phát triển phần mềm java", "61fit3jsd"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "chevron.left.forwardslash.chevron.right.head.profile", category: .tech, keywords: ["coding", "developer", "lập trình", "tư duy"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "camera.movie", category: .tech, keywords: ["multimedia", "đa phương tiện", "mul", "61fit3mul"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "waveform.and.text", category: .tech, keywords: ["multimedia", "audio", "đa phương tiện"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "tower.transmission", category: .tech, keywords: ["network administration", "quản trị mạng", "nad", "61fit3nad"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "cube.connected", category: .tech, keywords: ["distributed systems", "hệ thống phân tán", "dsy", "61fit3dsy"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "pickaxe", category: .tech, keywords: ["big data mining", "khai phá dữ liệu", "bdm", "61fit3bdm"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "chart.network", category: .tech, keywords: ["data mining", "clustering", "khai phá dữ liệu"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "tablecells.split", category: .tech, keywords: ["database administration", "hệ quản trị cơ sở dữ liệu", "dba", "sql", "61fit3dba"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "key.security", category: .tech, keywords: ["information security", "an toàn thông tin", "iis", "61fit2iis"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "hand.point.up.and.arrow.left.and.right", category: .tech, keywords: ["hci", "human computer interaction", "tương tác người máy", "61fit3hci"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "photo.square.stack", category: .tech, keywords: ["image processing", "xử lý ảnh", "ipr", "61fit4ipr"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "squareshape.controlhandles", category: .tech, keywords: ["recognition", "vision", "nhận dạng ảnh"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "cpu.brain", category: .tech, keywords: ["machine learning", "học máy", "mla", "61fit4mla"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "brain.half.circuit.connected", category: .tech, keywords: ["artificial intelligence", "trí tuệ nhân tạo", "ain", "61fit2ain"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "chart.dots.and.line.axis", category: .tech, keywords: ["machine learning", "regression", "hồi quy", "học máy"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "exclamationmark.lightbulb", category: .tech, keywords: ["special subject", "chuyên đề", "ss1", "61fit3ss1"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "telescope", category: .tech, keywords: ["advanced topics", "chủ đề mới", "ati", "61fit4ati"], isSFGiant: true),
+
+        // CNTT & Kỹ thuật (Hệ thống)
         CourseSymbolOption(symbolName: "chevron.left.forwardslash.chevron.right", category: .tech, keywords: ["code", "programming", "software", "web", "java", "python", "lập trình"]),
         CourseSymbolOption(symbolName: "curlybraces", category: .tech, keywords: ["code", "json", "syntax", "algorithm", "lập trình"]),
         CourseSymbolOption(symbolName: "terminal", category: .tech, keywords: ["linux", "os", "shell", "command", "hệ điều hành"]),
@@ -294,7 +375,25 @@ public enum CourseSymbolCatalog: Sendable {
         CourseSymbolOption(symbolName: "link", category: .tech, keywords: ["api", "url", "integration", "liên kết"]),
         CourseSymbolOption(symbolName: "bolt.horizontal", category: .tech, keywords: ["fast", "stream", "socket", "hiệu năng"]),
 
-        // Toán & Khoa học
+        // Toán & Khoa học (SF Giant)
+        CourseSymbolOption(symbolName: "equation.on.board", category: .mathScience, keywords: ["calculus", "toán cao cấp", "giải tích", "61fit2cal"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "matrix", category: .mathScience, keywords: ["discrete math", "toán rời rạc", "ma trận", "61fit2dma"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "x.squared", category: .mathScience, keywords: ["algebra", "equation", "đại số"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "x.brackets", category: .mathScience, keywords: ["discrete", "set", "tập hợp", "toán rời rạc"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "abacus", category: .mathScience, keywords: ["arithmetic", "toán cơ sở", "số học"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "parabola.and.axis", category: .mathScience, keywords: ["function", "calculus", "đồ thị hàm số"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "axis.2d", category: .mathScience, keywords: ["geometry", "hình học giải tích"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "approximatelyequal", category: .mathScience, keywords: ["numerical", "xấp xỉ", "thống kê"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "chart.histogram", category: .mathScience, keywords: ["probability", "statistics", "xác suất thống kê", "61fit2pst"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "chart.bar.and.line", category: .mathScience, keywords: ["analytics", "phân tích dữ liệu"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "chart.bubble", category: .mathScience, keywords: ["data science", "khoa học dữ liệu"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "chart.radar", category: .mathScience, keywords: ["evaluation", "radar", "đánh giá"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "microscope", category: .mathScience, keywords: ["scientific research", "nghiên cứu khoa học", "res", "61fit2res"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "dna", category: .mathScience, keywords: ["biology", "bioinformatics", "sinh học"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "molecule", category: .mathScience, keywords: ["chemistry", "hóa học", "phân tử"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "prism.light", category: .mathScience, keywords: ["physics", "optics", "vật lý", "quang học"], isSFGiant: true),
+
+        // Toán & Khoa học (Hệ thống)
         CourseSymbolOption(symbolName: "function", category: .mathScience, keywords: ["math", "calculus", "algebra", "discrete", "toán", "giải tích", "rời rạc"]),
         CourseSymbolOption(symbolName: "x.squareroot", category: .mathScience, keywords: ["equation", "linear", "matrix", "đại số", "căn bậc"]),
         CourseSymbolOption(symbolName: "sum", category: .mathScience, keywords: ["sigma", "series", "calculus", "tổng", "chuỗi"]),
@@ -320,7 +419,28 @@ public enum CourseSymbolCatalog: Sendable {
         CourseSymbolOption(symbolName: "sun.max", category: .mathScience, keywords: ["astronomy", "solar", "thiên văn"]),
         CourseSymbolOption(symbolName: "moon.stars", category: .mathScience, keywords: ["space", "astronomy", "vũ trụ"]),
 
-        // Kinh doanh & Xã hội
+        // Kinh doanh & Xã hội (SF Giant)
+        CourseSymbolOption(symbolName: "gavel", category: .businessSociety, keywords: ["law", "ethics", "pháp luật", "đạo đức", "61pml2gel", "61fit4pit"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "building.shield", category: .businessSociety, keywords: ["defense", "quốc phòng", "an ninh", "61nde1nds"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "university", category: .businessSociety, keywords: ["university", "academic", "đại cương"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "coins.stacked", category: .businessSociety, keywords: ["political economy", "kinh tế chính trị", "finance", "61pml1poe"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "banknote.arrow.trianglehead.left.arrow.trianglehead.right", category: .businessSociety, keywords: ["e-business", "e-commerce", "kinh doanh điện tử", "61fit3ebu"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "factory", category: .businessSociety, keywords: ["economics", "production", "kinh tế", "sản xuất"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "handshake", category: .businessSociety, keywords: ["ethics", "management", "hợp tác", "đàm phán"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "piggybank", category: .businessSociety, keywords: ["finance", "accounting", "tài chính"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "safe", category: .businessSociety, keywords: ["audit", "risk", "kiểm toán", "rủi ro"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "lectern", category: .businessSociety, keywords: ["presentation", "politics", "thuyết trình", "chính trị"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "person.2.hierarchy", category: .businessSociety, keywords: ["organization", "hr", "quản trị nhân sự"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "certificate", category: .businessSociety, keywords: ["thesis", "certificate", "chứng chỉ", "khóa luận"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "chart.gantt.axis", category: .businessSociety, keywords: ["project management", "quản lý dự án", "prm", "61fit2prm"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "spaceship.and.lines.vertical", category: .businessSociety, keywords: ["entrepreneurship", "startup", "khởi nghiệp", "enp", "61fit4enp"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "seedling", category: .businessSociety, keywords: ["startup", "khởi nghiệp", "ươm mầm"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "shirt.tie", category: .businessSociety, keywords: ["internship", "thực tập tốt nghiệp", "int", "61fit4int"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "chair.office", category: .businessSociety, keywords: ["internship", "office", "thực tập doanh nghiệp"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "torch", category: .businessSociety, keywords: ["tư tưởng hồ chí minh", "hcm", "61pml3hcm"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "star.banner", category: .businessSociety, keywords: ["chủ nghĩa xã hội", "scs", "chính trị", "61pml2scs"], isSFGiant: true),
+
+        // Kinh doanh & Xã hội (Hệ thống)
         CourseSymbolOption(symbolName: "briefcase", category: .businessSociety, keywords: ["business", "e-business", "management", "kinh doanh", "quản trị"]),
         CourseSymbolOption(symbolName: "building.2", category: .businessSociety, keywords: ["enterprise", "organization", "doanh nghiệp"]),
         CourseSymbolOption(symbolName: "building.columns", category: .businessSociety, keywords: ["law", "banking", "state", "ngân hàng", "hành chính"]),
@@ -343,7 +463,17 @@ public enum CourseSymbolCatalog: Sendable {
         CourseSymbolOption(symbolName: "map", category: .businessSociety, keywords: ["geography", "tourism", "địa lý", "du lịch"]),
         CourseSymbolOption(symbolName: "airplane", category: .businessSociety, keywords: ["international", "tourism", "logistics", "quốc tế"]),
 
-        // Ngôn ngữ & Sáng tạo
+        // Ngôn ngữ & Sáng tạo (SF Giant)
+        CourseSymbolOption(symbolName: "book.and.wifi", category: .languageCreative, keywords: ["học tập trực tuyến", "môi trường số", "itec102"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "book.closed.aged", category: .languageCreative, keywords: ["triết học", "lịch sử đảng", "lịch sử", "61pml1pml", "61pml2hvc"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "quill", category: .languageCreative, keywords: ["literature", "philosophy", "văn học", "triết"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "character.wen.text.justify", category: .languageCreative, keywords: ["english", "tiếng anh", "b1", "b2", "61esp1b1a", "61esp1b2a"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "book.eyeglasses", category: .languageCreative, keywords: ["kỹ năng thông tin", "đọc hiểu", "lib5101"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "bookshelf", category: .languageCreative, keywords: ["thư viện", "library", "lib5100"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "pen.fountain", category: .languageCreative, keywords: ["writing", "viết học thuật", "essay"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "beziercurve.mirror", category: .languageCreative, keywords: ["design", "vector", "ui", "ux", "đồ họa"], isSFGiant: true),
+
+        // Ngôn ngữ & Sáng tạo (Hệ thống)
         CourseSymbolOption(symbolName: "character.book.closed", category: .languageCreative, keywords: ["english", "language", "tiếng anh", "ngoại ngữ", "hán", "nhật"]),
         CourseSymbolOption(symbolName: "text.book.closed", category: .languageCreative, keywords: ["literature", "reading", "văn học", "đọc"]),
         CourseSymbolOption(symbolName: "book", category: .languageCreative, keywords: ["reading", "grammar", "ngữ pháp"]),
@@ -368,7 +498,16 @@ public enum CourseSymbolCatalog: Sendable {
         CourseSymbolOption(symbolName: "mic", category: .languageCreative, keywords: ["speaking", "podcast", "phát âm"]),
         CourseSymbolOption(symbolName: "theatermasks", category: .languageCreative, keywords: ["drama", "culture", "văn hóa", "nghệ thuật"]),
 
-        // Thể chất & Sức khỏe
+        // Thể chất & Sức khỏe (SF Giant)
+        CourseSymbolOption(symbolName: "shuttlecock", category: .sportsHealth, keywords: ["badminton", "cầu lông"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "paddle.tabletennis", category: .sportsHealth, keywords: ["table tennis", "bóng bàn", "61ped1pp1", "61ped1pp2"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "basketball.hoop", category: .sportsHealth, keywords: ["basketball", "bóng rổ", "61ped1bb1", "61ped1bb2"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "mat.rolled", category: .sportsHealth, keywords: ["aerobics", "thể dục nhịp điệu", "yoga", "61ped1ab1", "61ped1ab2"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "jumprope", category: .sportsHealth, keywords: ["aerobics", "fitness", "nhảy dây", "thể chất"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "figure.flying", category: .sportsHealth, keywords: ["long jump", "nhảy xa", "ljp", "61ped1ljp"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "tapemeasure", category: .sportsHealth, keywords: ["long jump", "measurement", "nhảy xa", "đo cự ly"], isSFGiant: true),
+
+        // Thể chất & Sức khỏe (Hệ thống)
         CourseSymbolOption(symbolName: "figure.run", category: .sportsHealth, keywords: ["sport", "pe", "run", "chạy bền", "thể dục", "thể chất"]),
         CourseSymbolOption(symbolName: "figure.walk", category: .sportsHealth, keywords: ["walking", "fitness", "đi bộ"]),
         CourseSymbolOption(symbolName: "figure.pool.swim", category: .sportsHealth, keywords: ["swimming", "bơi lội"]),
@@ -387,6 +526,10 @@ public enum CourseSymbolCatalog: Sendable {
         CourseSymbolOption(symbolName: "stopwatch", category: .sportsHealth, keywords: ["timing", "sprint", "bấm giờ"]),
         CourseSymbolOption(symbolName: "heart", category: .sportsHealth, keywords: ["health", "cardio", "sức khỏe"]),
         CourseSymbolOption(symbolName: "cross.case", category: .sportsHealth, keywords: ["medicine", "first aid", "y tế"]),
+
+        // Khác (SF Giant)
+        CourseSymbolOption(symbolName: "book.closed.tabs", category: .other, keywords: ["khóa luận", "thesis", "capstone", "grp", "61fit4grp"], isSFGiant: true),
+        CourseSymbolOption(symbolName: "podium.star", category: .other, keywords: ["chuyên đề 2", "special subject 2", "ss2", "gamify", "61fit3ss2"], isSFGiant: true),
 
         // Khác (học tập chung & biểu tượng đa dụng)
         CourseSymbolOption(symbolName: "book.closed", category: .other, keywords: ["course", "study", "môn học", "sách"]),
@@ -419,62 +562,158 @@ public enum CourseSymbolCatalog: Sendable {
         CourseSymbolOption(symbolName: "house", category: .other, keywords: ["general", "foundation", "cơ bản"])
     ]
 
-    public static func options(in category: CourseSymbolCategory) -> [CourseSymbolOption] {
-        options.filter { $0.category == category }
+    public static func options(in category: CourseSymbolCategory, source: CourseSymbolSource = .all) -> [CourseSymbolOption] {
+        options.filter { $0.category == category && $0.matchesSource(source) }
     }
 
-    public static func filteredOptions(query: String) -> [CourseSymbolOption] {
+    public static func filteredOptions(query: String, source: CourseSymbolSource = .all) -> [CourseSymbolOption] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return options }
+        let sourceFiltered = options.filter { $0.matchesSource(source) }
+        guard !trimmed.isEmpty else { return sourceFiltered }
         let normalized = normalizedSearchText(trimmed)
-        return options.filter { option in
+        return sourceFiltered.filter { option in
             normalizedSearchText(option.symbolName).contains(normalized) ||
             option.keywords.contains(where: { normalizedSearchText($0).contains(normalized) })
         }
     }
 
-    public static func suggestedSymbol(for courseName: String) -> String {
+    public static func suggestedSymbol(for courseName: String, courseCode: String = "") -> String {
+        let normalizedCode = courseCode
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .uppercased()
+        if !normalizedCode.isEmpty {
+            let codeRules: [(codes: [String], symbol: String)] = [
+                (["61ESP1B1A", "61ESP1B2A"], "character.wen.text.justify"),
+                (["61PED1AB1", "61PED1AB2"], "mat.rolled"),
+                (["61PED1BB1", "61PED1BB2"], "basketball.hoop"),
+                (["61PED1FF1", "61PED1FF2"], "figure.soccer"),
+                (["61PED1LJP"], "figure.flying"),
+                (["61PED1MDR", "61PED1OMR"], "figure.run"),
+                (["61PED1PP1", "61PED1PP2"], "paddle.tabletennis"),
+                (["61PED1VB1", "61PED1VB2"], "figure.volleyball"),
+                (["61PML1PML", "61PML2HVC"], "book.closed.aged"),
+                (["ITEC102"], "book.and.wifi"),
+                (["LIB5100"], "bookshelf"),
+                (["LIB5101"], "book.eyeglasses"),
+                (["61NDE1NDS"], "building.shield"),
+                (["61PML1POE"], "coins.stacked"),
+                (["61PML2GEL", "61FIT4PIT"], "gavel"),
+                (["61PML2SCS"], "star.banner"),
+                (["61PML3HCM"], "torch"),
+                (["61FIT2CAL"], "equation.on.board"),
+                (["61FIT2DMA"], "matrix"),
+                (["61FIT2PCO"], "binary"),
+                (["61FIT2POP"], "cpu.and.hierarchy"),
+                (["61FIT2PR1"], "brackets"),
+                (["61FIT2PR2"], "branch"),
+                (["61FIT2RES"], "microscope"),
+                (["61FIT2CNE"], "network.nodes"),
+                (["61FIT2DSA"], "list.tree"),
+                (["61FIT2ESY"], "circuitboard"),
+                (["61FIT2IIS"], "key.security"),
+                (["61FIT2PST"], "chart.histogram"),
+                (["61FIT2AIN"], "brain.half.circuit.connected"),
+                (["61FIT3CGR"], "gpu"),
+                (["61FIT3DBS"], "circle.2.hierarchy"),
+                (["61FIT3DSY"], "cube.connected"),
+                (["61FIT3EBU"], "banknote.arrow.trianglehead.left.arrow.trianglehead.right"),
+                (["61FIT3ISD"], "square.3.hierarchy"),
+                (["61FIT3JSD"], "coffeebeans"),
+                (["61FIT3MUL"], "camera.movie"),
+                (["61FIT3NAD"], "tower.transmission"),
+                (["61FIT3SS1"], "exclamationmark.lightbulb"),
+                (["61FIT3SS2"], "podium.star"),
+                (["61FIT3WPR"], "webhook"),
+                (["61FIT3BDM"], "pickaxe"),
+                (["61FIT3DBA"], "tablecells.split"),
+                (["61FIT3HCI"], "hand.point.up.and.arrow.left.and.right"),
+                (["61FIT3NSE"], "brickwall.flame"),
+                (["61FIT3REQ"], "doc.2.tree"),
+                (["61FIT2PRM"], "chart.gantt.axis"),
+                (["61FIT3SAD"], "blueprint"),
+                (["61FIT4ATI"], "telescope"),
+                (["61FIT4ENP"], "spaceship.and.lines.vertical"),
+                (["61FIT4IPR"], "photo.square.stack"),
+                (["61FIT4MLA"], "cpu.brain"),
+                (["61FIT4GRP"], "book.closed.tabs"),
+                (["61FIT4INT"], "shirt.tie")
+            ]
+
+            for rule in codeRules {
+                if rule.codes.contains(where: { normalizedCode.contains($0) }) {
+                    return rule.symbol
+                }
+            }
+        }
+
         let normalized = normalizedSearchText(courseName)
         guard !normalized.isEmpty else { return defaultSymbol }
 
         let rules: [(keywords: [String], symbol: String)] = [
-            (["security", "crypt", "bao mat", "an toan thong tin"], "lock.shield"),
-            (["network", "mang may tinh", "internet"], "network"),
-            (["database", "co so du lieu", "sql", "data mining"], "cylinder.split.1x2"),
-            (["embedded", "nhung", "vi xu ly", "microcontroller"], "memorychip"),
-            (["operating system", "he dieu hanh", "linux"], "terminal"),
-            (["principles of computer", "computer architecture", "kien truc may tinh"], "cpu"),
-            (["data structure", "algorithm", "cau truc du lieu", "giai thuat"], "point.3.connected.trianglepath.dotted"),
-            (["graphic", "do hoa", "3d"], "cube"),
-            (["system design", "thiet ke he thong"], "square.grid.3x3.topleft.filled"),
-            (["probability", "statistic", "xac suat", "thong ke", "analytics"], "chart.bar.xaxis"),
-            (["discrete", "roi rac"], "x.squareroot"),
-            (["calculus", "algebra", "math", "toan", "giai tich", "dai so"], "function"),
-            (["programming", "lap trinh", "software", "web", "java", "python", "oop", "mobile", "ios", "android"], "chevron.left.forwardslash.chevron.right"),
-            (["requirement", "dac ta", "phan tich"], "doc.text"),
-            (["enterprise", "information system", "he thong thong tin", "erp"], "building.2"),
-            (["e-business", "ebusiness", "e-commerce", "ecommerce", "thuong mai dien tu"], "cart"),
+            (["network security", "an ninh mang"], "brickwall.flame"),
+            (["information security", "an toan thong tin", "crypt", "bao mat"], "key.security"),
+            (["network administration", "quan tri mang"], "tower.transmission"),
+            (["network", "mang may tinh", "internet"], "network.nodes"),
+            (["database management", "database administration", "he quan tri co so du lieu"], "tablecells.split"),
+            (["big data mining", "data mining", "khai pha du lieu"], "pickaxe"),
+            (["database", "co so du lieu", "sql"], "circle.2.hierarchy"),
+            (["embedded", "nhung", "vi xu ly", "microcontroller"], "circuitboard"),
+            (["operating system", "he dieu hanh", "linux"], "cpu.and.hierarchy"),
+            (["principles of computer", "nguyen ly may tinh", "computer architecture", "kien truc may tinh"], "binary"),
+            (["data structure", "algorithm", "cau truc du lieu", "giai thuat"], "list.tree"),
+            (["image processing", "xu ly anh", "nhan dang"], "photo.square.stack"),
+            (["multimedia", "da phuong tien"], "camera.movie"),
+            (["graphic", "do hoa", "3d"], "gpu"),
+            (["distributed", "phan tan"], "cube.connected"),
+            (["system analysis and design", "phan tich thiet ke he thong"], "blueprint"),
+            (["system design", "thiet ke he thong"], "square.3.hierarchy"),
+            (["human computer interaction", "tuong tac nguoi"], "hand.point.up.and.arrow.left.and.right"),
+            (["machine learning", "hoc may"], "cpu.brain"),
+            (["artificial intelligence", "tri tue nhan tao"], "brain.half.circuit.connected"),
+            (["advanced topics", "chu de moi"], "telescope"),
+            (["project management", "quan ly du an"], "chart.gantt.axis"),
+            (["entrepreneurship", "khoi nghiep"], "spaceship.and.lines.vertical"),
+            (["probability", "statistic", "xac suat", "thong ke", "analytics"], "chart.histogram"),
+            (["discrete", "roi rac"], "matrix"),
+            (["calculus", "algebra", "math", "toan cao cap", "toan", "giai tich", "dai so"], "equation.on.board"),
+            (["javascript", "typescript"], "brackets"),
+            (["java"], "coffeebeans"),
+            (["web programming", "lap trinh web"], "webhook"),
+            (["programming 2", "lap trinh 2"], "branch"),
+            (["programming", "lap trinh", "software", "web", "python", "oop", "mobile", "ios", "android"], "brackets"),
+            (["requirement", "dac ta", "phan tich yeu cau"], "doc.2.tree"),
+            (["enterprise", "information system", "he thong thong tin doanh nghiep", "erp"], "folder.3.hierarchy"),
+            (["e-business", "ebusiness", "e-commerce", "ecommerce", "kinh doanh dien tu", "thuong mai dien tu"], "banknote.arrow.trianglehead.left.arrow.trianglehead.right"),
             (["business", "commerce", "kinh doanh", "thuong mai", "quan tri"], "briefcase"),
             (["marketing", "truyen thong", "media"], "megaphone"),
+            (["kinh te chinh tri", "political economy"], "coins.stacked"),
             (["economics", "finance", "accounting", "kinh te", "tai chinh", "ke toan"], "banknote"),
-            (["ethic", "dao duc", "law", "phap luat", "luat"], "scale.3d"),
-            (["quoc phong", "an ninh", "defense"], "flag"),
-            (["lich su", "history", "triet", "tu tuong", "chinh tri", "chu nghia xa hoi", "mac", "lenin", "dang"], "scroll"),
+            (["ethic", "dao duc", "law", "phap luat", "luat"], "gavel"),
+            (["quoc phong", "an ninh", "defense"], "building.shield"),
+            (["tu tuong", "ho chi minh"], "torch"),
+            (["chu nghia xa hoi"], "star.banner"),
+            (["lich su", "history", "triet", "philosophy", "chinh tri", "mac", "lenin", "dang"], "book.closed.aged"),
+            (["aerobics", "the duc nhip dieu"], "mat.rolled"),
+            (["long jump", "nhay xa"], "figure.flying"),
+            (["table tennis", "bong ban"], "paddle.tabletennis"),
             (["bong chuyen", "volleyball"], "figure.volleyball"),
             (["bong da", "soccer", "football"], "figure.soccer"),
-            (["bong ro", "basketball"], "figure.basketball"),
-            (["cau long", "badminton"], "figure.badminton"),
+            (["bong ro", "basketball"], "basketball.hoop"),
+            (["cau long", "badminton"], "shuttlecock"),
             (["boi", "swim"], "figure.pool.swim"),
             (["chay", "the duc", "the chat", "physical", "sport"], "figure.run"),
-            (["scientific research", "phuong phap nghien cuu", "research"], "scope"),
-            (["ky nang hoc tap", "moi truong so", "digital"], "laptopcomputer"),
-            (["special subject", "chuyen de"], "sparkles"),
-            (["english", "tieng anh", "speaking", "listening", "reading", "ngon ngu", "language", "grammar", "phonetic"], "character.book.closed"),
+            (["scientific research", "phuong phap nghien cuu", "research"], "microscope"),
+            (["thu vien", "library"], "bookshelf"),
+            (["ky nang thong tin", "information literacy"], "book.eyeglasses"),
+            (["hoc tap truc tuyen", "ky nang hoc tap", "moi truong so", "digital"], "book.and.wifi"),
+            (["special subject 2", "chuyen de 2"], "podium.star"),
+            (["special subject", "chuyen de"], "exclamationmark.lightbulb"),
+            (["english", "tieng anh", "speaking", "listening", "reading", "ngon ngu", "language", "grammar", "phonetic"], "character.wen.text.justify"),
             (["writing", "viet", "literature", "van hoc"], "pencil.and.outline"),
-            (["design", "ui", "ux", "thiet ke"], "paintbrush"),
-            (["artificial intelligence", "tri tue nhan tao", "machine learning"], "cpu"),
-            (["thesis", "capstone", "khoa luan", "tot nghiep"], "graduationcap"),
-            (["project", "internship", "thuc tap", "do an"], "folder")
+            (["design", "ui", "ux", "thiet ke"], "artboard"),
+            (["thesis", "capstone", "khoa luan", "tot nghiep"], "book.closed.tabs"),
+            (["internship", "thuc tap"], "shirt.tie"),
+            (["project", "do an"], "folder")
         ]
 
         for rule in rules {

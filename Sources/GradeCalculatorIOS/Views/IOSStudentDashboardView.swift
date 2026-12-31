@@ -10,6 +10,10 @@ struct IOSStudentDashboardView: View {
     let onOpenSemestersTab: () -> Void
     let onOpenSettingsTab: () -> Void
     var reselectTrigger: Int = 0
+    var newEventTrigger: Int = 0
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var containerWidth: CGFloat = 0
+    private var isWideLayout: Bool { horizontalSizeClass == .regular && containerWidth >= 760 }
 
     @State private var navigationPath: [IOSRoute] = []
     @State private var scrollToTopTrigger = 0
@@ -83,6 +87,8 @@ struct IOSStudentDashboardView: View {
                         .padding(DesignTokens.spaceM)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: DesignTokens.radiusL))
+                        .frame(maxWidth: isWideLayout ? 520 : .infinity)
+                        .frame(maxWidth: .infinity)
                     } else {
                     kpiMetricsGrid
 
@@ -90,6 +96,21 @@ struct IOSStudentDashboardView: View {
                         needsAttentionCard
                     }
 
+                    if isWideLayout {
+                        HStack(alignment: .top, spacing: DesignTokens.spaceM) {
+                            VStack(alignment: .leading, spacing: DesignTokens.spaceM) {
+                                agendaCards
+                            }
+                            .frame(maxWidth: .infinity)
+                            if !agenda.atRiskCourses.isEmpty || !upcomingEvents.isEmpty || !agenda.upcomingChecklistTasks.isEmpty {
+                                VStack(alignment: .leading, spacing: DesignTokens.spaceM) {
+                                    if !agenda.atRiskCourses.isEmpty { atRiskCard }
+                                    if !upcomingEvents.isEmpty || !agenda.upcomingChecklistTasks.isEmpty { upcomingDeadlinesCard }
+                                }
+                                .frame(width: min(370, max(320, containerWidth * 0.35)))
+                            }
+                        }
+                    } else {
                     agendaSectionCard(
                         title: store.L("Hai ngày tới", "Next Two Days"),
                         systemImage: "sun.max",
@@ -115,12 +136,18 @@ struct IOSStudentDashboardView: View {
                             upcomingDeadlinesCard
                         }
                         }
+                        }
                     }
-                    .padding(DesignTokens.spaceM)
+                    .padding(isWideLayout ? DesignTokens.spaceL : DesignTokens.spaceM)
                     .padding(.bottom, DesignTokens.spaceL)
+                    .iosReadableFrame(maxWidth: isWideLayout ? 1120 : .infinity)
                 }
             }
             .background(Color(uiColor: .systemGroupedBackground))
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { containerWidth = $0 }
+            .onChange(of: newEventTrigger) { _, _ in
+                if store.data.totalCourseCount > 0 { showNewEventSheet = true }
+            }
             .onChange(of: reselectTrigger) { _, _ in
                 if !navigationPath.isEmpty {
                     navigationPath.removeAll()
@@ -176,7 +203,7 @@ struct IOSStudentDashboardView: View {
             .sheet(item: $editingEventTarget) { item in
                 IOSEventFormSheet(store: store, fixedCourseID: item.courseID, editingEvent: item.event)
             }
-            .sheet(isPresented: $showProfileSheet) {
+            .sheet(isPresented: Binding(get: { horizontalSizeClass != .regular && showProfileSheet }, set: { showProfileSheet = $0 })) {
                 NavigationStack {
                     IOSStudentProfileSettingsView(store: store, isPresentedInSheet: true)
                 }
@@ -185,6 +212,20 @@ struct IOSStudentDashboardView: View {
                 IOSUpdateSheet(updateChecker: updateChecker, language: store.language)
             }
             .sensoryFeedback(.impact(weight: .light), trigger: hapticCount)
+        }
+    }
+
+    private var agendaCards: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.spaceM) {
+            agendaSectionCard(title: store.L("Hai ngày tới", "Next Two Days"), systemImage: "sun.max",
+                events: agenda.nextTwoDays.filter { !attentionIDs.contains($0.event.id) },
+                emptyText: store.L("Không có lịch học hay hạn nộp nào trong hôm nay và ngày mai.", "Nothing scheduled for today or tomorrow."))
+            if !agenda.thisWeek.isEmpty {
+                agendaSectionCard(title: store.L("Tuần này", "This Week"),
+                    subtitle: StudentDashboardEngine.thisWeekRangeBadge(referenceDate: referenceDate, language: store.language),
+                    systemImage: "calendar", events: agenda.thisWeek,
+                    emptyText: store.L("Không có sự kiện thêm nào đến hết tuần này.", "No additional events for the rest of this week."))
+            }
         }
     }
 
@@ -210,6 +251,11 @@ struct IOSStudentDashboardView: View {
 
                 Spacer()
 
+                if isWideLayout, let semester = activeSemester {
+                    Text(semester.name).font(.caption).padding(6)
+                        .background(Color.accentColor.opacity(0.12), in: Capsule())
+                    Text(store.L("Hồ sơ", "Profile")).font(.caption)
+                }
                 Image(systemName: "chevron.right")
                     .font(.caption.bold())
                     .foregroundStyle(.tertiary)
@@ -218,12 +264,19 @@ struct IOSStudentDashboardView: View {
             .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: DesignTokens.radiusL))
         }
         .buttonStyle(.plain)
+        .iosHoverHighlight()
+        .popover(isPresented: Binding(get: { horizontalSizeClass == .regular && showProfileSheet }, set: { showProfileSheet = $0 })) {
+            NavigationStack {
+                IOSStudentProfileSettingsView(store: store, isPresentedInSheet: true)
+            }
+            .frame(width: 400, height: 420)
+        }
     }
 
     private var kpiMetricsGrid: some View {
         let semGPA = activeSemester.map { store.semesterGPASummary(for: $0) }
         let overdueCount = agenda.upcomingDeadlinesAndExams.filter { $0.event.isOverdue(at: referenceDate) }.count
-        let columns = [GridItem(.flexible(), spacing: DesignTokens.spaceS), GridItem(.flexible(), spacing: DesignTokens.spaceS)]
+        let columns = Array(repeating: GridItem(.flexible(), spacing: DesignTokens.spaceS), count: isWideLayout ? 4 : 2)
 
         return LazyVGrid(columns: columns, spacing: DesignTokens.spaceS) {
             kpiCard(
@@ -584,12 +637,14 @@ struct IOSStudentDashboardView: View {
 
                         Spacer(minLength: 4)
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
 
                 iosStatusMenuPill(for: item, statusTint: statusTint)
             }
+            .fixedSize(horizontal: false, vertical: true)
 
             if item.event.kind.isAttendanceTracked && (item.event.attendanceStatus == .excusedAbsent || item.event.attendanceStatus == .unexcusedAbsent) {
                 Toggle(
@@ -614,6 +669,7 @@ struct IOSStudentDashboardView: View {
                 .padding(.leading, 14)
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
         .padding(DesignTokens.spaceS)
         .background(Color(uiColor: .tertiarySystemGroupedBackground), in: .rect(cornerRadius: DesignTokens.radiusM))
     }

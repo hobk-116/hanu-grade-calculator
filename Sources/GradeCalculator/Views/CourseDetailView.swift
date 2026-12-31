@@ -1,5 +1,6 @@
 import SwiftUI
 import GradeCalculatorCore
+import GradeCalculatorSymbols
 
 private enum CourseDetailTab: String, CaseIterable, Identifiable {
     case gradesAndSchedule
@@ -141,7 +142,7 @@ struct CourseDetailView: View {
                 Button {
                     showSymbolPicker = true
                 } label: {
-                    Image(systemName: course.resolvedSymbolName)
+                    AppSymbolImage(course.resolvedSymbolName)
                         .font(.callout.weight(.semibold))
                         .foregroundStyle(Color.accentColor)
                         .frame(width: 28, height: 28)
@@ -156,6 +157,7 @@ struct CourseDetailView: View {
                 .popover(isPresented: $showSymbolPicker, arrowEdge: .bottom) {
                     MacCourseSymbolPickerPopover(
                         courseName: course.name,
+                        courseCode: course.code,
                         language: store.language,
                         selectedSymbolName: Binding(
                             get: { course.symbolName },
@@ -193,7 +195,11 @@ struct CourseDetailView: View {
     private var sectionSegmentedPicker: some View {
         Picker(store.L("Phân khu", "Section"), selection: $selectedTab) {
             ForEach(CourseDetailTab.allCases) { tab in
-                Text(tab.localizedTitle(for: store.language)).tag(tab)
+                if tab == .notebook {
+                    AppSymbolLabel(tab.localizedTitle(for: store.language), symbol: "spiralbound.book.tabs").tag(tab)
+                } else {
+                    Text(tab.localizedTitle(for: store.language)).tag(tab)
+                }
             }
         }
         .pickerStyle(.segmented)

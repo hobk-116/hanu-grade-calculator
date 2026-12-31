@@ -1,5 +1,6 @@
 import SwiftUI
 import GradeCalculatorCore
+import GradeCalculatorSymbols
 
 struct IOSCourseAttendanceSection: View {
     @Bindable var store: GradeStore
@@ -97,7 +98,7 @@ struct IOSCourseAttendanceSection: View {
         let tint = DashboardUI.color(for: summary.health)
         return VStack(alignment: .leading, spacing: DesignTokens.spaceSM) {
             HStack {
-                Label(store.L("Chuyên cần & Lịch học", "Attendance & Schedule"), systemImage: "calendar.badge.checkmark")
+                AppSymbolLabel(store.L("Chuyên cần & Lịch học", "Attendance & Schedule"), symbol: "chart.gantt")
                     .font(.headline)
                 Spacer()
                 Text(summary.health.compactBadgeTitle(for: store.language))
@@ -331,7 +332,7 @@ struct IOSCourseAttendanceSection: View {
 
         return VStack(alignment: .leading, spacing: DesignTokens.spaceS) {
             HStack(spacing: DesignTokens.spaceS) {
-                Image(systemName: event.kind.sfSymbol)
+                AppSymbolImage(event.kind == .lecture ? "person.and.board" : event.kind.sfSymbol)
                     .foregroundStyle(DashboardUI.color(for: event.kind))
                     .frame(width: 20)
 

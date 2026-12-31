@@ -68,9 +68,10 @@ struct IOSUpdateSettingsForm: View {
             Section {
                 Link(language.pick("Mở trang Releases trên GitHub", "Open GitHub Releases Page"), destination: AppReleaseConfig.releasesPageURL)
             } footer: {
+                let deviceName = IOSDeviceCopy.deviceLabel(for: language)
                 Text(language.pick(
-                    "Trên iPhone, tải tệp .ipa từ trang Release rồi ký và cài bằng Feather, ESign, Sideloadly, SideStore, AltStore hoặc Xcode để giữ dữ liệu.",
-                    "On iPhone, download the .ipa from the Release page and sign/install it with Feather, ESign, Sideloadly, SideStore, AltStore, or Xcode to preserve your data."
+                    "Trên \(deviceName), tải tệp .ipa từ trang Release rồi ký và cài bằng Feather, ESign, Sideloadly, SideStore, AltStore hoặc Xcode để giữ dữ liệu.",
+                    "On \(deviceName), download the .ipa from the Release page and sign/install it with Feather, ESign, Sideloadly, SideStore, AltStore, or Xcode to preserve your data."
                 ))
             }
     }

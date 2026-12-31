@@ -17,6 +17,7 @@ xcodebuild \
     -sdk iphoneos \
     -destination "generic/platform=iOS" \
     -derivedDataPath "$DERIVED_DIR" \
+    -skipPackagePluginValidation \
     CODE_SIGN_IDENTITY="" \
     CODE_SIGNING_REQUIRED=NO \
     CODE_SIGNING_ALLOWED=NO \

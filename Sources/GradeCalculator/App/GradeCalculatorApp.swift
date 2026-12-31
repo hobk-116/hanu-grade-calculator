@@ -5,6 +5,9 @@ import GradeCalculatorCore
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     var store: GradeStore?
+    var updateChecker: AppUpdateChecker?
+    private var wakeObserver: NSObjectProtocol?
+    private var wakeCheckTask: Task<Void, Never>?
 
     private var textUndo: UndoManager? {
         (NSApp.keyWindow?.firstResponder as? NSTextView)?.undoManager
@@ -25,6 +28,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.wakeCheckTask?.cancel()
+                self?.wakeCheckTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .seconds(2))
+                    guard !Task.isCancelled else { return }
+                    await self?.updateChecker?.checkForUpdates(manual: false)
+                }
+            }
+        }
         Task { @MainActor in
             if let store {
                 localizeMainMenu(for: store.language)
@@ -63,6 +80,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
+        if let updateChecker {
+            Task { @MainActor in
+                await updateChecker.checkForUpdates(manual: false)
+            }
+        }
         guard let store else { return }
         Task { @MainActor in
             await store.refreshCloudSyncStatus()
@@ -78,6 +100,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        wakeCheckTask?.cancel()
+        wakeCheckTask = nil
+        if let wakeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
+            self.wakeObserver = nil
+        }
+        updateChecker?.setPeriodicAutoCheckActive(false)
         store?.setForegroundSyncActive(false)
         store?.save()
     }
@@ -113,9 +142,11 @@ struct GradeCalculatorApp: App {
             .frame(minWidth: 860, minHeight: 560)
             .onAppear {
                 appDelegate.store = store
+                appDelegate.updateChecker = updateChecker
                 UserDefaults.standard.set([store.language.rawValue], forKey: "AppleLanguages")
                 appDelegate.localizeMainMenu(for: store.language)
-                Task { await updateChecker.checkForUpdates(manual: false) }
+                updateChecker.setPeriodicAutoCheckActive(true)
+                Task { await updateChecker.checkForUpdates(manual: false, minInterval: 60) }
                 Task {
                     await store.refreshCloudSyncStatus()
                     store.setForegroundSyncActive(true)

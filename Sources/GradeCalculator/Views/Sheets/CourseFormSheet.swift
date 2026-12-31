@@ -1,5 +1,6 @@
 import SwiftUI
 import GradeCalculatorCore
+import GradeCalculatorSymbols
 
 struct CourseFormSheet: View {
     @Environment(\.dismiss) private var dismiss
@@ -88,8 +89,8 @@ struct CourseFormSheet: View {
                         Button {
                             showSymbolPicker = true
                         } label: {
-                            let activeSymbol = symbolName ?? CourseSymbolCatalog.suggestedSymbol(for: name)
-                            Image(systemName: activeSymbol)
+                            let activeSymbol = symbolName ?? CourseSymbolCatalog.suggestedSymbol(for: name, courseCode: code)
+                            AppSymbolImage(activeSymbol)
                                 .font(.callout.weight(.semibold))
                                 .foregroundStyle(Color.accentColor)
                                 .frame(width: 26, height: 26)
@@ -104,6 +105,7 @@ struct CourseFormSheet: View {
                         .popover(isPresented: $showSymbolPicker, arrowEdge: .bottom) {
                             MacCourseSymbolPickerPopover(
                                 courseName: name,
+                                courseCode: code,
                                 language: AppLocalization.currentLanguage,
                                 selectedSymbolName: $symbolName
                             )

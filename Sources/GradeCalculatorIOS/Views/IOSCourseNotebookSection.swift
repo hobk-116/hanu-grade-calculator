@@ -1,10 +1,12 @@
 import SwiftUI
 import UIKit
 import GradeCalculatorCore
+import GradeCalculatorSymbols
 
 struct IOSCourseNotebookSection: View {
     @Bindable var store: GradeStore
     let course: Course
+    var isWideLayout: Bool = false
 
     @State private var textEdits: [WritableKeyPath<CourseNotebook, String>: (courseID: UUID, stored: String, draft: String)] = [:]
     @State private var copiedKey = false
@@ -19,16 +21,29 @@ struct IOSCourseNotebookSection: View {
     @State private var newMateContact = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.spaceM) {
-            enrollmentAndLinksCard
-            teamCard
-            notesCard
+        if isWideLayout {
+            HStack(alignment: .top, spacing: DesignTokens.spaceM) {
+                VStack(alignment: .leading, spacing: DesignTokens.spaceM) {
+                    enrollmentAndLinksCard
+                    teamCard
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+
+                notesCard
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: DesignTokens.spaceM) {
+                enrollmentAndLinksCard
+                teamCard
+                notesCard
+            }
         }
     }
 
     private var enrollmentAndLinksCard: some View {
         VStack(alignment: .leading, spacing: DesignTokens.spaceSM) {
-            Label(store.L("Mã ghi danh & Liên kết", "Enrollment Key & Links"), systemImage: "link")
+            AppSymbolLabel(store.L("Mã ghi danh & Liên kết", "Enrollment Key & Links"), symbol: "spiralbound.book.tabs")
                 .font(.headline)
 
             HStack(spacing: DesignTokens.spaceS) {
@@ -62,8 +77,9 @@ struct IOSCourseNotebookSection: View {
 
             ForEach(currentNotebook.links) { link in
                 HStack(spacing: DesignTokens.spaceS) {
-                    Image(systemName: link.category.sfSymbol)
+                    AppSymbolImage(link.resolvedSymbolName)
                         .foregroundStyle(Color.accentColor)
+                        .frame(width: 22)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(link.title.isEmpty ? link.category.localizedTitle(for: store.language) : link.title)
                             .font(.subheadline.weight(.medium))
@@ -109,6 +125,9 @@ struct IOSCourseNotebookSection: View {
                     .textFieldStyle(.roundedBorder)
 
                 HStack {
+                    AppSymbolImage(CourseResourceLink.resolvedSymbolName(for: newLinkURL, category: newLinkCategory))
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: 22)
                     TextField("https://...", text: $newLinkURL)
                         .accessibilityLabel(store.L("Địa chỉ liên kết", "Link URL"))
                         .textFieldStyle(.roundedBorder)
@@ -190,12 +209,12 @@ struct IOSCourseNotebookSection: View {
 
     private var notesCard: some View {
         VStack(alignment: .leading, spacing: DesignTokens.spaceS) {
-            Label(store.L("Ghi chú đề cương & môn học", "Syllabus & Notes"), systemImage: "note.text")
+            AppSymbolLabel(store.L("Ghi chú đề cương & môn học", "Syllabus & Notes"), symbol: "book.and.pencil")
                 .font(.headline)
 
             TextEditor(text: notebookBinding(\.notes))
                 .accessibilityLabel(store.L("Ghi chú đề cương & môn học", "Syllabus & Notes"))
-                .frame(minHeight: 140)
+                .frame(minHeight: isWideLayout ? 300 : 140)
                 .padding(6)
                 .background(Color(uiColor: .tertiarySystemGroupedBackground), in: .rect(cornerRadius: DesignTokens.radiusM))
         }

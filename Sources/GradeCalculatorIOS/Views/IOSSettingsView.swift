@@ -2,12 +2,13 @@ import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
 import GradeCalculatorCore
+import GradeCalculatorSymbols
 
 func iosCloudSymbol(_ state: CloudSyncVisualState) -> String {
     switch state {
     case .offlineClean: "icloud.slash"
     case .offlinePending: "icloud.slash.fill"
-    case .attention: "exclamationmark.icloud.fill"
+    case .attention: "link.broken"
     case .synced: "icloud.fill"
     case .disabled: "icloud"
     default: "icloud.and.arrow.up"
@@ -65,50 +66,65 @@ func iosCloudColor(_ state: CloudSyncVisualState) -> Color {
 struct IOSCloudSyncStatusButton: View {
     let store: GradeStore
     let onOpenSettingsTab: () -> Void
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var isPresented = false
 
     var body: some View {
         if store.cloudSyncState.showsToolbarIndicator {
             Button { isPresented = true } label: {
-                Image(systemName: iosCloudSymbol(store.cloudSyncState))
+                AppSymbolImage(iosCloudSymbol(store.cloudSyncState))
                     .foregroundStyle(iosCloudColor(store.cloudSyncState))
             }
             .accessibilityLabel(iosCloudTitle(store))
-            .sheet(isPresented: $isPresented) {
-                VStack(alignment: .leading, spacing: 12) {
-                    Label(iosCloudTitle(store), systemImage: iosCloudSymbol(store.cloudSyncState))
-                        .font(.headline)
-                        .foregroundStyle(iosCloudColor(store.cloudSyncState))
-                    Text(iosCloudDescription(store)).font(.subheadline)
-                    if store.isCloudPayloadTooLarge {
-                        Text(iosCloudPayloadWarning(store)).font(.caption).foregroundStyle(.orange).monospacedDigit()
-                    }
-                    if let date = store.cloudLastSyncedAt {
-                        Text(store.L("Đồng bộ gần nhất: \(date.formatted())", "Last synced: \(date.formatted())"))
-                            .font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                    }
-                    if store.cloudNeedsReauth {
-                        Button(store.L("Đăng nhập lại", "Sign In Again")) {
-                            isPresented = false
-                            onOpenSettingsTab()
-                        }
-                    } else {
-                        Button(store.L("Thử đồng bộ ngay", "Try Sync Now")) {
-                            Task { _ = await store.syncWithCloudNow(trigger: .manual) }
-                        }
-                        .disabled(store.isCloudSyncing)
-                        Button(store.L("Mở Cài đặt", "Open Settings")) {
-                            isPresented = false
-                            onOpenSettingsTab()
-                        }
-                    }
-                }
-                .padding()
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .presentationDetents([.height(290), .medium])
-                .presentationDragIndicator(.visible)
+            .popover(isPresented: Binding(
+                get: { isPresented && horizontalSizeClass == .regular },
+                set: { if !$0 { isPresented = false } }
+            )) {
+                statusCardContent
+                    .frame(width: 320)
+            }
+            .sheet(isPresented: Binding(
+                get: { isPresented && horizontalSizeClass != .regular },
+                set: { if !$0 { isPresented = false } }
+            )) {
+                statusCardContent
+                    .presentationDetents([.height(290), .medium])
+                    .presentationDragIndicator(.visible)
             }
         }
+    }
+
+    private var statusCardContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            AppSymbolLabel(iosCloudTitle(store), symbol: iosCloudSymbol(store.cloudSyncState))
+                .font(.headline)
+                .foregroundStyle(iosCloudColor(store.cloudSyncState))
+            Text(iosCloudDescription(store)).font(.subheadline)
+            if store.isCloudPayloadTooLarge {
+                Text(iosCloudPayloadWarning(store)).font(.caption).foregroundStyle(.orange).monospacedDigit()
+            }
+            if let date = store.cloudLastSyncedAt {
+                Text(store.L("Đồng bộ gần nhất: \(date.formatted())", "Last synced: \(date.formatted())"))
+                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            }
+            if store.cloudNeedsReauth {
+                Button(store.L("Đăng nhập lại", "Sign In Again")) {
+                    isPresented = false
+                    onOpenSettingsTab()
+                }
+            } else {
+                Button(store.L("Thử đồng bộ ngay", "Try Sync Now")) {
+                    Task { _ = await store.syncWithCloudNow(trigger: .manual) }
+                }
+                .disabled(store.isCloudSyncing)
+                Button(store.L("Mở Cài đặt", "Open Settings")) {
+                    isPresented = false
+                    onOpenSettingsTab()
+                }
+            }
+        }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -121,9 +137,47 @@ struct IOSSettingsView: View {
         case gamifyPreset
     }
 
+    private enum IOSSettingsCategory: String, CaseIterable, Identifiable {
+        case generalAndProfile
+        case scheduleAndShifts
+        case gradingPresets
+        case cloudSync
+        case importExport
+        case updatesAndAbout
+
+        var id: String { rawValue }
+
+        func title(for language: AppLanguage) -> String {
+            switch self {
+            case .generalAndProfile: return language.pick("Chung & Hồ sơ", "General & Profile")
+            case .scheduleAndShifts: return language.pick("Lịch & Ca học", "Schedule & Shifts")
+            case .gradingPresets: return language.pick("Thang điểm & Preset", "Grading & Presets")
+            case .cloudSync: return language.pick("Đồng bộ Đám mây", "Cloud Sync")
+            case .importExport: return language.pick("Nhập / Xuất dữ liệu", "Import / Export")
+            case .updatesAndAbout: return language.pick("Cập nhật & Phiên bản", "Updates & Version")
+            }
+        }
+
+        var systemImage: String {
+            switch self {
+            case .generalAndProfile: return "doc.person"
+            case .scheduleAndShifts: return "clock.badge.checkmark"
+            case .gradingPresets: return "slider.horizontal.3"
+            case .cloudSync: return "icloud"
+            case .importExport: return "doc.badge.plus"
+            case .updatesAndAbout: return "arrow.down.circle"
+            }
+        }
+    }
+
     @Bindable var store: GradeStore
     let updateChecker: AppUpdateChecker
     let reselectTrigger: Int
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var containerWidth: CGFloat = 0
+    @State private var selectedCategory: IOSSettingsCategory? = .generalAndProfile
+    @State private var schedulePaneTab: Int = 0
+    @State private var presetPaneTab: Int = 0
     @State private var navigationPath: [IOSSettingsRoute] = []
 
     @State private var standardDraft: StandardPreset
@@ -166,34 +220,45 @@ struct IOSSettingsView: View {
         _gamifyDraft = State(initialValue: store.data.gamifyPreset)
     }
 
+    private var isSplitSettingsLayout: Bool {
+        horizontalSizeClass == .regular && containerWidth >= 780
+    }
+
     var body: some View {
         NavigationStack(path: $navigationPath) {
-            systemSettingsForm
-                .navigationTitle(store.L("Cài đặt", "Settings"))
-                .navigationBarTitleDisplayMode(.inline)
-                .background(Color(uiColor: .systemGroupedBackground))
-                .navigationDestination(for: IOSSettingsRoute.self) { route in
-                    Group {
-                        switch route {
-                        case .profile:
-                            IOSStudentProfileSettingsView(store: store)
-                        case .shifts:
-                            IOSShiftScheduleSettingsView(store: store)
-                        case .notionImport:
-                            IOSNotionImportSettingsView(store: store)
-                        case .standardPreset:
-                            standardPresetForm
-                                .onAppear { standardDraft = store.data.standardPreset }
-                                .navigationTitle(store.L("Preset Mặc định", "Default Preset"))
-                                .navigationBarTitleDisplayMode(.inline)
-                        case .gamifyPreset:
-                            gamifyPresetForm
-                                .onAppear { gamifyDraft = store.data.gamifyPreset }
-                                .navigationTitle(store.L("Preset Gamify", "Gamify Preset"))
-                                .navigationBarTitleDisplayMode(.inline)
-                        }
+            Group {
+                if isSplitSettingsLayout {
+                    splitSettingsContent
+                } else {
+                    systemSettingsForm
+                }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { containerWidth = $0 }
+            .navigationTitle(store.L("Cài đặt", "Settings"))
+            .navigationBarTitleDisplayMode(.inline)
+            .background(Color(uiColor: .systemGroupedBackground))
+            .navigationDestination(for: IOSSettingsRoute.self) { route in
+                Group {
+                    switch route {
+                    case .profile:
+                        IOSStudentProfileSettingsView(store: store)
+                    case .shifts:
+                        IOSShiftScheduleSettingsView(store: store)
+                    case .notionImport:
+                        IOSNotionImportSettingsView(store: store)
+                    case .standardPreset:
+                        standardPresetForm
+                            .onAppear { standardDraft = store.data.standardPreset }
+                            .navigationTitle(store.L("Preset Mặc định", "Default Preset"))
+                            .navigationBarTitleDisplayMode(.inline)
+                    case .gamifyPreset:
+                        gamifyPresetForm
+                            .onAppear { gamifyDraft = store.data.gamifyPreset }
+                            .navigationTitle(store.L("Preset Gamify", "Gamify Preset"))
+                            .navigationBarTitleDisplayMode(.inline)
                     }
                 }
+            }
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .scrollDismissesKeyboard(.interactively)
@@ -250,10 +315,150 @@ struct IOSSettingsView: View {
             Button(store.L("Hủy", "Cancel"), role: .cancel) {}
         } message: {
             Text(store.L(
-                "Dữ liệu điểm hiện có trên iPhone vẫn được giữ nguyên.",
-                "Existing grade data on your iPhone will be preserved."
+                "Dữ liệu điểm hiện có trên \(IOSDeviceCopy.thisDevice(for: store.language)) vẫn được giữ nguyên.",
+                "Existing grade data on \(IOSDeviceCopy.thisDevice(for: store.language)) will be preserved."
             ))
         }
+    }
+
+    private func categorySubtitle(_ category: IOSSettingsCategory) -> String {
+        switch category {
+        case .generalAndProfile:
+            return profileSummary
+        case .scheduleAndShifts:
+            return store.L("\(store.data.shiftSchedules.count) hệ ca học & Notion", "\(store.data.shiftSchedules.count) tracks & Notion")
+        case .gradingPresets:
+            return standardSummary
+        case .cloudSync:
+            return store.isCloudSyncConfigured ? store.cloudUserEmail : iosCloudTitle(store)
+        case .importExport:
+            return store.L("Tệp store.json", "store.json file")
+        case .updatesAndAbout:
+            return "v\(updateChecker.currentVersion.displayString)"
+        }
+    }
+
+    private var splitSettingsContent: some View {
+        let activeCategory = selectedCategory ?? .generalAndProfile
+        let rightPaneWidth = max(360, containerWidth - 300)
+        let horizontalMargin = max(20, floor((rightPaneWidth - 700) / 2))
+
+        return HStack(spacing: 0) {
+            List(IOSSettingsCategory.allCases, selection: $selectedCategory) { category in
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(category.title(for: store.language))
+                            .font(.body.weight(.medium))
+                        Text(categorySubtitle(category))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .monospacedDigit()
+                    }
+                } icon: {
+                    AppSymbolImage(category.systemImage)
+                }
+                .padding(.vertical, 3)
+                .tag(category)
+            }
+            .listStyle(.insetGrouped)
+            .frame(width: 300)
+
+            Divider()
+
+            Group {
+                switch activeCategory {
+                case .generalAndProfile:
+                    VStack(spacing: 0) {
+                        HStack(spacing: DesignTokens.spaceM) {
+                            Label(store.L("Ngôn ngữ", "Language"), systemImage: "globe")
+                                .font(.body.weight(.medium))
+                            Spacer()
+                            Picker(store.L("Ngôn ngữ", "Language"), selection: $store.language) {
+                                ForEach(AppLanguage.allCases) { lang in
+                                    Text(lang.nativeName).tag(lang)
+                                }
+                            }
+                            .pickerStyle(.menu)
+                            .labelsHidden()
+                        }
+                        .padding(.horizontal, DesignTokens.spaceM)
+                        .padding(.vertical, 10)
+                        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .padding(.horizontal, horizontalMargin)
+                        .padding(.top, DesignTokens.spaceM)
+
+                        IOSStudentProfileSettingsView(store: store, isEmbeddedInSettingsPane: true)
+                            .contentMargins(.horizontal, horizontalMargin, for: .scrollContent)
+                    }
+                    .background(Color(uiColor: .systemGroupedBackground))
+
+                case .scheduleAndShifts:
+                    VStack(spacing: 0) {
+                        Picker("", selection: $schedulePaneTab) {
+                            Text(store.L("Bảng Ca học HANU", "HANU Shift Timetable")).tag(0)
+                            Text(store.L("Nhập từ Notion", "Import from Notion")).tag(1)
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(maxWidth: 360)
+                        .padding(.top, DesignTokens.spaceM)
+                        .padding(.bottom, DesignTokens.spaceXS)
+
+                        if schedulePaneTab == 0 {
+                            IOSShiftScheduleSettingsView(store: store, isEmbeddedInSettingsPane: true)
+                                .contentMargins(.horizontal, horizontalMargin, for: .scrollContent)
+                        } else {
+                            IOSNotionImportSettingsView(store: store, isEmbeddedInSettingsPane: true)
+                                .contentMargins(.horizontal, horizontalMargin, for: .scrollContent)
+                        }
+                    }
+                    .background(Color(uiColor: .systemGroupedBackground))
+
+                case .gradingPresets:
+                    VStack(spacing: 0) {
+                        Picker("", selection: $presetPaneTab) {
+                            Text(store.L("Mặc định & Custom", "Default & Custom")).tag(0)
+                            Text(store.L("Preset Gamify", "Gamify Preset")).tag(1)
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(maxWidth: 360)
+                        .padding(.top, DesignTokens.spaceM)
+                        .padding(.bottom, DesignTokens.spaceXS)
+
+                        if presetPaneTab == 0 {
+                            standardPresetForm
+                                .onAppear { standardDraft = store.data.standardPreset }
+                                .contentMargins(.horizontal, horizontalMargin, for: .scrollContent)
+                        } else {
+                            gamifyPresetForm
+                                .onAppear { gamifyDraft = store.data.gamifyPreset }
+                                .contentMargins(.horizontal, horizontalMargin, for: .scrollContent)
+                        }
+                    }
+                    .background(Color(uiColor: .systemGroupedBackground))
+
+                case .cloudSync:
+                    Form {
+                        cloudSyncSection
+                    }
+                    .contentMargins(.horizontal, horizontalMargin, for: .scrollContent)
+
+                case .importExport:
+                    Form {
+                        manualImportExportSections
+                    }
+                    .contentMargins(.horizontal, horizontalMargin, for: .scrollContent)
+
+                case .updatesAndAbout:
+                    Form {
+                        IOSUpdateSettingsForm(updateChecker: updateChecker, language: store.language, isEmbedded: true)
+                    }
+                    .contentMargins(.horizontal, horizontalMargin, for: .scrollContent)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
     }
 
     private var standardSummary: String {
@@ -308,7 +513,7 @@ struct IOSSettingsView: View {
                                 .monospacedDigit()
                         }
                     } icon: {
-                        Image(systemName: "person.text.rectangle")
+                        AppSymbolImage("doc.person")
                     }
                 }
 
@@ -335,7 +540,7 @@ struct IOSSettingsView: View {
                                 .foregroundStyle(.secondary)
                         }
                     } icon: {
-                        Image(systemName: "square.and.arrow.down.on.square")
+                        AppSymbolImage("logo.notion")
                     }
                 }
             }
@@ -372,49 +577,7 @@ struct IOSSettingsView: View {
 
             cloudSyncSection
 
-            Section {
-                Button {
-                    presentJSONImportPicker()
-                } label: {
-                    Label(store.L("Nhập từ tệp store.json", "Import from store.json"), systemImage: "doc.badge.plus")
-                }
-                .disabled(isSyncBusy)
-
-                Button {
-                    presentJSONExportPicker()
-                } label: {
-                    Label(store.L("Xuất tệp store.json", "Export store.json"), systemImage: "square.and.arrow.up")
-                }
-                .disabled(isSyncBusy)
-            } header: {
-                Text(store.L("Nhập / Xuất tệp thủ công", "Manual Import / Export"))
-            }
-
-            if isSyncBusy {
-                Section {
-                    HStack(spacing: 10) {
-                        ProgressView()
-                        Text(store.L("Đang xử lý tệp dữ liệu…", "Processing data file…"))
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            } else if let message = syncFeedback {
-                Section {
-                    Label(message, systemImage: syncIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                        .font(.subheadline)
-                        .foregroundStyle(syncIsError ? Color.orange : Color.green)
-                }
-            }
-
-            if let diagnosticNote {
-                Section(store.L("Chẩn đoán trình chọn tệp", "File Picker Diagnostics")) {
-                    Text(diagnosticNote)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                }
-            }
+            manualImportExportSections
 
                 IOSUpdateSettingsForm(updateChecker: updateChecker, language: store.language, isEmbedded: true)
             }
@@ -426,6 +589,53 @@ struct IOSSettingsView: View {
                         proxy.scrollTo("settingsTop", anchor: .top)
                     }
                 }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var manualImportExportSections: some View {
+        Section {
+            Button {
+                presentJSONImportPicker()
+            } label: {
+                Label(store.L("Nhập từ tệp store.json", "Import from store.json"), systemImage: "doc.badge.plus")
+            }
+            .disabled(isSyncBusy)
+
+            Button {
+                presentJSONExportPicker()
+            } label: {
+                Label(store.L("Xuất tệp store.json", "Export store.json"), systemImage: "square.and.arrow.up")
+            }
+            .disabled(isSyncBusy)
+        } header: {
+            Text(store.L("Nhập / Xuất tệp thủ công", "Manual Import / Export"))
+        }
+
+        if isSyncBusy {
+            Section {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text(store.L("Đang xử lý tệp dữ liệu…", "Processing data file…"))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        } else if let message = syncFeedback {
+            Section {
+                Label(message, systemImage: syncIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(syncIsError ? Color.orange : Color.green)
+            }
+        }
+
+        if let diagnosticNote {
+            Section(store.L("Chẩn đoán trình chọn tệp", "File Picker Diagnostics")) {
+                Text(diagnosticNote)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
             }
         }
     }
@@ -485,7 +695,7 @@ struct IOSSettingsView: View {
     private var cloudSyncSection: some View {
         Section {
             HStack(spacing: DesignTokens.spaceSM) {
-                Image(systemName: iosCloudSymbol(store.cloudSyncState))
+                AppSymbolImage(iosCloudSymbol(store.cloudSyncState))
                     .font(.title3)
                     .foregroundStyle(iosCloudColor(store.cloudSyncState))
                 VStack(alignment: .leading, spacing: 2) {
@@ -656,6 +866,7 @@ struct IOSSettingsView: View {
                     Text(store.L("Đăng ký mới", "Register")).tag(1)
                 }
                 .pickerStyle(.segmented)
+                .frame(maxWidth: horizontalSizeClass == .regular ? 340 : .infinity)
 
                 TextField("Email", text: $cloudEmail)
                     .keyboardType(.emailAddress)
@@ -747,8 +958,8 @@ struct IOSSettingsView: View {
             Text(store.L("Đồng bộ Đám mây (Khuyên dùng)", "Cloud Sync (Recommended)"))
         } footer: {
             Text(store.L(
-                "Tự động đồng bộ sau 1–5 giây khi đang mở app. Dữ liệu được mã hóa AES-256-GCM ngay trên iPhone; máy chủ chỉ giữ bản mã hóa.",
-                "Auto-syncs within 1–5 seconds while the app is open. Data is encrypted with AES-256-GCM on-device; the server only holds ciphertext."
+                "Tự động đồng bộ sau 1–5 giây khi đang mở app. Dữ liệu được mã hóa AES-256-GCM ngay trên \(IOSDeviceCopy.thisDevice(for: store.language)); máy chủ chỉ giữ bản mã hóa.",
+                "Auto-syncs within 1–5 seconds while the app is open. Data is encrypted with AES-256-GCM on \(IOSDeviceCopy.thisDevice(for: store.language)); the server only holds ciphertext."
             ))
         }
     }

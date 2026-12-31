@@ -1,11 +1,13 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import GradeCalculatorCore
+import GradeCalculatorSymbols
 
 struct IOSStudentProfileSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Bindable var store: GradeStore
     var isPresentedInSheet: Bool = false
+    var isEmbeddedInSettingsPane: Bool = false
 
     @State private var fullName: String
     @State private var studentID: String
@@ -13,9 +15,10 @@ struct IOSStudentProfileSettingsView: View {
     @State private var defaultTrackID: String?
     @State private var savedBanner = false
 
-    init(store: GradeStore, isPresentedInSheet: Bool = false) {
+    init(store: GradeStore, isPresentedInSheet: Bool = false, isEmbeddedInSettingsPane: Bool = false) {
         self.store = store
         self.isPresentedInSheet = isPresentedInSheet
+        self.isEmbeddedInSettingsPane = isEmbeddedInSettingsPane
         let profile = store.data.studentProfile
         _fullName = State(initialValue: profile.fullName)
         _studentID = State(initialValue: profile.studentID)
@@ -24,6 +27,21 @@ struct IOSStudentProfileSettingsView: View {
     }
 
     var body: some View {
+        profileForm
+            .modifier(IOSEmbeddedSettingsTitleModifier(
+                title: store.L("Hồ sơ sinh viên", "Student Profile"),
+                isEmbedded: isEmbeddedInSettingsPane
+            ))
+            .toolbar {
+                if isPresentedInSheet {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(store.L("Đóng", "Close")) { dismiss() }
+                    }
+                }
+            }
+    }
+
+    private var profileForm: some View {
         Form {
             Section(store.L("Thông tin sinh viên", "Student Information")) {
                 TextField(store.L("Họ và tên", "Full Name"), text: $fullName)
@@ -62,26 +80,35 @@ struct IOSStudentProfileSettingsView: View {
                 }
             }
         }
-        .navigationTitle(store.L("Hồ sơ sinh viên", "Student Profile"))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if isPresentedInSheet {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(store.L("Đóng", "Close")) { dismiss() }
-                }
-            }
+    }
+}
+
+private struct IOSEmbeddedSettingsTitleModifier: ViewModifier {
+    let title: String
+    let isEmbedded: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isEmbedded {
+            content
+        } else {
+            content
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
         }
     }
 }
 
 struct IOSShiftScheduleSettingsView: View {
     @Bindable var store: GradeStore
+    var isEmbeddedInSettingsPane: Bool = false
     @State private var draftTracks: [DepartmentShiftTrack]
     @State private var selectedTrackID: String
     @State private var savedBanner = false
 
-    init(store: GradeStore) {
+    init(store: GradeStore, isEmbeddedInSettingsPane: Bool = false) {
         self.store = store
+        self.isEmbeddedInSettingsPane = isEmbeddedInSettingsPane
         let tracks = store.data.shiftSchedules
         _draftTracks = State(initialValue: tracks)
         _selectedTrackID = State(initialValue: tracks.first?.id ?? DepartmentShiftTrack.fit25ID)
@@ -170,8 +197,10 @@ struct IOSShiftScheduleSettingsView: View {
                 }
             }
         }
-        .navigationTitle(store.L("Bảng Ca học HANU", "HANU Shift Timetable"))
-        .navigationBarTitleDisplayMode(.inline)
+        .modifier(IOSEmbeddedSettingsTitleModifier(
+            title: store.L("Bảng Ca học HANU", "HANU Shift Timetable"),
+            isEmbedded: isEmbeddedInSettingsPane
+        ))
     }
 
     private func timeBinding(trackIndex: Int, slotIndex: Int, isStart: Bool) -> Binding<Date> {
@@ -200,6 +229,7 @@ struct IOSShiftScheduleSettingsView: View {
 
 struct IOSNotionImportSettingsView: View {
     @Bindable var store: GradeStore
+    var isEmbeddedInSettingsPane: Bool = false
     @State private var pickerPresenter = IOSDocumentPickerPresenter()
     @State private var preview: NotionImportPreview?
     @State private var errorMessage: String?
@@ -232,7 +262,7 @@ struct IOSNotionImportSettingsView: View {
                         }
                     )
                 } label: {
-                    Label(store.L("Chọn tệp CSV / JSON từ Notion…", "Select Notion CSV / JSON Files…"), systemImage: "doc.badge.plus")
+                    AppSymbolLabel(store.L("Chọn tệp CSV / JSON từ Notion…", "Select Notion CSV / JSON Files…"), symbol: "logo.notion")
                 }
             }
 
@@ -286,7 +316,9 @@ struct IOSNotionImportSettingsView: View {
                 }
             }
         }
-        .navigationTitle(store.L("Nhập dữ liệu Notion", "Notion Import"))
-        .navigationBarTitleDisplayMode(.inline)
+        .modifier(IOSEmbeddedSettingsTitleModifier(
+            title: store.L("Nhập dữ liệu Notion", "Notion Import"),
+            isEmbedded: isEmbeddedInSettingsPane
+        ))
     }
 }

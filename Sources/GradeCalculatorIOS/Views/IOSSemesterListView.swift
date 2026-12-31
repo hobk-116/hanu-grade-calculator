@@ -1,5 +1,6 @@
 import SwiftUI
 import GradeCalculatorCore
+import GradeCalculatorSymbols
 
 struct IOSSemesterListView: View {
     @Bindable var store: GradeStore
@@ -12,6 +13,9 @@ struct IOSSemesterListView: View {
     let searchText: String
     var header: AnyView? = nil
     var scrollToTopTrigger: Int = 0
+    var isMasterDetailLayout: Bool = false
+    @Binding var selectedSemesterID: UUID?
+
     @State private var expandedSemesterIDs: Set<UUID> = []
     @State private var showNewSemesterSheet = false
     @State private var editingSemester: Semester?
@@ -21,6 +25,14 @@ struct IOSSemesterListView: View {
     @State private var showUpdateSheet = false
     @State private var semesterPendingDelete: Semester?
     @State private var coursePendingDelete: Course?
+
+    private var resolvedSelectedSemesterID: UUID? {
+        if let selected = selectedSemesterID, store.semester(for: selected) != nil {
+            return selected
+        }
+        return store.currentSemester(referenceDate: referenceDate, preferredID: pinnedSemesterID)?.id
+            ?? store.data.semesters.first?.id
+    }
 
     private var trimmedSearch: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -38,10 +50,20 @@ struct IOSSemesterListView: View {
                         VStack(spacing: DesignTokens.spaceS) {
                             if let header { header.id("semester-hub-header") }
                             emptyHomeView
+                                .frame(maxWidth: 520)
+                                .frame(maxWidth: .infinity)
                         }
+                        .padding(DesignTokens.spaceM)
                     }
+                } else if isMasterDetailLayout {
+                    masterDetailContent
                 } else {
                     semesterListContent
+                }
+            }
+            .onAppear {
+                if selectedSemesterID == nil {
+                    selectedSemesterID = resolvedSelectedSemesterID
                 }
             }
             .sheet(isPresented: $showNewSemesterSheet) {
@@ -139,7 +161,7 @@ struct IOSSemesterListView: View {
                 Text(store.storageWarning ?? "")
             }
             .onChange(of: scrollToTopTrigger) { _, _ in
-                withAnimation { proxy.scrollTo("semester-hub-header", anchor: .top) }
+                withAnimation { proxy.scrollTo("semester-list-top", anchor: .top) }
             }
         }
     }
@@ -165,11 +187,156 @@ struct IOSSemesterListView: View {
         }
     }
 
+    private var masterDetailContent: some View {
+        let activeID = resolvedSelectedSemesterID
+        return HStack(spacing: 0) {
+            List {
+                if let header {
+                    Section {
+                        header.id("semester-hub-header")
+                            .frame(maxWidth: .infinity)
+                            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                    }
+                }
+
+                if trimmedSearch.isEmpty {
+                    Section {
+                        cumulativeSummaryRow
+                            .id("semester-list-top")
+                        syncStatusRow
+                        if updateChecker.hasUnignoredUpdate, let release = updateChecker.availableRelease {
+                            Button { showUpdateSheet = true } label: {
+                                HStack {
+                                    Label(store.L(
+                                        "Có phiên bản mới \(release.version.releaseString)",
+                                        "Update available: \(release.version.releaseString)"
+                                    ), systemImage: "arrow.down.circle.fill")
+                                    Spacer()
+                                    Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                                }
+                                .monospacedDigit()
+                                .foregroundStyle(Color.accentColor)
+                            }
+                        }
+                    }
+                }
+
+                Section(store.L("Các kỳ học", "Semesters")) {
+                    ForEach(Array(store.data.semesters.enumerated()), id: \.element.id) { index, semester in
+                        let filtered = matchingCourses(in: semester)
+                        if trimmedSearch.isEmpty || !filtered.isEmpty {
+                            let isSelected = activeID == semester.id
+                            let gpa = store.semesterGPASummary(for: semester)
+                            let isCurrent = store.currentSemester(referenceDate: referenceDate, preferredID: pinnedSemesterID)?.id == semester.id
+
+                            VStack(alignment: .leading, spacing: 4) {
+                                Button {
+                                    selectedSemesterID = semester.id
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                            Text(semester.name)
+                                                .font(.headline)
+                                                .foregroundStyle(.primary)
+                                            if isCurrent {
+                                                Text(store.L("Hiện tại", "Current"))
+                                                    .font(.caption2.weight(.semibold))
+                                                    .padding(.horizontal, 6)
+                                                    .padding(.vertical, 2)
+                                                    .background(Color.accentColor.opacity(0.14), in: Capsule())
+                                                    .foregroundStyle(Color.accentColor)
+                                            }
+                                            Spacer()
+                                            Text(gpa.gpa4.map { GradeFormatter.formatScore($0, minFractionDigits: 2, maxFractionDigits: 2) } ?? "-")
+                                                .font(.subheadline.weight(.semibold))
+                                                .monospacedDigit()
+                                                .foregroundStyle(.secondary)
+                                        }
+
+                                        Text(store.L(
+                                            "\(semester.courses.count) lớp · \(gpa.totalCredits) tín chỉ",
+                                            "\(semester.courses.count) courses · \(gpa.totalCredits) cr"
+                                        ))
+                                        .font(.caption)
+                                        .monospacedDigit()
+                                        .foregroundStyle(.secondary)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+
+                                if !trimmedSearch.isEmpty {
+                                    ForEach(filtered) { course in
+                                        Button {
+                                            selectedSemesterID = semester.id
+                                            navigationPath.append(.courseDetail(course.id))
+                                        } label: {
+                                            HStack(spacing: 6) {
+                                                AppSymbolImage(course.resolvedSymbolName)
+                                                    .font(.caption)
+                                                    .foregroundStyle(Color.accentColor)
+                                                    .frame(width: 14)
+                                                Text(course.name)
+                                                    .font(.caption.weight(.medium))
+                                                    .foregroundStyle(.primary)
+                                                    .lineLimit(1)
+                                            }
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .padding(.vertical, 3)
+                                            .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
+                            .padding(.vertical, 4)
+                            .padding(.horizontal, 6)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(
+                                isSelected ? Color.accentColor.opacity(0.12) : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            )
+                            .iosHoverHighlight(cornerRadius: 8)
+                            .id(!trimmedSearch.isEmpty && index == 0 ? "semester-list-top" : nil)
+                            .contextMenu {
+                                semesterContextMenu(semester)
+                            }
+                        }
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .listSectionSpacing(12)
+            .frame(width: 320)
+
+            Divider()
+
+            if let activeID {
+                IOSSemesterOverviewView(
+                    store: store,
+                    semesterID: activeID,
+                    onOpenCourse: { navigationPath.append(.courseDetail($0)) },
+                    onEditSemester: { editingSemester = $0 },
+                    onAddCourse: { presentNewCourse(for: $0.id) },
+                    searchText: searchText,
+                    isEmbeddedInHub: true,
+                    scrollToTopTrigger: scrollToTopTrigger
+                )
+                .id(activeID)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+    }
+
     private var semesterListContent: some View {
         List {
             if let header {
                 Section {
-                    header.id("semester-hub-header")
+                    header.id("semester-list-top")
                         .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
@@ -178,6 +345,7 @@ struct IOSSemesterListView: View {
             if trimmedSearch.isEmpty {
                 Section {
                     cumulativeSummaryRow
+                        .id(header == nil ? "semester-list-top" : nil)
                     syncStatusRow
                     if updateChecker.hasUnignoredUpdate, let release = updateChecker.availableRelease {
                         Button { showUpdateSheet = true } label: {
@@ -323,7 +491,7 @@ struct IOSSemesterListView: View {
             let syncedTime = store.isCloudSyncConfigured ? store.cloudLastSyncedAt : nil
 
             HStack(spacing: 10) {
-                Image(systemName: iosCloudSymbol(store.cloudSyncState))
+                AppSymbolImage(iosCloudSymbol(store.cloudSyncState))
                     .foregroundStyle(iosCloudColor(store.cloudSyncState))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(titleText)
@@ -442,15 +610,25 @@ struct IOSSemesterListView: View {
 
     @ViewBuilder
     private func semesterContextMenu(_ semester: Semester) -> some View {
-        Button {
-            navigationPath.append(.semesterOverview(semester.id))
-        } label: {
-            Label(store.L("Mở tổng quan kỳ", "Open Semester Overview"), systemImage: "square.grid.2x2")
+        if !isMasterDetailLayout {
+            Button {
+                navigationPath.append(.semesterOverview(semester.id))
+            } label: {
+                Label(store.L("Mở tổng quan kỳ", "Open Semester Overview"), systemImage: "square.grid.2x2")
+            }
         }
-        Button {
-            pinnedSemesterID = semester.id
-        } label: {
-            Label(store.L("Đặt làm học kỳ này", "Set as Current Semester"), systemImage: "calendar.badge.checkmark")
+        if pinnedSemesterID == semester.id {
+            Button {
+                pinnedSemesterID = nil
+            } label: {
+                Label(store.L("Tự động theo thời gian kỳ", "Auto by Semester Dates"), systemImage: "calendar")
+            }
+        } else {
+            Button {
+                pinnedSemesterID = semester.id
+            } label: {
+                Label(store.L("Đặt làm học kỳ này", "Set as Current Semester"), systemImage: "calendar.badge.checkmark")
+            }
         }
         Button {
             presentNewCourse(for: semester.id)

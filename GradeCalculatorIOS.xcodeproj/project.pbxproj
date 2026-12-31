@@ -17,6 +17,7 @@
 		AA0000090000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BB0000090000000000000001 /* Assets.xcassets */; };
 		AA00000A0000000000000001 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = BB00000A0000000000000001 /* AppIcon.icon */; };
 		AA00000B0000000000000001 /* GradeCalculatorCore in Frameworks */ = {isa = PBXBuildFile; productRef = EE0000010000000000000001 /* GradeCalculatorCore */; };
+		AA00000B0000000000000002 /* GradeCalculatorSymbols in Frameworks */ = {isa = PBXBuildFile; productRef = EE0000010000000000000002 /* GradeCalculatorSymbols */; };
 		AA00000C0000000000000001 /* IOSRootTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00000C0000000000000001 /* IOSRootTabView.swift */; };
 		AA00000D0000000000000001 /* IOSCurrentSemesterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00000D0000000000000001 /* IOSCurrentSemesterView.swift */; };
 		AA00000E0000000000000001 /* IOSUpdateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00000E0000000000000001 /* IOSUpdateView.swift */; };
@@ -91,6 +92,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				AA00000B0000000000000001 /* GradeCalculatorCore in Frameworks */,
+				AA00000B0000000000000002 /* GradeCalculatorSymbols in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -182,6 +184,7 @@
 			name = GradeCalculatorIOS;
 			packageProductDependencies = (
 				EE0000010000000000000001 /* GradeCalculatorCore */,
+				EE0000010000000000000002 /* GradeCalculatorSymbols */,
 			);
 			productName = "HANU Student Dashboard";
 			productReference = BB0000000000000000000001 /* HANU Student Dashboard.app */;
@@ -392,6 +395,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = EE0000020000000000000001 /* XCLocalSwiftPackageReference "." */;
 			productName = GradeCalculatorCore;
+		};
+		EE0000010000000000000002 /* GradeCalculatorSymbols */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = EE0000020000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = GradeCalculatorSymbols;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

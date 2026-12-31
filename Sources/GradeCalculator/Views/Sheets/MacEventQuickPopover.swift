@@ -1,5 +1,6 @@
 import SwiftUI
 import GradeCalculatorCore
+import GradeCalculatorSymbols
 
 struct MacEventQuickPopover: View {
     @Bindable var store: GradeStore
@@ -604,7 +605,7 @@ struct MacCalendarAllDayEventPopover: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
-                Image(systemName: isHoliday ? "calendar.badge.clock" : "calendar")
+                AppSymbolImage("calendar.range")
                     .foregroundStyle(Color(hex: colorHex))
                 Text(editingEvent == nil
                      ? store.L("Sự kiện cả ngày mới", "New All-Day Event")

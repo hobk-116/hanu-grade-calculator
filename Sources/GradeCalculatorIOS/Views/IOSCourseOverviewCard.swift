@@ -1,5 +1,6 @@
 import SwiftUI
 import GradeCalculatorCore
+import GradeCalculatorSymbols
 
 struct IOSCourseOverviewCard: View {
     let store: GradeStore
@@ -14,7 +15,7 @@ struct IOSCourseOverviewCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: DesignTokens.spaceS) {
                 VStack(alignment: .leading, spacing: 2) {
-                    (Text(Image(systemName: course.resolvedSymbolName))
+                    (Text(AppSymbols.inlineImage(named: course.resolvedSymbolName))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Color.accentColor)
                     + Text(" ")
@@ -209,9 +210,9 @@ struct IOSCourseOverviewCard: View {
             if course.isGamifyCompleted {
                 let finalLetter = summary.letterGrade ?? LetterGradeResult.from(score: summary.grade)
                 HStack(alignment: .center, spacing: DesignTokens.spaceS) {
-                    Label(
+                    AppSymbolLabel(
                         finalLetter.isPassing ? store.L("Đã hoàn tất", "Completed") : store.L("Chưa đạt", "Failed"),
-                        systemImage: finalLetter.isPassing ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
+                        symbol: finalLetter.isPassing ? "checkmark.2" : "exclamationmark.triangle.fill"
                     )
                     .font(.caption.weight(.medium))
                     .foregroundStyle(finalLetter.isPassing ? Color.green : Color.orange)
@@ -265,9 +266,9 @@ struct IOSCourseOverviewCard: View {
             let summary = store.weightedSummary(for: course)
             if let letter = summary.letterGrade, summary.allComponentsEntered {
                 HStack(alignment: .center, spacing: DesignTokens.spaceS) {
-                    Label(
+                    AppSymbolLabel(
                         letter.isPassing ? store.L("Đã hoàn tất", "Completed") : store.L("Chưa đạt", "Failed"),
-                        systemImage: letter.isPassing ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
+                        symbol: letter.isPassing ? "checkmark.2" : "exclamationmark.triangle.fill"
                     )
                     .font(.caption.weight(.medium))
                     .foregroundStyle(letter.isPassing ? Color.green : Color.orange)

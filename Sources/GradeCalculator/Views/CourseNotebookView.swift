@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import GradeCalculatorCore
+import GradeCalculatorSymbols
 
 struct CourseNotebookView: View {
     @Bindable var store: GradeStore
@@ -28,7 +29,7 @@ struct CourseNotebookView: View {
 
     private var enrollmentAndLinksCard: some View {
         VStack(alignment: .leading, spacing: DesignTokens.spaceSM) {
-            Label(store.L("Mã ghi danh & Liên kết nhanh", "Enrollment Key & Quick Links"), systemImage: "link")
+            AppSymbolLabel(store.L("Mã ghi danh & Liên kết nhanh", "Enrollment Key & Quick Links"), symbol: "spiralbound.book.tabs")
                 .font(.headline)
 
             HStack(spacing: DesignTokens.spaceS) {
@@ -69,7 +70,7 @@ struct CourseNotebookView: View {
                 VStack(spacing: 6) {
                     ForEach(currentNotebook.links) { link in
                         HStack(spacing: DesignTokens.spaceS) {
-                            Image(systemName: link.category.sfSymbol)
+                            AppSymbolImage(link.resolvedSymbolName)
                                 .foregroundStyle(Color.accentColor)
                                 .frame(width: 20)
 
@@ -121,6 +122,9 @@ struct CourseNotebookView: View {
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 150)
 
+                AppSymbolImage(CourseResourceLink.resolvedSymbolName(for: newLinkURL, category: newLinkCategory))
+                    .foregroundStyle(Color.accentColor)
+                    .accessibilityHidden(true)
                 TextField("https://...", text: $newLinkURL)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit(addLink)
@@ -211,7 +215,7 @@ struct CourseNotebookView: View {
 
     private var notesCard: some View {
         VStack(alignment: .leading, spacing: DesignTokens.spaceS) {
-            Label(store.L("Ghi chú đề cương & môn học", "Syllabus & Course Notes"), systemImage: "note.text")
+            AppSymbolLabel(store.L("Ghi chú đề cương & môn học", "Syllabus & Course Notes"), symbol: "book.and.pencil")
                 .font(.headline)
 
             ZStack(alignment: .topLeading) {
